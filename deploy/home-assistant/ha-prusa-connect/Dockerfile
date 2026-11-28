@@ -6,6 +6,7 @@ RUN groupadd --gid 10001 prusa \
 
 LABEL org.opencontainers.image.source="https://github.com/esaueng/ha-prusa-connect"
 COPY --chmod=0755 rootfs/prusa_connect /prusa_connect
+COPY --chmod=0755 rootfs/ha-prusa-connect-config /usr/local/bin/ha-prusa-connect-config
 COPY --chmod=0644 rootfs/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY rootfs/opt/modules/buddy3d-camera /opt/modules/buddy3d-camera
 RUN chmod -R u=rwX,go=rX /opt/modules/buddy3d-camera \

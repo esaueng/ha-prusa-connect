@@ -79,6 +79,10 @@ backups. A host administrator can edit `config.yaml` inside the app
 container and restart the app for advanced changes after setup.
 Keep file and database paths within the app's data folder.
 
+The default database for module settings is `/data/prusa-connect/records.db`.
+On upgrade, the app adds the database to `config.yaml` when the file has no
+`resources.db` block and the server's resource overlay has no record database.
+
 Check the listener ports before updating or rebuilding from a new archive.
 Make sure other services leave `8080` and any dedicated printer port free
 on the host. Host networking uses the server's listener ports directly,

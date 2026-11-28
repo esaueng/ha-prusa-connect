@@ -28,6 +28,7 @@ if ! ruby -ryaml -e '
 fi
 # Copying the app to the host can change the archive's file modes.
 chmod 0644 "$work/ha-prusa-connect/rootfs/prusa_connect"
+chmod 0644 "$work/ha-prusa-connect/rootfs/ha-prusa-connect-config"
 buddy3d_bundle="$work/ha-prusa-connect/rootfs/opt/modules/buddy3d-camera"
 chmod -R u=rwX,go= "$buddy3d_bundle"
 chmod 0600 "$buddy3d_bundle"/buddy3d-camera_linux_*
@@ -93,7 +94,23 @@ sign_in() {
   curl -fsS -c "$work/cookies" -H 'Content-Type: application/json' \
     --data-binary "$login" "$origin/api/v1/auth/login" >/dev/null
 }
+
+wait_for_record_store() {
+  for _ in $(seq 1 30); do
+    if curl -fsS --max-time 2 -b "$work/cookies" \
+      "$origin/api/v1/resources/db/records" 2>/dev/null | jq -e '.status.serving == true' >/dev/null; then
+      return
+    fi
+    sleep 1
+  done
+  echo 'The SQLite record database did not start.' >&2
+  curl -sS --max-time 2 -b "$work/cookies" "$origin/api/v1/resources/db/records" |
+    jq -c '{code,status}' >&2 || true
+  return 1
+}
+
 sign_in
+wait_for_record_store
 buddy3d_module=github.com/prusa3d/buddy3d-camera
 buddy3d_source=/opt/modules/buddy3d-camera
 buddy3d_namespace=com.github.aux.prusa3d.buddy3d-camera
@@ -123,6 +140,13 @@ check_buddy3d() {
 }
 check_buddy3d
 
+state_url=/api/v1/modules/$buddy3d_namespace/state
+curl -fsS -b "$work/cookies" "$origin$state_url" |
+  jq -e '.items == []' >/dev/null
+curl -fsS -b "$work/cookies" -X PUT -H 'Content-Type: application/json' \
+  --data-binary '{"value":{"units":"metric"}}' "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
+
 printf 'G28\n' > "$work/sample.gcode"
 # Storage can still be starting after required modules are ready.
 curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
@@ -138,10 +162,24 @@ token=$(curl -fsS -D - -o /dev/null -H "Code: $registration" "$origin/p/register
   awk 'tolower($1) == "token:" { sub(/\r$/, "", $2); print $2 }')
 test -n "$token"
 
+# Upgrade an existing app whose operator file predates the record backend.
+compose exec -T ha-prusa-connect setpriv --reuid=prusa --regid=prusa --clear-groups \
+  sh -ec 'cat > /data/prusa-connect/config.yaml' <<'YAML'
+core:
+  modules_local:
+    github.com/prusa3d/buddy3d-camera: /opt/modules/buddy3d-camera
+  discovery:
+    enabled: false
+  upgrade:
+    enabled: false
+YAML
 start_app --force-recreate
 wait_for_setup 'done'
 sign_in
+wait_for_record_store
 check_buddy3d
+curl -fsS -b "$work/cookies" "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
 curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
   "$origin/api/v1/storages/local/content?path=sample.gcode" -o "$work/reloaded.gcode"
 cmp "$work/sample.gcode" "$work/reloaded.gcode"
@@ -154,4 +192,4 @@ curl -s --http1.1 --max-time 3 -D "$work/websocket-headers" -o /dev/null \
   -H 'Sec-WebSocket-Protocol: prusa-connect' -H 'Fingerprint: APP-SMOKE-1' \
   -H "Token: $token" "$origin/p/ws" || true
 grep -Eq '^HTTP/1\.1 101([[:space:]]|$)' "$work/websocket-headers"
-echo "Administrator, uploaded file, and printer registration survived container replacement."
+echo "Administrator, uploaded file, printer registration, and module settings survived container replacement."
