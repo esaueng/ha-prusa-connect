@@ -1,0 +1,30 @@
+# G-code the preview tests read
+
+The tests in `src/preview/` read these files. Each was sliced with the
+PrusaSlicer 2.9.6 command line on macOS, from the model beside it, with the
+profiles PrusaSlicer installs for the CORE One: printer `Prusa CORE One HF0.4
+nozzle`, print `0.20mm SPEED @COREONE HF0.4` and filament `Prusament PLA
+@COREONE HF0.4`. `make-models.py` writes the two models.
+
+| file                    | model                                                         | options beyond the profiles                                                                                                                |
+| ----------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cube.gcode`            | `cube.stl`, a disc 12 mm across with a block on it, 2 mm tall | `--binary-gcode=0 --center 125,110`                                                                                                        |
+| `cube.bgcode`           | `cube.stl`                                                    | `--binary-gcode --center 125,110`                                                                                                          |
+| `cube-absolute-e.gcode` | `cube.stl`                                                    | `--binary-gcode=0 --use-relative-e-distances=0 --before-layer-gcode ";BEFORE_LAYER_CHANGE" --skirts 1 --skirt-distance 2 --center 125,110` |
+| `tee-supports.bgcode`   | `tee.stl`, a cap 44 mm wide on a stem 10 mm across            | `--binary-gcode --support-material --support-material-auto --center 125,110`                                                               |
+
+`hand-written.gcode` was written by hand. It holds what a single-tool
+PrusaSlicer profile never writes: no `;LAYER_CHANGE` comments, relative moves,
+firmware retraction, a tool change and an arc given by its radius.
+
+To slice one again, copy PrusaSlicer's `vendor` folder and `PrusaSlicer.ini`
+into an empty folder and pass that folder to `--datadir`:
+
+```sh
+PrusaSlicer --datadir ./datadir \
+  --printer-profile "Prusa CORE One HF0.4 nozzle" \
+  --print-profile "0.20mm SPEED @COREONE HF0.4" \
+  --material-profile "Prusament PLA @COREONE HF0.4" \
+  --export-gcode --binary-gcode=0 --center 125,110 \
+  --output cube.gcode cube.stl
+```
