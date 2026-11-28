@@ -197,8 +197,14 @@ RUN BINARY="/tmp/buddy3d-camera_${TARGETOS}_${TARGETARCH}" && \
     cp extensions/buddy3d-camera/openapi.json extensions/buddy3d-camera/ui/dist/ && \
     sh extensions/scripts/pack-release.sh extensions/buddy3d-camera/ui/dist "$BINARY" /opt/modules/buddy3d-camera
 
+FROM builder AS home-assistant-config
+ARG TARGETOS TARGETARCH
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
+    go build -mod=readonly -o /ha-prusa-connect-config ./cmd/home-assistant-config
+
 FROM scratch AS home-assistant-files
 COPY --from=builder /prusa_connect /prusa_connect
+COPY --from=home-assistant-config /ha-prusa-connect-config /ha-prusa-connect-config
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=buddy3d-camera-release /opt/modules/buddy3d-camera /opt/modules/buddy3d-camera
 

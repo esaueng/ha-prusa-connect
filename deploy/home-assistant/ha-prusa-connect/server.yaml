@@ -5,3 +5,9 @@ core:
     enabled: false
   upgrade:
     enabled: false
+resources:
+  db:
+    records:
+      type: sqlite
+      config:
+        path: ./records.db
