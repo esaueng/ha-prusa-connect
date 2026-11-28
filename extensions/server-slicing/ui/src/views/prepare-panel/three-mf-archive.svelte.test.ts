@@ -103,3 +103,17 @@ it('checks the CRC of a ZIP64 entry', async () => {
   const result = readMeshFile(new File([changed], 'wedge.3mf'));
   await expect(result).rejects.toMatchObject({ reason: 'damaged' });
 });
+
+// Some ZIP64 writers mark the disk-start field and keep disk 0 in the extra
+// field, as APPNOTE.TXT 4.4.13 and 4.5.3 allow.
+it('reads a ZIP64 entry whose disk start is in the extra field', async () => {
+  expect(await wedgeBounds({ zip64: true, disk: 0 })).toEqual(WEDGE);
+  expect(await wedgeBounds({ zip64: true, wide: ['offset'], disk: 0 })).toEqual(
+    WEDGE,
+  );
+});
+
+it('refuses an entry that starts on another disk', async () => {
+  const result = readMeshFile(await file({ zip64: true, disk: 1 }));
+  await expect(result).rejects.toMatchObject({ reason: 'damaged' });
+});

@@ -23,6 +23,11 @@ export interface ZipOptions {
   count?: bigint;
   /** The ZIP64 end record offset written in the locator. */
   recordOffset?: bigint;
+  /**
+   * Puts the 0xFFFF marker in each entry's disk-start field and this disk
+   * number at the end of its ZIP64 extra field.
+   */
+  disk?: number;
 }
 
 const NO_16 = 0xffff;
@@ -121,10 +126,12 @@ export const zip = async (
       wide.has(key) ? NO_32 : Number(values[key]);
 
     const extra = new Writer();
-    if (wide.size > 0 && options.extra !== false) {
+    const disk = options.disk;
+    if ((wide.size > 0 || disk !== undefined) && options.extra !== false) {
       const data = new Writer();
       for (const key of ['size', 'compressedSize', 'offset'] as const)
         if (wide.has(key)) data.u64(widen(key, values[key]));
+      if (disk !== undefined) data.u32(disk);
       extra.u16(0x0001).u16(data.length).bytes(data.done());
     }
     const extraBytes = extra.done();
@@ -158,7 +165,7 @@ export const zip = async (
         .u16(name.length)
         .u16(extraBytes.length)
         .u16(0)
-        .u16(0)
+        .u16(disk === undefined ? 0 : NO_16)
         .u16(0)
         .u32(0)
         .u32(field('offset'))
