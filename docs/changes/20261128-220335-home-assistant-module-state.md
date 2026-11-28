@@ -1,2 +1,5 @@
+### Changed
+- The API refuses to enable a second record database. The server keeps conflicting databases stopped at startup.
+
 ### Fixed
-- Home Assistant keeps module settings across restarts. The app adds a SQLite record database when a deployment has no record backend.
+- The Home Assistant app uses `resources.db.records` with `/data/prusa-connect/records.db` to resolve `501 core.resource/STATE_NOT_CONFIGURED` when no record database is declared.

@@ -129,14 +129,24 @@ export interface ModuleStoreOptions {
   person?: string;
 }
 
+/** One write waiting to be sent: a value, or `undefined` for a removal. */
+interface Write {
+  readonly value: string | undefined;
+}
+
 /**
  * A shared store, so a class (svelte-5.md). The records are held in a rune as
  * well as in the cache, so a settings pane that writes one redraws without
  * re-reading the browser and without waiting for the core.
  *
  * A write is applied to the rune first and sent after, so a pane redraws at
- * once. A refusal puts the record back as it was and lands in `error`, which
- * is what a pane shows when the core would not keep a value.
+ * once. A refusal puts the record back as the core holds it and lands in
+ * `error`, which is what a pane shows when the core would not keep a value.
+ *
+ * One key has one request in flight at a time. A write made meanwhile waits,
+ * and a later one replaces it, so the core ends with the newest value however
+ * its answers are ordered. A refusal of a write that a newer one replaced is
+ * not reported: the newer write decides.
  */
 export class ModuleStore implements ScopedStore {
   readonly #namespace: string;
@@ -146,6 +156,16 @@ export class ModuleStore implements ScopedStore {
   #records = $state<Record<string, string>>({});
   #loaded = $state(false);
   #error = $state<Error | undefined>(undefined);
+  #loadError = $state<Error | undefined>(undefined);
+  #saving = $state(false);
+  // The two maps below are the requests' own bookkeeping. No pane draws them,
+  // so neither is reactive.
+  /** What the core holds, as far as its answers tell. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  #held = new Map<string, string>();
+  /** The keys with a request in flight, each with the write waiting after it. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  readonly #writing = new Map<string, Write | undefined>();
   #flight: Promise<void>;
   #closed = false;
 
@@ -158,6 +178,10 @@ export class ModuleStore implements ScopedStore {
     this.#storage = storage === undefined ? browserStorage() : storage;
     this.#client = client;
     this.#records = this.#cached();
+    // The cache is the last answer the core gave, so it is the best guess of
+    // what the core holds until it answers again.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
+    this.#held = new Map(Object.entries(this.#records));
     this.#flight = client ? this.#load(client) : Promise.resolve();
   }
 
@@ -174,6 +198,24 @@ export class ModuleStore implements ScopedStore {
   /** The last refusal, for a settings pane to show. */
   get error(): Error | undefined {
     return this.#error;
+  }
+
+  /**
+   * True while a write is on its way to the core or waiting for one that is.
+   * A page asks before the tab closes then, because a waiting write is lost
+   * with the tab.
+   */
+  get saving(): boolean {
+    return this.#saving;
+  }
+
+  /**
+   * Why the first read failed, if it did. The records are then the cache's,
+   * and a module that merges a change into a stored value cannot know what
+   * the core holds.
+   */
+  get loadError(): Error | undefined {
+    return this.#loadError;
   }
 
   /** Resolves once the first read has answered. A second call is handed it. */
@@ -203,37 +245,16 @@ export class ModuleStore implements ScopedStore {
 
     if (this.#records[key] === value) return;
 
-    const previous = this.#records[key];
     this.#records[key] = value;
     this.#cache(key, value);
-
-    void this.#send(
-      () =>
-        this.#client?.putModuleState({
-          path: { namespace: this.#namespace, key },
-          body: { value },
-        }),
-      () => {
-        this.#restore(key, previous);
-      },
-    );
+    this.#queue(key, { value });
   }
 
   delete(key: string): void {
     if (this.#closed || !(key in this.#records)) return;
 
-    const previous = this.#records[key];
     this.#forget(key);
-
-    void this.#send(
-      () =>
-        this.#client?.deleteModuleState({
-          path: { namespace: this.#namespace, key },
-        }),
-      () => {
-        this.#restore(key, previous);
-      },
-    );
+    this.#queue(key, { value: undefined });
   }
 
   keys(): readonly string[] {
@@ -270,35 +291,91 @@ export class ModuleStore implements ScopedStore {
       if (this.#closed) return;
 
       this.#records = records;
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity
+      this.#held = new Map(Object.entries(records));
       this.#error = undefined;
       this.#recache(records);
     } catch (thrown) {
       // The cache stands. It is this person's own cache, so a pane that was
       // drawing the last answer keeps drawing it, and the reason is here for
       // the pane to show.
-      if (!this.#closed) this.#error = asError(thrown);
+      if (!this.#closed) {
+        this.#error = asError(thrown);
+        this.#loadError = this.#error;
+      }
     } finally {
       this.#loaded = true;
     }
   }
 
-  /** Sends one write, and undoes it here when the core refuses. */
-  async #send(
-    call: () => Promise<unknown> | undefined,
-    undo: () => void,
-  ): Promise<void> {
-    if (this.#closed) return;
-    const flight = call();
-    if (!flight) return;
+  /**
+   * Sends a write, or keeps it until the key's request in flight is answered.
+   * A write already waiting is replaced: only the newest is worth sending.
+   */
+  #queue(key: string, write: Write): void {
+    const client = this.#client;
+    if (!client || this.#closed) return;
 
-    try {
-      await flight;
-      if (!this.#stopped()) this.#error = undefined;
-    } catch (thrown) {
-      if (this.#stopped()) return;
-      undo();
-      this.#error = asError(thrown);
+    if (this.#writing.has(key)) {
+      this.#writing.set(key, write);
+
+      return;
     }
+
+    this.#writing.set(key, undefined);
+    this.#saving = true;
+    void this.#drain(client, key, write);
+  }
+
+  /** Sends one key's writes in turn, until none is waiting. */
+  async #drain(
+    client: ModuleStateClient,
+    key: string,
+    first: Write,
+  ): Promise<void> {
+    let write: Write | undefined = first;
+
+    while (write) {
+      const sent: Write = write;
+      let refusal: Error | undefined;
+      try {
+        await (sent.value === undefined
+          ? client.deleteModuleState({
+              path: { namespace: this.#namespace, key },
+            })
+          : client.putModuleState({
+              path: { namespace: this.#namespace, key },
+              body: { value: sent.value },
+            }));
+      } catch (thrown) {
+        refusal = asError(thrown);
+      }
+      if (this.#stopped()) {
+        this.#writing.delete(key);
+        this.#saving = this.#writing.size > 0;
+
+        return;
+      }
+
+      const next = this.#writing.get(key);
+      if (refusal === undefined) {
+        if (sent.value === undefined) this.#held.delete(key);
+        else this.#held.set(key, sent.value);
+        if (!next) this.#error = undefined;
+      } else if (!next) {
+        // The newest write was refused, so the record goes back to what the
+        // core holds. A refused write that a newer one replaced changes
+        // nothing here: the newer write is sent next and decides.
+        this.#restore(key, this.#held.get(key));
+        this.#error = refusal;
+      }
+
+      this.#writing.set(key, undefined);
+      write = next;
+    }
+
+    this.#writing.delete(key);
+    this.#saving = this.#writing.size > 0;
   }
 
   // Read again after an await: `close` may have run while the request was

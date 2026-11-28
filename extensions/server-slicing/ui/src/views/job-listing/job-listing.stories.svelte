@@ -4,17 +4,8 @@
   import { PageAddress } from '../../page-address.svelte';
   import { DEFAULT_STATE } from '../../page-state';
   import { everybodysJobs, manyJobs, noJobs, t } from '../../test/fakes';
+  import { memory } from '../../test/module-state';
   import JobListing from './job-listing.svelte';
-
-  const memory = () => {
-    const held: Record<string, string> = {};
-    return {
-      read: (key: string) => held[key] ?? null,
-      write: (key: string, value: string) => {
-        held[key] = value;
-      },
-    };
-  };
 
   const { Story } = defineMeta({
     title: 'Server slicing/JobListing',

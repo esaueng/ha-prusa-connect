@@ -53,7 +53,7 @@ func (s *Store) SafeMode() bool { return s.modules.off && s.modules.safe }
 // key is set back on.
 func (s *Store) effective(doc Document) Document {
 	doc = s.withoutHeld(doc)
-	if !s.modules.off {
+	if !s.modules.off && doc.databaseConflict == "" {
 		return doc
 	}
 
@@ -61,7 +61,7 @@ func (s *Store) effective(doc Document) Document {
 	masked.Instances = slices.Clone(doc.Instances)
 
 	for i := range masked.Instances {
-		if s.Held(masked.Instances[i]) {
+		if s.Held(masked.Instances[i]) || doc.holdsDatabase(masked.Instances[i].Ref) {
 			masked.Instances[i].Spec.Enabled = false
 		}
 	}
@@ -77,7 +77,7 @@ func (s *Store) declaredStatus(declared Declaration) httpapi.ResourceStatus {
 	switch {
 	case s.Held(declared):
 		return s.heldStatus(declared)
-	case !declared.Spec.Enabled, s.heldByHost(declared.Ref):
+	case !declared.Spec.Enabled, s.heldByHost(declared.Ref), s.current.holdsDatabase(declared.Ref):
 		return httpapi.ResourceStatus{State: condition.StateDisabled().String()}
 	}
 

@@ -13,6 +13,13 @@ What changed in this module, newest first. The top heading is the version
 - A 3MF file stored with ZIP64 records, as Bambu Studio saves it, opens on the build plate. It was refused as an invalid model.
 - The Undo button of the build plate is named Undo for screen readers.
 
+## 0.8.2 - 2026-11-28
+
+### Fixed
+
+- The workspace now keeps the printer you chose and each printer's print settings, and the listings keep their columns and view, which earlier versions never saved. If the printer or its settings cannot be saved, the workspace says so.
+- Print, Add to queue and Slice wait until your printer and settings are loaded. If you close or reload the tab while one is still being saved, the browser asks first.
+
 ## 0.8.1 - 2026-11-28
 
 ### Fixed

@@ -46,6 +46,7 @@
     bedNote,
     t,
     onChange,
+    onReset,
   }: {
     choices: PlateChoices;
     /**
@@ -61,6 +62,11 @@
     bedNote?: string | undefined;
     t: Translate;
     onChange: (choices: PlateChoices) => void;
+    /**
+     * Prints with the profile's settings: every setting kept for the printer
+     * is dropped, including any the store has not read yet.
+     */
+    onReset: () => void;
   } = $props();
 
   const id = $props.id();
@@ -298,11 +304,7 @@
       <p class="min-w-0 truncate font-mono text-xs text-muted-foreground">
         {#if bedNote}{bedNote}{:else}{profile ?? ''}{/if}
       </p>
-      <Button
-        variant="link"
-        onclick={() => {
-          onChange({ ...choices, settings: {} });
-        }}>{t('slicer.plate.reset')}</Button
+      <Button variant="link" onclick={onReset}>{t('slicer.plate.reset')}</Button
       >
     </footer>
   </PopoverContent>

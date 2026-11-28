@@ -64,6 +64,14 @@
     },
   });
 
+  // A store whose every write the core refused.
+  const refusing = {
+    read: () => null,
+    write: () => undefined,
+    update: () => undefined,
+    unsaved: () => true,
+  };
+
   const phone = { viewport: { value: 'phone', isRotated: false } };
 
   /** Drops nine files that fail and one that opens onto the plate. */
@@ -102,6 +110,10 @@
 
 <Story name="Empty build plate" />
 <Story name="Model from Storage" args={{ source: 'local:bracket.stl' }} />
+<Story
+  name="Printer and settings not saved"
+  args={{ source: 'local:bracket.stl', remember: refusing }}
+/>
 <Story name="Add to queue" args={queueStory(undefined)} />
 <Story name="Checking queue" args={queueStory('queueChecking')} />
 <Story name="Queue module missing" args={queueStory('queueInstall')} />

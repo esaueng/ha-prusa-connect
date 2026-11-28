@@ -10,6 +10,9 @@ import { makeSTL } from './model';
 import type { PrepareApi } from './prepare-api';
 import { ThreeMFArchive } from './three-mf-archive';
 
+/** A remembered store that keeps nothing between tests. */
+export { memory } from '../../test/module-state';
+
 export const bed = {
   min_x: 0,
   min_y: 0,
@@ -226,17 +229,3 @@ export const xl = printer('xl', 'Xavier', 'IDLE', {
   model: 'XL',
   build_volume: { x_mm: 360, y_mm: 360, z_mm: 360 },
 });
-
-/** A remembered store that keeps nothing between tests. */
-export const memory = (): {
-  read(key: string): string | null;
-  write(key: string, value: string): void;
-} => {
-  const held = new Map<string, string>();
-  return {
-    read: (key) => held.get(key) ?? null,
-    write: (key, value) => {
-      held.set(key, value);
-    },
-  };
-};
