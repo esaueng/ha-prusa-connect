@@ -953,6 +953,11 @@ describe('what the import test found', () => {
     drop([await make()]);
     await expect.element(faults()).toMatchTextContent(message);
     expect(faults().element().textContent).not.toMatch(/valid STL, 3MF/u);
+    // One file's reason shows at once, with no Show button.
+    await expect.element(faults().getByRole('listitem')).toBeVisible();
+    expect(
+      faults().getByRole('button', { name: 'Show' }).elements(),
+    ).toHaveLength(0);
     await expect.element(status()).toMatchTextContent('0 parts');
   });
 
@@ -968,47 +973,58 @@ describe('what the import test found', () => {
     expect(faults().element().textContent).not.toMatch(/20 MiB|64 MiB/u);
   });
 
-  it('lists every failing file of a batch in one alert that fits a phone', async () => {
-    await page.viewport(390, 844);
+  it('lists every failing file of a batch in one alert that fits a short phone screen', async () => {
+    await page.viewport(390, 550);
     await render(PreparePanel, {
       props: props(recording(), { source: undefined }),
     });
-    drop(await failingBatch());
+    const long = `${'a-very-long-part-name-'.repeat(11)}end.stl`;
+    expect(long.length).toBe(249);
+    drop([...(await failingBatch()), failing.zeroTriangles(long)]);
 
     await expect.element(status()).toMatchTextContent('1 part');
     await expect
       .element(faults())
-      .toMatchTextContent("9 files couldn't be added");
+      .toMatchTextContent("10 files couldn't be added");
     expect(page.getByRole('alert').elements()).toHaveLength(1);
-    const items = faults().getByRole('listitem');
-    expect(items.elements()).toHaveLength(9);
-    for (const name of [
-      'truncated.stl',
-      'png-as-stl.stl',
-      'cycle.3mf',
-      'png-as-step.step',
-    ])
-      expect(
-        items.elements().some((item) => item.textContent.startsWith(name)),
-        name,
-      ).toBe(true);
 
-    // The alert stays inside the plate and leaves most of it in view. Its
-    // title is whole, and the list scrolls to its last file.
-    const alert = faults().element().getBoundingClientRect();
     const plate = page
       .getByRole('region', { name: 'Build plate' })
       .element()
       .getBoundingClientRect();
-    expect(alert.left).toBeGreaterThanOrEqual(plate.left);
-    expect(alert.right).toBeLessThanOrEqual(Math.min(plate.right, 390));
-    expect(alert.bottom - plate.top).toBeLessThan(plate.height / 2);
+    const box = () => faults().element().getBoundingClientRect();
+    // Closed, the alert is one line over the plate, with its title whole.
+    const show = faults().getByRole('button', { name: 'Show' });
+    await expect.element(show).toHaveAttribute('aria-expanded', 'false');
+    const hiddenList = faults().element().querySelector('ul');
+    expect(hiddenList?.checkVisibility()).toBe(false);
+    expect(box().height).toBeLessThan(plate.height * 0.3);
     const title = faults()
       .element()
       .querySelector<HTMLElement>('[data-slot="alert-title"]');
     if (!title) throw new Error('The alert has no title');
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+
+    // Open, it names every file, wraps the long name, and scrolls only down.
+    await show.click();
+    await expect
+      .element(faults().getByRole('button', { name: 'Hide' }))
+      .toHaveAttribute('aria-expanded', 'true');
+    const items = faults().getByRole('listitem');
+    expect(items.elements()).toHaveLength(10);
+    for (const name of ['truncated.stl', 'png-as-stl.stl', 'cycle.3mf', long])
+      expect(
+        items.elements().some((item) => item.textContent.startsWith(name)),
+        name,
+      ).toBe(true);
+    expect(box().left).toBeGreaterThanOrEqual(plate.left);
+    expect(box().right).toBeLessThanOrEqual(Math.min(plate.right, 390));
+    expect(box().bottom - plate.top).toBeLessThanOrEqual(plate.height / 2 + 1);
     const list = faults().getByRole('list').element();
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    expect(list.getBoundingClientRect().height).toBeLessThanOrEqual(
+      plate.height / 4 + 1,
+    );
     list.scrollTop = list.scrollHeight;
     const last = items.elements().at(-1)?.getBoundingClientRect();
     if (!last) throw new Error('The list is empty');
@@ -1017,8 +1033,12 @@ describe('what the import test found', () => {
     );
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 
+    // Dismiss closes it and leaves focus on Add, not on the page.
     await faults().getByRole('button', { name: 'Dismiss' }).click();
     await expect.element(faults()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      page.getByRole('button', { name: 'Add' }).element(),
+    );
     await expect.element(status()).toMatchTextContent('1 part');
   });
 

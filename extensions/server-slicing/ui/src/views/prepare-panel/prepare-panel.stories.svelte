@@ -81,6 +81,16 @@
     await within(canvasElement).findByText("9 files couldn't be added");
   };
 
+  /** Drops the same files, then opens the list of the alert. */
+  const dropBatchAndShow = async (context: { canvasElement: HTMLElement }) => {
+    await dropBatch(context);
+    await userEvent.click(
+      await within(context.canvasElement).findByRole('button', {
+        name: 'Show',
+      }),
+    );
+  };
+
   const enqueue = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const button = await within(canvasElement).findByRole('button', {
       name: 'Add to queue',
@@ -159,6 +169,15 @@
   name="Files that could not be added on a phone"
   globals={phone}
   play={dropBatch}
+/>
+<Story
+  name="Files that could not be added, list open"
+  play={dropBatchAndShow}
+/>
+<Story
+  name="Files that could not be added on a phone, list open"
+  globals={phone}
+  play={dropBatchAndShow}
 />
 <Story
   name="STEP assembly in inches"

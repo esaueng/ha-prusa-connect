@@ -113,6 +113,11 @@
   const loading = $derived(batches > 0);
   /** One line per file the last batches could not add, shown in one alert. */
   let modelFaults = $state.raw<readonly string[]>([]);
+  /** The list of the alert is shown. The alert opens as one line. */
+  let faultsOpen = $state(false);
+  // One file's reason fits the alert, so it shows without a Show button.
+  const faultsShown = $derived(faultsOpen || modelFaults.length === 1);
+  let plateArea = $state<HTMLElement>();
   /** One note about a file, and the parts reading that file put on the plate. */
   interface ImportNote {
     readonly id: number;
@@ -286,6 +291,7 @@
   ): Promise<void> => {
     if (batches === 0) {
       modelFaults = [];
+      faultsOpen = false;
       notice = undefined;
     }
     batches += 1;
@@ -417,6 +423,18 @@
     const input = event.currentTarget;
     if (!(Number.isFinite(input.valueAsNumber) && input.validity.valid))
       input.value = String(tolerance);
+  };
+
+  /**
+   * Closes the alert and puts focus on Add, the control a person most likely
+   * wants next, or on the plate while Add is disabled.
+   */
+  const dismissFaults = (): void => {
+    modelFaults = [];
+    faultsOpen = false;
+    const add = root?.querySelector('[data-part="plate-add"]');
+    if (add instanceof HTMLButtonElement && !add.disabled) add.focus();
+    else plateArea?.focus();
   };
 
   const browse = (): void => {
@@ -723,7 +741,9 @@
   />
 
   <div
-    class="relative min-h-0 min-w-0 overflow-hidden bg-muted/50"
+    bind:this={plateArea}
+    class="plate-area relative min-h-0 min-w-0 overflow-hidden bg-muted/50"
+    tabindex="-1"
     role="region"
     aria-label={t('slicer.prepare.plate')}
     ondragover={(event) => {
@@ -760,31 +780,49 @@
       <FaultAlert fault={destinationFault} />
       <FaultAlert fault={flowFault} />
       {#if modelFaults.length > 0}
-        <!-- Every file a batch could not add is one line of one alert, so a
-             large batch still leaves the plate in view. -->
+        <!-- Every file a batch could not add is one line of one alert. The
+             alert opens as its title alone, so a large batch still leaves
+             the plate in view, and Show opens the list. -->
         <Alert variant="destructive" data-part="file-faults">
           <TriangleAlert aria-hidden="true" />
-          <AlertTitle
-            >{t('slicer.plate.faults.title', {
-              count: modelFaults.length,
-            })}</AlertTitle
-          >
-          <AlertDescription>
+          <div class="col-start-2 flex min-w-0 items-center gap-2">
+            <AlertTitle class="min-w-0 flex-1"
+              >{t('slicer.plate.faults.title', {
+                count: modelFaults.length,
+              })}</AlertTitle
+            >
+            {#if modelFaults.length > 1}
+              <Button
+                variant="link"
+                size="compact"
+                aria-expanded={faultsOpen}
+                aria-controls="{id}-faults"
+                onclick={() => {
+                  faultsOpen = !faultsOpen;
+                }}
+                >{t(
+                  faultsOpen
+                    ? 'slicer.plate.faults.hide'
+                    : 'slicer.plate.faults.show',
+                )}</Button
+              >
+            {/if}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              label={t('slicer.plate.faults.dismiss')}
+              onclick={dismissFaults}><X /></Button
+            >
+          </div>
+          <AlertDescription id="{id}-faults" hidden={!faultsShown}>
             <ul
-              class="grid max-h-32 w-full gap-1 overflow-y-auto"
+              class="fault-list grid w-full min-w-0 gap-1 overflow-y-auto"
               aria-label={t('slicer.plate.faults.list')}
             >
               {#each modelFaults as fault, at (at)}
-                <li class="break-words">{fault}</li>
+                <li class="min-w-0 wrap-anywhere">{fault}</li>
               {/each}
             </ul>
-            <Button
-              variant="secondary"
-              size="sm"
-              onclick={() => {
-                modelFaults = [];
-              }}>{t('slicer.plate.faults.dismiss')}</Button
-            >
           </AlertDescription>
         </Alert>
       {/if}
@@ -854,9 +892,21 @@
 
   /* The alerts never reach past the plate's lower edge; a long list scrolls
      inside its own box first. */
+  /* The plate is a size container, so the alerts can be held to a part of
+     its height. */
+  .plate-area {
+    container-type: size;
+  }
+
+  /* The alerts, which start below the plate's top margin, end at its
+     middle, and an open list scrolls inside a fifth of the plate. */
   .faults {
-    max-block-size: calc(100% - var(--spacing) * 6);
+    max-block-size: calc(50cqb - var(--spacing) * 3);
     overflow-y: auto;
+  }
+
+  .fault-list {
+    max-block-size: 20cqb;
   }
 
   canvas[data-mode='layflat'] {

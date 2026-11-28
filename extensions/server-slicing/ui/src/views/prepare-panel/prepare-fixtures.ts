@@ -95,8 +95,8 @@ export const failingFiles = {
     return new File([bytes.slice(0, -58)], 'corrupt-zip.3mf');
   },
   /** A binary STL header that counts no triangles. */
-  zeroTriangles: (): File =>
-    new File([new Uint8Array(84)], 'zero-triangles.stl'),
+  zeroTriangles: (name = 'zero-triangles.stl'): File =>
+    new File([new Uint8Array(84)], name),
   /** A binary STL of a 10 mm cube with its last 17 bytes cut off. */
   truncated: (): File => {
     const geometry = new BoxGeometry(10, 10, 10);
