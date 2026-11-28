@@ -4,6 +4,7 @@
 // frame only when something changed.
 import {
   AmbientLight,
+  type Box3,
   BoxGeometry,
   BufferGeometry,
   DirectionalLight,
@@ -54,6 +55,8 @@ export interface Stage {
   /** Draws the bed, and answers false when it is the bed already drawn. */
   readonly bed: (bed: STLBed) => boolean;
   readonly view: (top: boolean) => void;
+  /** Turns the view to `top` and fills it with the box, centred on it. */
+  readonly fit: (top: boolean, box: Box3) => void;
   readonly dispose: () => void;
 }
 
@@ -118,6 +121,25 @@ export const stageOn = (canvas: HTMLCanvasElement): Stage => {
     resize();
   };
 
+  const fit = (top: boolean, box: Box3): void => {
+    view(top);
+    if (box.isEmpty()) return;
+    const size = box.max.clone().sub(box.min);
+    const across = Math.max(Math.hypot(size.x, size.y), size.z, 1);
+    // The view keeps a margin around the box, and never zooms out past the bed.
+    camera.zoom = Math.min(
+      controls.maxZoom,
+      Math.max(1, span / (across * 1.6)),
+    );
+    const centre = box.getCenter(box.max.clone());
+    const shift = centre.clone().sub(controls.target);
+    controls.target.copy(centre);
+    camera.position.add(shift);
+    camera.updateProjectionMatrix();
+    controls.update();
+    draw();
+  };
+
   // The canvas has no size of its own; the layout gives it one, and only an
   // observer hears when that changes.
   const observer = new ResizeObserver(resize);
@@ -160,6 +182,7 @@ export const stageOn = (canvas: HTMLCanvasElement): Stage => {
       return true;
     },
     view,
+    fit,
     dispose: () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       observer.disconnect();

@@ -925,6 +925,7 @@
   /* Over the Preview, a note stands clear of the move slider. */
   .notes[data-view='preview'] {
     inset-block-end: calc(var(--spacing) * 20);
+    inset-inline-end: calc(var(--spacing-touch-target) + var(--spacing) * 24);
   }
 
   canvas[data-mode='layflat'] {

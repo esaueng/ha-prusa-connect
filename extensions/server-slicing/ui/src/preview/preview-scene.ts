@@ -5,6 +5,7 @@
 // few typed arrays, and a change of the visible layers or of the colours
 // moves a uniform or one array, never the geometry. Travel moves are lines.
 import {
+  Box3,
   BufferAttribute,
   BufferGeometry,
   Color,
@@ -25,6 +26,7 @@ import {
   Points,
   PointsMaterial,
   ShaderMaterial,
+  Vector3,
 } from 'three';
 
 import type { STLBed } from '../api';
@@ -38,7 +40,13 @@ import {
   TOOL_COLOURS,
 } from './palette';
 import { isRange, type Range, type Scheme } from './schemes';
-import { lowerBound, segmentCount, type Toolpath } from './toolpath';
+import {
+  FEATURES,
+  lowerBound,
+  segmentCount,
+  TRAVEL,
+  type Toolpath,
+} from './toolpath';
 
 /** Above this many visible segments, each is drawn as a flat strip. */
 export const LOD_SEGMENTS = 1_500_000;
@@ -257,6 +265,22 @@ const quads = (
   return geometry;
 };
 
+const CUSTOM = FEATURES.indexOf('custom') + 1;
+
+/** The box around the extrusions, leaving out the custom G-code. */
+const boxOf = (path: Toolpath): Box3 => {
+  const box = new Box3();
+  const point = new Vector3();
+  path.kinds.forEach((kind, at) => {
+    if (kind === TRAVEL || kind === CUSTOM) return;
+    for (const end of [at, at + 1]) {
+      point.fromArray(path.points, end * 3);
+      box.expandByPoint(point);
+    }
+  });
+  return box;
+};
+
 const colourOf = (rgb: readonly [number, number, number]): Color =>
   new Color(rgb[0], rgb[1], rgb[2]);
 
@@ -361,6 +385,9 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
 
   let path: Toolpath | undefined;
   let visible: Visible | undefined;
+  let top = false;
+  /** The extrusions of the print, without the start G-code's purge line. */
+  const printBox = new Box3();
   let detail: 'box' | 'strip' = 'box';
 
   const markersAt = (
@@ -460,11 +487,16 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
 
   return {
     bed(bed) {
-      if (stage.bed(bed)) stage.view(false);
+      if (stage.bed(bed)) stage.fit(top, printBox);
     },
-    view: stage.view,
+    view(next) {
+      top = next;
+      stage.fit(top, printBox);
+    },
     toolpath(next) {
       path = next;
+      printBox.copy(next ? boxOf(next) : new Box3());
+      stage.fit(top, printBox);
       replaceMarkers(next);
       box.dispose();
       strip.dispose();
