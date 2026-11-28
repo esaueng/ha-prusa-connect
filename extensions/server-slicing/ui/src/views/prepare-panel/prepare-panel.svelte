@@ -28,6 +28,7 @@
   import { Plate } from '../../plate/plate.svelte';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
+    changeOf,
     checkedSettings,
     choicesKey,
     type PlateChoices,
@@ -138,19 +139,15 @@
   let notice = $state<{ key: string; params: MessageParams }>();
   let destinations = $state.raw<Destination[]>([]);
   let destinationFault = $state<FaultText>();
-  let printerChoice = $state(
-    untrack(() => remember.read(PRINTER_KEY)) ?? undefined,
-  );
-  let choicesFor = $state.raw<Readonly<Record<string, PlateChoices>>>({});
+  // Read again when the store has read the person's records, so a page opened
+  // before they arrived draws them once they do.
+  const printerChoice = $derived(remember.read(PRINTER_KEY) ?? undefined);
 
   const printers = $derived(printerChoicesOf(devices));
   const printer = $derived(
     printers.find((one) => one.id === printerChoice) ?? printers[0],
   );
-  const choices = $derived(
-    choicesFor[printer?.id ?? ''] ??
-      readChoices(remember.read(choicesKey(printer?.id))),
-  );
+  const choices = $derived(readChoices(remember.read(choicesKey(printer?.id))));
   const profileNames = $derived(Object.keys(beds).sort());
   const sameSize = (a: STLBed, b: STLBed): boolean =>
     Math.abs(a.max_x - a.min_x - (b.max_x - b.min_x)) < 1 &&
@@ -259,7 +256,6 @@
   );
 
   const choose = (next: string): void => {
-    printerChoice = next;
     remember.write(PRINTER_KEY, next);
   };
 
@@ -267,10 +263,21 @@
     if (queueTarget) void flow.checkQueue(queueTarget, signal);
   };
 
+  /**
+   * Changes this printer's stored choices. The change is made on what is
+   * stored, which the store may not have read yet, so it names the fields it
+   * sets rather than writing every one.
+   */
+  const changeChoices = (
+    change: (base: PlateChoices) => PlateChoices,
+  ): void => {
+    remember.update(choicesKey(printer?.id), (stored) =>
+      writeChoices(change(readChoices(stored))),
+    );
+  };
+
   const keep = (next: PlateChoices): void => {
-    const owner = printer?.id ?? '';
-    choicesFor = { ...choicesFor, [owner]: next };
-    remember.write(choicesKey(printer?.id), writeChoices(next));
+    changeChoices(changeOf(choices, next));
   };
 
   /**
@@ -605,7 +612,10 @@
           !choices.storage &&
           values.some((one) => one.name === candidate)
         )
-          keep({ ...choices, storage: candidate });
+          // A storage stored for this printer, once read, stays.
+          changeChoices((base) =>
+            base.storage ? base : { ...base, storage: candidate },
+          );
       })
       .catch((error: unknown) => {
         if (!signal.aborted) destinationFault = describeFault(error);

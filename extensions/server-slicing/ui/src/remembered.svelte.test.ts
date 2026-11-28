@@ -28,6 +28,16 @@ const names = [
   'h--0',
 ];
 
+/** Lets the core's waiting writes through, the newest first, until none waits. */
+const letThroughNewestFirst = async (core: StateBackend): Promise<void> => {
+  for (;;) {
+    // Long enough for the SDK to send what the store sends next.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (core.heldWrites === 0) return;
+    core.releaseNewest();
+  }
+};
+
 describe('the store key a name is kept under', () => {
   it('is one the core accepts, for any name', () => {
     for (const name of names)
@@ -64,6 +74,19 @@ describe('the store key a name is kept under', () => {
     expect(serverRefusal('a-b')).toBe(undefined);
   });
 
+  it('gives a surrogate with no partner a key of its own', () => {
+    const lone = ['\uD800', '\uDC00', 'a\uD800b'];
+    const replaced = ['\uFFFD', '\uFFFD', 'a\uFFFDb'];
+    for (const [at, name] of lone.entries()) {
+      expect(serverRefusal(storeKey(name))).toBe(undefined);
+      expect(storeKey(name)).not.toBe(storeKey(replaced[at] ?? ''));
+    }
+    const long = 'a'.repeat(80);
+    expect(storeKey(`${long}\uD800`)).not.toBe(storeKey(`${long}\uFFFD`));
+    // A surrogate pair is one character, written as its UTF-8.
+    expect(storeKey('a\uD83D\uDE00')).toBe('a-f0-9f-98-80');
+  });
+
   it('hashes a name too long for one label', () => {
     expect(storeKey(choicesKey('a'.repeat(128)))).toMatch(/^h--[0-9a-f]{16}$/u);
   });
@@ -94,13 +117,96 @@ describe('the module records', () => {
   it('says a write the core refused was not kept', async () => {
     const core = new StateBackend();
     const { store, remembered } = await core.open();
-    core.failWrites = 500;
+    core.refuse = () => 500;
     remembered.write(PRINTER_KEY, 'charlie');
     expect(remembered.unsaved(PRINTER_KEY)).toBe(false);
 
     await expect.poll(() => remembered.unsaved(PRINTER_KEY)).toBe(true);
     expect(store.error).toBeDefined();
-    expect(remembered.read(PRINTER_KEY)).toBe(null);
+    expect(store.get(storeKey(PRINTER_KEY))).toBe(undefined);
+    // The page still draws the choice, for the plate on the screen.
+    expect(remembered.read(PRINTER_KEY)).toBe('charlie');
+  });
+
+  it('writes nothing until the records are read, then makes each change on them', async () => {
+    const core = new StateBackend();
+    core.records.set(storeKey('plate.choices.henry'), 'stored');
+    const release = core.holdReads();
+    const { store, remembered } = core.connect();
+
+    remembered.update(
+      'plate.choices.henry',
+      (stored) => `${String(stored)}+walls`,
+    );
+    remembered.update(
+      'plate.choices.henry',
+      (stored) => `${String(stored)}+brim`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(core.writes).toEqual([]);
+    expect(remembered.read('plate.choices.henry')).toBe('null+walls+brim');
+
+    release();
+    await store.ready();
+    await expect
+      .poll(() => core.records.get(storeKey('plate.choices.henry')))
+      .toBe('stored+walls+brim');
+    expect(core.writes).toHaveLength(1);
+    expect(remembered.unsaved('plate.choices.henry')).toBe(false);
+  });
+
+  it('writes nothing and says so when the records could not be read', async () => {
+    const puts: string[] = [];
+    const store = new ModuleStore(NAMESPACE, {
+      storage: null,
+      client: {
+        listModuleState: () => Promise.reject(new Error('offline')),
+        getModuleState: () => Promise.reject(new Error('offline')),
+        putModuleState: ({ path }) => {
+          puts.push(path.key);
+          return Promise.resolve({ key: path.key, value: '' });
+        },
+        deleteModuleState: () => Promise.resolve(),
+      },
+    });
+    const remembered = new ModuleRecords(store);
+    remembered.write(PRINTER_KEY, 'charlie');
+    await store.ready();
+
+    await expect.poll(() => remembered.unsaved(PRINTER_KEY)).toBe(true);
+    expect(puts).toEqual([]);
+    expect(remembered.read(PRINTER_KEY)).toBe('charlie');
+  });
+
+  it('leaves the newest value on the core when an older write is answered last', async () => {
+    const core = new StateBackend();
+    const { remembered } = await core.open();
+    core.holdWrites();
+
+    remembered.write(PRINTER_KEY, 'charlie');
+    remembered.write(PRINTER_KEY, 'xl');
+    await letThroughNewestFirst(core);
+    await core.settled();
+
+    expect(core.records.get(storeKey(PRINTER_KEY))).toBe('xl');
+    expect(remembered.read(PRINTER_KEY)).toBe('xl');
+    expect(remembered.unsaved(PRINTER_KEY)).toBe(false);
+  });
+
+  it('does not say a write failed when a newer one was kept', async () => {
+    const core = new StateBackend();
+    const { store, remembered } = await core.open();
+    core.refuse = (_key, value) => (value === 'charlie' ? 500 : undefined);
+    core.holdWrites();
+
+    remembered.write(PRINTER_KEY, 'charlie');
+    remembered.write(PRINTER_KEY, 'xl');
+    await letThroughNewestFirst(core);
+    await core.settled();
+
+    expect(core.records.get(storeKey(PRINTER_KEY))).toBe('xl');
+    expect(remembered.unsaved(PRINTER_KEY)).toBe(false);
+    expect(store.error).toBe(undefined);
   });
 
   it('says a write under a key the store refuses was not kept', () => {

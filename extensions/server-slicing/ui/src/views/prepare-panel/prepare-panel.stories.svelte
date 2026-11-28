@@ -66,6 +66,7 @@
   const refusing = {
     read: () => null,
     write: () => undefined,
+    update: () => undefined,
     unsaved: () => true,
   };
 

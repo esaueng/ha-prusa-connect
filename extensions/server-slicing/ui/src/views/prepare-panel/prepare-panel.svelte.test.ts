@@ -30,7 +30,11 @@ import {
   testPrepare,
   xl,
 } from './prepare-fixtures';
-import { choicesKey, PRINTER_KEY } from '../../plate/print-settings';
+import {
+  choicesKey,
+  PRINTER_KEY,
+  readChoices,
+} from '../../plate/print-settings';
 import { storeKey } from '../../remembered.svelte';
 import { StateBackend } from '../../test/module-state';
 import PreparePanel from './prepare-panel.svelte';
@@ -415,10 +419,80 @@ describe('the build-plate workspace', () => {
     });
   });
 
+  it('draws the stored printer and settings when they arrive after a model is opened', async () => {
+    const core = new StateBackend();
+    const stored = JSON.stringify({ settings: { walls: 5 } });
+    core.records.set(storeKey(PRINTER_KEY), 'charlie');
+    core.records.set(storeKey(choicesKey('charlie')), stored);
+    core.records.set(storeKey(choicesKey('henry')), stored);
+    const release = core.holdReads();
+    const { remembered } = core.connect();
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember: remembered }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect.poll(() => api.destinations.mock.calls.length).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(core.writes).toEqual([]);
+
+    release();
+    await expect.element(status()).toMatchTextContent('Charlie');
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({ walls: 5 });
+    await core.settled();
+    for (const printer of ['charlie', 'henry'])
+      expect(
+        readChoices(String(core.records.get(storeKey(choicesKey(printer)))))
+          .settings,
+      ).toEqual({ walls: 5 });
+  });
+
+  it('keeps an edit made before the stored settings arrive, and the stored ones it left alone', async () => {
+    const core = new StateBackend();
+    core.records.set(
+      storeKey(choicesKey('henry')),
+      JSON.stringify({ settings: { walls: 5 } }),
+    );
+    const release = core.holdReads();
+    const { remembered } = core.connect();
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember: remembered }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+
+    await page.getByTestId('print-settings').click();
+    await page.getByRole('radio', { name: 'Everywhere' }).click();
+    await userEvent.keyboard('{Escape}');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(core.writes).toEqual([]);
+
+    release();
+    await expect
+      .poll(
+        () =>
+          readChoices(String(core.records.get(storeKey(choicesKey('henry')))))
+            .settings,
+      )
+      .toEqual({ supports: 'everywhere', walls: 5 });
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({
+      supports: 'everywhere',
+      walls: 5,
+    });
+  });
+
   it('says so when the printer chosen could not be saved', async () => {
     const core = new StateBackend();
     const { remembered } = await core.open();
-    core.failWrites = 500;
+    core.refuse = () => 500;
     await page.viewport(1440, 900);
     await render(PreparePanel, {
       props: props(recording(), { remember: remembered, source: undefined }),

@@ -54,9 +54,45 @@ export class StateBackend {
   readonly records = new Map<string, unknown>();
   /** Every request the core refused, as `<method> <key>: <reason>`. */
   readonly refused: string[] = [];
-  /** Answers every write with this status instead, when set. */
-  failWrites: number | undefined;
+  /** Every write that reached the core, in the order it arrived, as `<key>=<value>`. */
+  readonly writes: string[] = [];
+  /** Answers a write with this status instead, when it gives one. */
+  refuse: ((key: string, value: unknown) => number | undefined) | undefined;
   readonly #flights = new Set<Promise<Response>>();
+  #reads: Promise<void> | undefined;
+  #holdingWrites = false;
+  readonly #heldWrites: (() => void)[] = [];
+
+  /** Keeps every read waiting until the function returned is called. */
+  holdReads(): () => void {
+    let release = (): void => undefined;
+    this.#reads = new Promise((resolve) => {
+      release = () => {
+        this.#reads = undefined;
+        resolve();
+      };
+    });
+    return release;
+  }
+
+  /**
+   * Keeps every write waiting until it is let through. The core does each
+   * write when it is let through, so the order they are let through in is the
+   * order the core applies them.
+   */
+  holdWrites(): void {
+    this.#holdingWrites = true;
+  }
+
+  /** How many writes are waiting to be let through. */
+  get heldWrites(): number {
+    return this.#heldWrites.length;
+  }
+
+  /** Lets the newest waiting write through. */
+  releaseNewest(): void {
+    this.#heldWrites.pop()?.();
+  }
 
   /** Resolves once every request sent so far has been answered. */
   async settled(): Promise<void> {
@@ -67,7 +103,15 @@ export class StateBackend {
     input: RequestInfo | URL,
     init?: RequestInit,
   ): Promise<Response> => {
-    const flight = Promise.resolve().then(() => this.#answer(input, init));
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const flight = (async () => {
+      if (method === 'GET') await this.#reads;
+      else if (this.#holdingWrites)
+        await new Promise<void>((resolve) => {
+          this.#heldWrites.push(resolve);
+        });
+      return this.#answer(input, init);
+    })();
     this.#flights.add(flight);
     void flight.finally(() => this.#flights.delete(flight));
     return flight;
@@ -87,11 +131,17 @@ export class StateBackend {
    * core through the SDK. It resolves once the first read has answered.
    */
   async open(): Promise<{ store: ModuleStore; remembered: ModuleRecords }> {
+    const opened = this.connect();
+    await opened.store.ready();
+    return opened;
+  }
+
+  /** The same store, handed over before its first read has answered. */
+  connect(): { store: ModuleStore; remembered: ModuleRecords } {
     const store = new ModuleStore(NAMESPACE, {
       client: this.client(),
       storage: null,
     });
-    await store.ready();
     return { store, remembered: new ModuleRecords(store) };
   }
 
@@ -133,16 +183,23 @@ export class StateBackend {
       );
     }
 
-    if (method !== 'GET' && this.failWrites !== undefined) {
-      this.refused.push(
-        `${method} ${key}: answered ${String(this.failWrites)}`,
-      );
-      return problem(
-        this.failWrites,
-        'core.internal/UNEXPECTED',
-        'Internal Server Error',
-        'the record could not be written',
-      );
+    if (method !== 'GET') {
+      const text = typeof init?.body === 'string' ? init.body : '{}';
+      const value =
+        method === 'PUT'
+          ? (JSON.parse(text) as { value: unknown }).value
+          : undefined;
+      this.writes.push(`${key}=${String(value)}`);
+      const status = this.refuse?.(key, value);
+      if (status !== undefined) {
+        this.refused.push(`${method} ${key}: answered ${String(status)}`);
+        return problem(
+          status,
+          'core.internal/UNEXPECTED',
+          'Internal Server Error',
+          'the record could not be written',
+        );
+      }
     }
 
     switch (method) {

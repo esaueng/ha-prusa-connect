@@ -17,12 +17,24 @@ const encoder = new TextEncoder();
 
 const PLAIN = /^[a-z0-9]$/u;
 
-/** FNV-1a over the UTF-8 bytes, 64 bits as 16 hex digits. A short name, not a secret. */
+/** A UTF-16 surrogate, which stands alone where `for...of` yields one by itself. */
+const SURROGATE = /^[\uD800-\uDFFF]$/u;
+
+/**
+ * FNV-1a over the UTF-16 code units, 64 bits as 16 hex digits. A short name,
+ * not a secret. Code units rather than UTF-8, which writes every unpaired
+ * surrogate as U+FFFD, so two names never share the text that is hashed.
+ */
 const digest = (text: string): string => {
   let hash = 0xcbf29ce484222325n;
-  for (const byte of encoder.encode(text)) {
+  const mix = (byte: number): void => {
     hash ^= BigInt(byte);
     hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  };
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    mix(unit >> 8);
+    mix(unit & 0xff);
   }
   return hash.toString(16).padStart(16, '0');
 };
@@ -35,9 +47,10 @@ const digest = (text: string): string => {
  * `-2e` and `-` is `-2d`. Every hyphen starts an escape, so two names never
  * share a key.
  *
- * A name that would start with an escape, or come out longer than 63, is kept
- * under `h--` and a 64-bit digest of it instead. No escaped name holds two
- * hyphens in a row, so a digest key never meets one.
+ * A name that would start with an escape, would come out longer than 63, or
+ * holds a surrogate with no partner, which has no UTF-8, is kept under `h--`
+ * and a 64-bit digest of it instead. No escaped name holds two hyphens in a
+ * row, so a digest key never meets one.
  */
 export const storeKey = (name: string): string => {
   let key = '';
@@ -46,6 +59,7 @@ export const storeKey = (name: string): string => {
       key += char;
       continue;
     }
+    if (SURROGATE.test(char)) return `h--${digest(name)}`;
     for (const byte of encoder.encode(char))
       key += `-${byte.toString(16).padStart(2, '0')}`;
   }
@@ -53,43 +67,119 @@ export const storeKey = (name: string): string => {
   return `h--${digest(name)}`;
 };
 
+/** A change to one stored text: the new text, made from the one stored. */
+export type Change = (stored: string | null) => string;
+
 /** A store the page reads and writes by name, and that says what it did not keep. */
 export interface Remembered extends ListingStore {
   /**
-   * True when the store does not hold the value last written under `name`,
-   * because it refused the key or the core refused the write. Absent on a
-   * store that keeps every write, such as one held in memory.
+   * Changes what is kept under `name`. The change is made on the stored
+   * text once the store has read it, so a field the change leaves alone keeps
+   * the value stored there.
+   */
+  update(name: string, change: Change): void;
+  /**
+   * True when the store does not hold what was last written under `name`:
+   * the core refused it, or its records could not be read, so a change could
+   * not be made on them. Absent on a store that keeps every write, such as
+   * one held in memory.
    */
   unsaved?(name: string): boolean;
+}
+
+/** What the library's store says about its first read. A host's older store says nothing. */
+interface FirstRead {
+  ready?(): Promise<void>;
+  readonly loadError?: Error | undefined;
 }
 
 /**
  * The module's store, read and written by name.
  *
+ * Until the store has read the person's records from the core, a change is
+ * held here and nothing is written: a write made from what the page drew
+ * before the records arrived would replace them. Once they arrive, each
+ * change is made on what is stored, in the order made. A read meanwhile
+ * answers what the changes make of what the store holds, so the page draws
+ * the person's changes at once.
+ *
  * The library's store applies a write at once and puts the record back when
- * the core refuses it, so a write it did not keep shows as a record that no
- * longer holds what was written.
+ * the core refuses the newest write of a key, so a write it did not keep
+ * shows as a record that no longer holds what was written.
  */
 export class ModuleRecords implements Remembered {
-  readonly #store: ScopedStore;
+  readonly #store: ScopedStore & FirstRead;
   /** What this page last wrote under each name. */
   #written = $state<Record<string, string>>({});
+  /** The changes held until the store has read the records, by name. */
+  #waiting = $state.raw<Readonly<Record<string, readonly Change[]>>>({});
+  #reading = $state(true);
+  /** The first read failed, so the held changes are never written. */
+  #unread = $state(false);
 
   constructor(store: ScopedStore) {
     this.#store = store;
+    const read = this.#store.ready?.();
+    if (!read) {
+      this.#reading = false;
+      return;
+    }
+    void read.then(() => {
+      this.#reading = false;
+      if (this.#store.loadError !== undefined) {
+        this.#unread = true;
+        return;
+      }
+      const waiting = this.#waiting;
+      this.#waiting = {};
+      for (const [name, changes] of Object.entries(waiting)) {
+        const text = changes.reduce<string | null>(
+          (stored, change) => change(stored),
+          this.#stored(name),
+        );
+        if (text !== null) this.#put(name, text);
+      }
+    });
   }
 
   read(name: string): string | null {
-    return this.#store.get(storeKey(name)) ?? null;
+    const base =
+      name in this.#written
+        ? (this.#written[name] ?? null)
+        : this.#stored(name);
+    return (this.#waiting[name] ?? []).reduce<string | null>(
+      (stored, change) => change(stored),
+      base,
+    );
   }
 
   write(name: string, value: string): void {
-    this.#written[name] = value;
-    this.#store.set(storeKey(name), value);
+    this.update(name, () => value);
+  }
+
+  update(name: string, change: Change): void {
+    if (this.#reading || this.#unread) {
+      this.#waiting = {
+        ...this.#waiting,
+        [name]: [...(this.#waiting[name] ?? []), change],
+      };
+      return;
+    }
+    this.#put(name, change(this.read(name)));
   }
 
   unsaved(name: string): boolean {
+    if (this.#unread && name in this.#waiting) return true;
     const written = this.#written[name];
-    return written !== undefined && this.#store.get(storeKey(name)) !== written;
+    return written !== undefined && this.#stored(name) !== written;
+  }
+
+  #stored(name: string): string | null {
+    return this.#store.get(storeKey(name)) ?? null;
+  }
+
+  #put(name: string, value: string): void {
+    this.#written[name] = value;
+    this.#store.set(storeKey(name), value);
   }
 }

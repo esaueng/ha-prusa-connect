@@ -69,11 +69,14 @@
 
   // A plain function declared below is hoisted, so the default above may name it.
   function memoryStore(): Remembered {
-    const held: Record<string, string> = {};
+    const held = $state<Record<string, string>>({});
     return {
       read: (key) => held[key] ?? null,
       write: (key, value) => {
         held[key] = value;
+      },
+      update: (key, change) => {
+        held[key] = change(held[key] ?? null);
       },
     };
   }
