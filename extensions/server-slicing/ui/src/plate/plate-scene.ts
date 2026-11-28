@@ -2,10 +2,7 @@
 // them. It holds no state of the plate. It draws what it is handed and reports
 // presses, drags and lay-flat picks, so the plate store stays the only record.
 import {
-  AmbientLight,
-  BoxGeometry,
   BufferGeometry,
-  DirectionalLight,
   Float32BufferAttribute,
   Group,
   LineBasicMaterial,
@@ -14,20 +11,17 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshPhongMaterial,
-  OrthographicCamera,
   Plane,
   Raycaster,
-  Scene,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import type { STLBed } from '../api';
 import { coplanarFaces } from './lay-flat';
-import { bedCentre, type Rect } from './part';
+import type { Rect } from './part';
 import type { PlateMode } from './plate.svelte';
+import { stageOn } from './stage';
 
 export interface ScenePart {
   readonly id: string;
@@ -58,37 +52,19 @@ export interface PlateScene {
 }
 
 // three.js takes colours as numbers. These are the theme's orange and
-// destructive red and the bed's greys, as the 3D view has drawn them since
-// the first Prepare panel.
+// destructive red, as the 3D view has drawn them since the first Prepare
+// panel.
 const PART = 0xff861f;
 const PART_SELECTED = 0xffb066;
 const PART_OUTSIDE = 0xf05454;
 const PART_OUTSIDE_SELECTED = 0xff8a8a;
 const FACE = 0xfff1e0;
-const BED = 0x252c34;
-const GRID = 0x53616e;
 const OUTLINE = 0xe8edf2;
 
-const BED_THICKNESS = 3;
-const GRID_SPACING = 10;
-// How much room the view leaves around the bed, as a share of its larger side.
-const VIEW_PADDING = 1.05;
 /** How far a pointer may move and still be a click, in CSS pixels. */
 const CLICK_SLOP = 4;
 /** Lifts the outlines over the bed so they never sink into it. */
 const LIFT = 0.05;
-
-const gridFor = (width: number, depth: number): BufferGeometry => {
-  const points: number[] = [];
-  for (let x = 0; x <= width; x += GRID_SPACING)
-    points.push(x - width / 2, -depth / 2, 0, x - width / 2, depth / 2, 0);
-  for (let y = 0; y <= depth; y += GRID_SPACING)
-    points.push(-width / 2, y - depth / 2, 0, width / 2, y - depth / 2, 0);
-  return new BufferGeometry().setAttribute(
-    'position',
-    new Float32BufferAttribute(points, 3),
-  );
-};
 
 const outlineOf = (rects: readonly Rect[]): BufferGeometry => {
   const points: number[] = [];
@@ -135,19 +111,8 @@ export const plateScene = (
   canvas: HTMLCanvasElement,
   events: SceneEvents,
 ): PlateScene => {
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  const scene = new Scene();
-  const camera = new OrthographicCamera();
-  camera.up.set(0, 0, 1);
-  const controls = new OrbitControls(camera, canvas);
-  controls.maxPolarAngle = Math.PI / 2;
-  controls.minZoom = 0.25;
-  controls.maxZoom = 8;
-
-  const light = new DirectionalLight(0xffffff, 2.4);
-  light.position.set(-120, -180, 260);
-  scene.add(light, new AmbientLight(0xffffff, 1.7));
+  const stage = stageOn(canvas);
+  const { scene, camera, controls, draw } = stage;
 
   const materials = {
     normal: new MeshPhongMaterial({ color: PART, shininess: 22 }),
@@ -158,8 +123,6 @@ export const plateScene = (
       shininess: 22,
     }),
   };
-  const bedMaterial = new MeshPhongMaterial({ color: BED });
-  const gridMaterial = new LineBasicMaterial({ color: GRID });
   const outlineMaterial = new LineBasicMaterial({ color: OUTLINE });
   const faceMaterial = new MeshBasicMaterial({
     color: FACE,
@@ -174,34 +137,18 @@ export const plateScene = (
     return part.selected ? materials.selected : materials.normal;
   };
 
-  const bedGroup = new Group();
-  let plate = new Mesh(new BoxGeometry(), bedMaterial);
-  let grid = new LineSegments(new BufferGeometry(), gridMaterial);
-  bedGroup.add(plate, grid);
   const partGroup = new Group();
   const outline = new LineSegments(new BufferGeometry(), outlineMaterial);
   const highlight = new Mesh(new BufferGeometry(), faceMaterial);
   highlight.matrixAutoUpdate = false;
   highlight.visible = false;
-  scene.add(bedGroup, partGroup, outline, highlight);
+  scene.add(partGroup, outline, highlight);
 
   const meshes = new Map<string, Mesh>();
   let mode: PlateMode = 'move';
-  let span = 250;
-  let centre: [number, number] = [0, 0];
-  let lastBed: STLBed | undefined;
-  let frame: number | undefined;
   let drag: { pointer: number; x: number; y: number } | undefined;
   let click: { pointer: number; x: number; y: number } | undefined;
   let hovered: { geometry: BufferGeometry; faces: Set<number> } | undefined;
-
-  const draw = (): void => {
-    if (frame !== undefined) return;
-    frame = window.requestAnimationFrame(() => {
-      frame = undefined;
-      renderer.render(scene, camera);
-    });
-  };
 
   const ray = new Raycaster();
   const pointer = new Vector2();
@@ -309,34 +256,6 @@ export const plateScene = (
     showFace(undefined);
   };
 
-  const resize = (): void => {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    if (width === 0 || height === 0) return;
-    const half = (span * VIEW_PADDING) / 2;
-    const aspect = width / height;
-    camera.left = -half * Math.max(aspect, 1);
-    camera.right = -camera.left;
-    camera.top = half * Math.max(1 / aspect, 1);
-    camera.bottom = -camera.top;
-    camera.far = span * 16;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height, false);
-    draw();
-  };
-
-  const view = (top: boolean): void => {
-    const [x, y] = centre;
-    controls.target.set(x, y, 0);
-    camera.zoom = 1;
-    if (top) camera.position.set(x, y - span / 10000, span * 3);
-    else camera.position.set(x + span * 0.25, y - span * 1.1, span * 0.8);
-    controls.update();
-    resize();
-  };
-
-  const observer = new ResizeObserver(resize);
-  observer.observe(canvas);
-  controls.addEventListener('change', draw);
   canvas.addEventListener('pointerdown', down, { capture: true });
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', up);
@@ -344,34 +263,8 @@ export const plateScene = (
   canvas.addEventListener('pointerleave', leave);
 
   return {
-    bed(bed) {
-      if (
-        lastBed?.min_x === bed.min_x &&
-        lastBed.min_y === bed.min_y &&
-        lastBed.max_x === bed.max_x &&
-        lastBed.max_y === bed.max_y &&
-        lastBed.height === bed.height
-      )
-        return;
-      lastBed = bed;
-      const width = bed.max_x - bed.min_x;
-      const depth = bed.max_y - bed.min_y;
-      // The angled view turns the bed, so its diagonal is what has to fit.
-      span = Math.hypot(width, depth);
-      centre = bedCentre(bed);
-      bedGroup.position.set(...centre, 0);
-      bedGroup.remove(plate, grid);
-      plate.geometry.dispose();
-      grid.geometry.dispose();
-      plate = new Mesh(
-        new BoxGeometry(width, depth, BED_THICKNESS),
-        bedMaterial,
-      );
-      plate.position.z = -BED_THICKNESS / 2 - 0.08;
-      grid = new LineSegments(gridFor(width, depth), gridMaterial);
-      grid.position.z = -0.04;
-      bedGroup.add(plate, grid);
-      view(false);
+    bed(bed: STLBed) {
+      if (stage.bed(bed)) stage.view(false);
     },
     parts(parts) {
       const present = new Set(parts.map((part) => part.id));
@@ -406,29 +299,22 @@ export const plateScene = (
       mode = next;
       if (mode !== 'layflat') showFace(undefined);
     },
-    view,
+    view: stage.view,
     dispose() {
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-      observer.disconnect();
-      controls.dispose();
       canvas.removeEventListener('pointerdown', down, { capture: true });
       canvas.removeEventListener('pointermove', move);
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('lostpointercapture', release);
       canvas.removeEventListener('pointerleave', leave);
-      plate.geometry.dispose();
-      grid.geometry.dispose();
       outline.geometry.dispose();
       highlight.geometry.dispose();
       for (const material of [
         ...Object.values(materials),
-        bedMaterial,
-        gridMaterial,
         outlineMaterial,
         faceMaterial,
       ])
         material.dispose();
-      renderer.dispose();
+      stage.dispose();
     },
   };
 };
