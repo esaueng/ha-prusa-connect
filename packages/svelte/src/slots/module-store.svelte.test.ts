@@ -249,6 +249,23 @@ describe('ModuleStore writing one key twice', () => {
     expect(store.get('unit')).toBe('ounces');
   });
 
+  it('says it is saving until the newest write is answered', async () => {
+    const { client, writes } = answering();
+    const store = createModuleStore('spools', { client, storage: null });
+    await store.ready();
+    expect(store.saving).toBe(false);
+
+    store.set('unit', 'ounces');
+    store.set('unit', 'pounds');
+    expect(store.saving).toBe(true);
+    await Promise.resolve();
+    writes[0]?.answer();
+    await expect.poll(() => writes.length).toBe(2);
+    expect(store.saving).toBe(true);
+    writes[1]?.answer();
+    await expect.poll(() => store.saving).toBe(false);
+  });
+
   it('says why the first read failed', async () => {
     const client: ModuleStateClient = {
       listModuleState: () => Promise.reject(new Error('offline')),

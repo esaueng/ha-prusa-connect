@@ -157,6 +157,7 @@ export class ModuleStore implements ScopedStore {
   #loaded = $state(false);
   #error = $state<Error | undefined>(undefined);
   #loadError = $state<Error | undefined>(undefined);
+  #saving = $state(false);
   // The two maps below are the requests' own bookkeeping. No pane draws them,
   // so neither is reactive.
   /** What the core holds, as far as its answers tell. */
@@ -197,6 +198,15 @@ export class ModuleStore implements ScopedStore {
   /** The last refusal, for a settings pane to show. */
   get error(): Error | undefined {
     return this.#error;
+  }
+
+  /**
+   * True while a write is on its way to the core or waiting for one that is.
+   * A page asks before the tab closes then, because a waiting write is lost
+   * with the tab.
+   */
+  get saving(): boolean {
+    return this.#saving;
   }
 
   /**
@@ -313,6 +323,7 @@ export class ModuleStore implements ScopedStore {
     }
 
     this.#writing.set(key, undefined);
+    this.#saving = true;
     void this.#drain(client, key, write);
   }
 
@@ -339,7 +350,12 @@ export class ModuleStore implements ScopedStore {
       } catch (thrown) {
         refusal = asError(thrown);
       }
-      if (this.#stopped()) return;
+      if (this.#stopped()) {
+        this.#writing.delete(key);
+        this.#saving = this.#writing.size > 0;
+
+        return;
+      }
 
       const next = this.#writing.get(key);
       if (refusal === undefined) {
@@ -359,6 +375,7 @@ export class ModuleStore implements ScopedStore {
     }
 
     this.#writing.delete(key);
+    this.#saving = this.#writing.size > 0;
   }
 
   // Read again after an await: `close` may have run while the request was
