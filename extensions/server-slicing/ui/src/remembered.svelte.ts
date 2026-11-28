@@ -85,13 +85,34 @@ export interface Remembered extends ListingStore {
    * one held in memory.
    */
   unsaved?(name: string): boolean;
+  /**
+   * True until the store has read the person's records, or found it could
+   * not. What the page draws meanwhile may not be what the person kept.
+   */
+  readonly reading?: boolean;
 }
 
-/** What the library's store says about its first read. A host's older store says nothing. */
+/**
+ * What the library's store says about its first read and its writes. A host
+ * that runs an older library leaves out `loadError` and `saving`.
+ */
 interface FirstRead {
   ready?(): Promise<void>;
   readonly loadError?: Error | undefined;
+  readonly error?: Error | undefined;
+  readonly saving?: boolean;
 }
+
+/**
+ * True when the store's first read failed. An older store has no `loadError`
+ * and puts the reason in `error`. Nothing this page holds was written yet, so
+ * a reason there when the read ends is the read's, or an earlier page's
+ * refused write. Either way the records may not be what the core holds.
+ */
+const readFailed = (store: FirstRead): boolean =>
+  'loadError' in store
+    ? store.loadError !== undefined
+    : store.error !== undefined;
 
 /**
  * The module's store, read and written by name.
@@ -126,7 +147,7 @@ export class ModuleRecords implements Remembered {
     }
     void read.then(() => {
       this.#reading = false;
-      if (this.#store.loadError !== undefined) {
+      if (readFailed(this.#store)) {
         this.#unread = true;
         return;
       }
@@ -140,6 +161,19 @@ export class ModuleRecords implements Remembered {
         if (text !== null) this.#put(name, text);
       }
     });
+  }
+
+  get reading(): boolean {
+    return this.#reading;
+  }
+
+  /**
+   * True while a change is held for the first read, or a write is on its way
+   * to the core. Closing the tab then loses it.
+   */
+  get pending(): boolean {
+    const held = !this.#unread && Object.keys(this.#waiting).length > 0;
+    return held || this.#store.saving === true;
   }
 
   read(name: string): string | null {

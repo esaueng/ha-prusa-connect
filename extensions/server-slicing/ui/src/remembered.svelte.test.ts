@@ -1,6 +1,8 @@
-import { ModuleStore } from '@prusa/connect-ui/slots';
+import { ModuleStore, type ScopedStore } from '@prusa/connect-ui/slots';
+import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 
+import { askBeforeLeaving } from './leave-guard.svelte';
 import { choicesKey, PRINTER_KEY } from './plate/print-settings';
 import { ModuleRecords, storeKey } from './remembered.svelte';
 import { NAMESPACE, serverRefusal, StateBackend } from './test/module-state';
@@ -219,5 +221,124 @@ describe('the module records', () => {
     remembered.write(PRINTER_KEY, 'charlie');
     expect(remembered.unsaved(PRINTER_KEY)).toBe(false);
     expect(remembered.unsaved('never.written')).toBe(false);
+  });
+});
+
+/**
+ * The store a host on an older library hands a module: it reads and writes
+ * the same, but has no `loadError` and no `saving`. A failed first read shows
+ * only in `error`.
+ */
+class OlderHost implements ScopedStore {
+  readonly #store: ModuleStore;
+
+  constructor(store: ModuleStore) {
+    this.#store = store;
+  }
+
+  get error(): Error | undefined {
+    return this.#store.error;
+  }
+
+  ready(): Promise<void> {
+    return this.#store.ready();
+  }
+
+  get(key: string): string | undefined {
+    return this.#store.get(key);
+  }
+
+  set(key: string, value: string): void {
+    this.#store.set(key, value);
+  }
+
+  delete(key: string): void {
+    this.#store.delete(key);
+  }
+
+  keys(): readonly string[] {
+    return this.#store.keys();
+  }
+}
+
+describe('the module records on an older host', () => {
+  it('writes nothing and says so when the first read failed', async () => {
+    const core = new StateBackend();
+    const stored = JSON.stringify({ settings: { walls: 5 } });
+    core.records.set(storeKey(choicesKey('henry')), stored);
+    core.failReads = 1;
+    const { store } = core.connect();
+    const remembered = new ModuleRecords(new OlderHost(store));
+
+    remembered.update(choicesKey('henry'), () => '{"settings":{}}');
+    await store.ready();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(core.writes).toEqual([]);
+    expect(core.records.get(storeKey(choicesKey('henry')))).toBe(stored);
+    expect(remembered.unsaved(choicesKey('henry'))).toBe(true);
+  });
+
+  it('writes once the first read has answered', async () => {
+    const core = new StateBackend();
+    const { store } = core.connect();
+    const remembered = new ModuleRecords(new OlderHost(store));
+
+    remembered.write(PRINTER_KEY, 'charlie');
+    await expect
+      .poll(() => core.records.get(storeKey(PRINTER_KEY)))
+      .toBe('charlie');
+    expect(remembered.unsaved(PRINTER_KEY)).toBe(false);
+  });
+});
+
+describe('closing the tab while a choice is on its way', () => {
+  const leave = (): boolean => {
+    flushSync();
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('asks first while a write waits behind another', async () => {
+    const core = new StateBackend();
+    const { remembered } = await core.open();
+    core.holdWrites();
+    const stop = $effect.root(() => {
+      askBeforeLeaving(() => remembered.pending);
+    });
+    try {
+      expect(leave()).toBe(false);
+      remembered.write(PRINTER_KEY, 'henry');
+      remembered.write(PRINTER_KEY, 'charlie');
+      expect(leave()).toBe(true);
+
+      await letThroughNewestFirst(core);
+      await core.settled();
+      await expect.poll(leave).toBe(false);
+      expect(core.records.get(storeKey(PRINTER_KEY))).toBe('charlie');
+    } finally {
+      stop();
+    }
+  });
+
+  it('asks first while a change waits for the first read', async () => {
+    const core = new StateBackend();
+    const release = core.holdReads();
+    const { store, remembered } = core.connect();
+    const stop = $effect.root(() => {
+      askBeforeLeaving(() => remembered.pending);
+    });
+    try {
+      remembered.write(PRINTER_KEY, 'charlie');
+      expect(leave()).toBe(true);
+
+      release();
+      await store.ready();
+      await core.settled();
+      await expect.poll(leave).toBe(false);
+    } finally {
+      stop();
+    }
   });
 });

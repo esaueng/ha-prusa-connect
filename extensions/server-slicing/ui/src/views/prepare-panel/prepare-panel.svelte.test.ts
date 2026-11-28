@@ -489,6 +489,93 @@ describe('the build-plate workspace', () => {
     });
   });
 
+  it('acts on no printer until the stored one is read', async () => {
+    const core = new StateBackend();
+    core.records.set(storeKey(PRINTER_KEY), 'xl');
+    const release = core.holdReads();
+    const { remembered } = core.connect();
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember: remembered }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+
+    const print = page.getByRole('button', { name: 'Print', exact: true });
+    await expect.element(print).toBeDisabled();
+    await expect
+      .element(status())
+      .toMatchTextContent('Loading your printer and settings.');
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await expect
+      .element(page.getByRole('menuitem', { name: 'Slice only' }))
+      .toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Escape}');
+
+    release();
+    await expect.element(status()).toMatchTextContent('Xavier');
+    await expect.element(print).toBeEnabled();
+    await print.click();
+    await expect.element(page.getByText('Printing on Xavier')).toBeVisible();
+    expect(api.print.mock.calls[0]?.[0].deviceId).toBe('xl');
+    await core.settled();
+    expect(core.records.get(storeKey(PRINTER_KEY))).toBe('xl');
+  });
+
+  it('keeps a printer picked before the stored one is read', async () => {
+    const core = new StateBackend();
+    core.records.set(storeKey(PRINTER_KEY), 'xl');
+    const release = core.holdReads();
+    const { remembered } = core.connect();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { remember: remembered, source: undefined }),
+    });
+
+    await page.getByTestId('printer-picker').click();
+    await page.getByRole('menuitemradio', { name: /Charlie/u }).click();
+    await expect.element(status()).toMatchTextContent('Charlie');
+    release();
+    await expect
+      .poll(() => core.records.get(storeKey(PRINTER_KEY)))
+      .toBe('charlie');
+    await expect.element(status()).toMatchTextContent('Charlie');
+  });
+
+  it("drops every stored setting when the profile's are chosen before they are read", async () => {
+    const core = new StateBackend();
+    core.records.set(
+      storeKey(choicesKey('henry')),
+      JSON.stringify({ storage: 'local', settings: { walls: 5 } }),
+    );
+    const release = core.holdReads();
+    const { remembered } = core.connect();
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember: remembered }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+
+    await page.getByTestId('print-settings').click();
+    await page.getByRole('radio', { name: 'Everywhere' }).click();
+    await page
+      .getByRole('button', { name: "Use the profile's settings" })
+      .click();
+    await userEvent.keyboard('{Escape}');
+
+    release();
+    await expect
+      .poll(() =>
+        readChoices(String(core.records.get(storeKey(choicesKey('henry'))))),
+      )
+      .toEqual({ profile: undefined, storage: 'local', settings: {} });
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.submit.mock.calls[0]?.[0].settings).toBe(undefined);
+  });
+
   it('says so when the printer chosen could not be saved', async () => {
     const core = new StateBackend();
     const { remembered } = await core.open();

@@ -4,6 +4,7 @@
   keeps its place in, drawn by SlicerPage.
 -->
 <script lang="ts">
+  import { askBeforeLeaving } from '../../leave-guard.svelte';
   import { PageAddress } from '../../page-address.svelte';
   import { ModuleRecords } from '../../remembered.svelte';
   import { heldSession } from '../../session';
@@ -20,6 +21,7 @@
   // its printer and print settings, in the module's own store, so they come
   // back the way the person left them.
   const remembered = new ModuleRecords(host.store);
+  askBeforeLeaving(() => remembered.pending);
 
   // The API tab shows the address this page was served from, which is the one
   // a machine on the same network reaches the server at. The namespace is the

@@ -99,6 +99,7 @@ const LATER: ReadonlySet<PrinterState> = new Set([
 /** Why the Print button cannot run, as a key under `slicer.plate.blocked`. */
 export type PrintBlock =
   | 'empty'
+  | 'reading'
   | 'outside'
   | 'noProfile'
   | 'noSlicer'
@@ -140,6 +141,12 @@ export interface PlateReadiness {
   readonly storage: boolean;
   /** Something is being saved, sliced or sent. */
   readonly busy: boolean;
+  /**
+   * The person's printer and settings are still being read. Until they are,
+   * the printer and the settings drawn are the defaults, so nothing acts on
+   * them.
+   */
+  readonly reading: boolean;
 }
 
 /**
@@ -166,6 +173,7 @@ export const decidePrint = (
 export const plateBlockOf = (plate: PlateReadiness): PrintBlock | undefined => {
   if (plate.busy) return 'busy';
   if (plate.parts === 0) return 'empty';
+  if (plate.reading) return 'reading';
   if (plate.outside > 0) return 'outside';
   if (!plate.profile) return 'noProfile';
   if (!plate.slicer) return 'noSlicer';

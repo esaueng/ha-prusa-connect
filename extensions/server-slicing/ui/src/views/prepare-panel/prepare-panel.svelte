@@ -218,6 +218,7 @@
     slicer: hasSlicer,
     storage: storage !== '',
     busy: flow.busy || loading,
+    reading: remember.reading ?? false,
   });
   const decision = $derived(
     decidePrint(printer, readiness, flow.queueBlock(printer?.id)),
@@ -705,6 +706,10 @@
         {bedNote}
         {t}
         onChange={keep}
+        onReset={() => {
+          // Every setting goes, including one stored but not read yet.
+          changeChoices((base) => ({ ...base, settings: {} }));
+        }}
       />
       {#key queueTarget}
         <PrintButton

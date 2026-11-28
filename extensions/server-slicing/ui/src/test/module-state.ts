@@ -58,6 +58,8 @@ export class StateBackend {
   readonly writes: string[] = [];
   /** Answers a write with this status instead, when it gives one. */
   refuse: ((key: string, value: unknown) => number | undefined) | undefined;
+  /** How many of the next reads fail, as a core that is briefly down answers. */
+  failReads = 0;
   readonly #flights = new Set<Promise<Response>>();
   #reads: Promise<void> | undefined;
   #holdingWrites = false;
@@ -105,8 +107,18 @@ export class StateBackend {
   ): Promise<Response> => {
     const method = (init?.method ?? 'GET').toUpperCase();
     const flight = (async () => {
-      if (method === 'GET') await this.#reads;
-      else if (this.#holdingWrites)
+      if (method === 'GET') {
+        await this.#reads;
+        if (this.failReads > 0) {
+          this.failReads -= 1;
+          return problem(
+            503,
+            'core.internal/UNAVAILABLE',
+            'Service Unavailable',
+            'the records could not be read',
+          );
+        }
+      } else if (this.#holdingWrites)
         await new Promise<void>((resolve) => {
           this.#heldWrites.push(resolve);
         });

@@ -185,6 +185,7 @@
   "slicer.plate.blocked.queuePrinterMissing": "Print queue cannot find this printer.",
   "slicer.plate.blocked.queuePrinterUnknown": "Print queue could not read this printer.",
   "slicer.plate.blocked.queueUnavailable": "Print queue is unavailable.",
+  "slicer.plate.blocked.reading": "Loading your printer and settings.",
   "slicer.plate.blocked.noSlicer": "Install PrusaSlicer 2 to slice the plate.",
   "slicer.plate.blocked.noStorage": "No writable storage accepts both STL and G-code.",
   "slicer.plate.blocked.notAllowed": "You may not start prints on this printer.",
