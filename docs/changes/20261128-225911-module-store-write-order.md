@@ -1,0 +1,2 @@
+### Fixed
+- [sdk] A module's store sends one write per key at a time, so the core keeps the newest value whatever order its answers arrive in. A refusal is reported, and the record put back as the core last answered, only for a key's newest write. `ModuleStore.loadError` says why the first read failed.
