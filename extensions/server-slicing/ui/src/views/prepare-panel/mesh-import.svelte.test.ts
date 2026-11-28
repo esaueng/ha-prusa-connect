@@ -172,3 +172,38 @@ it.each<[string, () => File | Promise<File>, string]>([
   await expect(result).rejects.toBeInstanceOf(ModelReadError);
   await expect(result).rejects.toMatchObject({ reason });
 });
+
+/** A binary STL of one triangle whose 80-byte header starts with `header`. */
+const oneTriangle = (header: string, declared = 1): File => {
+  const bytes = new Uint8Array(84 + 50);
+  bytes.set(new TextEncoder().encode(header));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, declared, true);
+  // The normal, then three corners of a 10 mm triangle on the plate.
+  [0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((value, index) => {
+    view.setFloat32(84 + index * 4, value, true);
+  });
+  return new File([bytes], 'part.stl');
+};
+
+it.each([
+  'PK\u0003\u0004 zip',
+  '%PDF report',
+  'GIF89a',
+  'ISO-10303-21;',
+  'solid part',
+])(
+  'reads a binary STL whose free-text header starts with %j',
+  async (header) => {
+    const { parts } = await readMeshFile(oneTriangle(header));
+    const [part] = parts;
+    if (!part) throw new Error('The STL has no part');
+    expect(part.geometry.getAttribute('position').count).toBe(3);
+    part.geometry.dispose();
+  },
+);
+
+it('says a binary STL with a `solid` header is cut short when its count overruns the file', async () => {
+  const result = readMeshFile(oneTriangle('solid part', 2));
+  await expect(result).rejects.toMatchObject({ reason: 'stlTruncated' });
+});

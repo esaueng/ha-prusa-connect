@@ -46,20 +46,57 @@ const foreign = (bytes: Uint8Array): boolean =>
 const binaryLength = (bytes: Uint8Array): number =>
   HEADER_BYTES + faceCount(bytes) * TRIANGLE_BYTES;
 
+/**
+ * The size the header's triangle count gives is the file's size. The 80-byte
+ * header is free text, so this holds whatever the header starts with.
+ */
+const exactBinary = (bytes: Uint8Array): boolean =>
+  bytes.length >= HEADER_BYTES && binaryLength(bytes) === bytes.length;
+
+/** The header counts more triangles than the file holds. */
+const overruns = (bytes: Uint8Array): boolean =>
+  bytes.length >= HEADER_BYTES &&
+  faceCount(bytes) > 0 &&
+  binaryLength(bytes) > bytes.length;
+
+const FACET = new TextEncoder().encode('facet');
+
+/** An ASCII STL names each triangle with `facet`. */
+const hasFacet = (bytes: Uint8Array): boolean => {
+  const first = FACET[0];
+  for (let at = bytes.indexOf(first ?? 0); at !== -1;) {
+    if (FACET.every((value, index) => bytes[at + index] === value)) return true;
+    at = bytes.indexOf(first ?? 0, at + 1);
+  }
+  return false;
+};
+
+/**
+ * Decides in this order: a binary STL by its exact size, then an ASCII STL
+ * by `solid` and `facet`. Only a file that is neither is judged by the
+ * signature of another format.
+ */
+const isSTL = (bytes: Uint8Array): boolean => {
+  if (bytes.length < 15) return false;
+  if (exactBinary(bytes)) return faceCount(bytes) > 0;
+  if (asciiHeader(bytes) && hasFacet(bytes)) return true;
+  if (foreign(bytes)) return false;
+  // A `solid` with no facet is an empty ASCII STL, unless it is a binary
+  // STL whose header starts with `solid` and whose triangles are cut off.
+  if (asciiHeader(bytes)) return !overruns(bytes);
+  return faceCount(bytes) > 0 && binaryLength(bytes) <= bytes.length;
+};
+
 const isASCII = (bytes: Uint8Array): boolean =>
-  binaryLength(bytes) !== bytes.length && asciiHeader(bytes);
+  !exactBinary(bytes) && asciiHeader(bytes);
 
 export const stlReader: MeshReader = {
-  matches: (bytes) =>
-    bytes.length >= 15 &&
-    !foreign(bytes) &&
-    (asciiHeader(bytes) ||
-      (faceCount(bytes) > 0 && binaryLength(bytes) <= bytes.length)),
+  matches: isSTL,
   mismatch(bytes) {
     if (foreign(bytes) || bytes.length < HEADER_BYTES) return 'signature';
     if (faceCount(bytes) === 0) return 'stlEmpty';
-    // The header counts more triangles than the file holds.
-    return 'stlTruncated';
+    if (overruns(bytes)) return 'stlTruncated';
+    return 'signature';
   },
   read(bytes) {
     if (isASCII(bytes)) {
