@@ -10,6 +10,7 @@ What changed in this module, newest first. The top heading is the version
 
 - When several files added together cannot be opened, one alert names each file and why. On a phone the alert no longer runs past the build plate, and Dismiss closes it.
 - A file that cannot be added now says why, such as a damaged 3MF, a 3MF with no 3D model or only modifiers, or an empty STL. A file over an import limit names only that limit.
+- A 3MF file stored with ZIP64 records, as Bambu Studio saves it, opens on the build plate. It was refused as an invalid model.
 
 ## 0.8.1 - 2026-11-28
 
