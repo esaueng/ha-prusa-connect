@@ -1020,7 +1020,16 @@ describe('what the import test found', () => {
     expect(box().left).toBeGreaterThanOrEqual(plate.left);
     expect(box().right).toBeLessThanOrEqual(Math.min(plate.right, 390));
     expect(box().bottom - plate.top).toBeLessThanOrEqual(plate.height / 2 + 1);
-    const list = faults().getByRole('list').element();
+    // The list scrolls inside a region that the keyboard reaches in every
+    // engine, so each reason can be read without a pointer.
+    const region = faults().getByRole('region', {
+      name: "Files that couldn't be added",
+    });
+    expect(region.element().getAttribute('tabindex')).toBe('0');
+    faults().getByRole('button', { name: 'Dismiss' }).element().focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(region.element());
+    const list = region.element();
     expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
     expect(list.getBoundingClientRect().height).toBeLessThanOrEqual(
       plate.height / 4 + 1,

@@ -815,14 +815,22 @@
             >
           </div>
           <AlertDescription id="{id}-faults" hidden={!faultsShown}>
-            <ul
-              class="fault-list grid w-full min-w-0 gap-1 overflow-y-auto"
+            <!-- The list scrolls, so it is a region in the tab order: WebKit
+                 does not put a scrolling box there by itself, and a reason
+                 below the fold could not be reached by keyboard. -->
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <div
+              class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              role="region"
+              tabindex="0"
               aria-label={t('slicer.plate.faults.list')}
             >
-              {#each modelFaults as fault, at (at)}
-                <li class="min-w-0 wrap-anywhere">{fault}</li>
-              {/each}
-            </ul>
+              <ul class="grid min-w-0 gap-1">
+                {#each modelFaults as fault, at (at)}
+                  <li class="min-w-0 wrap-anywhere">{fault}</li>
+                {/each}
+              </ul>
+            </div>
           </AlertDescription>
         </Alert>
       {/if}
