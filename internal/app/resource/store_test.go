@@ -388,6 +388,45 @@ func TestChangingTypeIsRefusedRatherThanReplacing(t *testing.T) {
 	require.Equal(t, created.Instance.UID, found.UID, "the identity must not have moved")
 }
 
+func TestAnOverlayDatabaseCanBeUpdatedButASecondCannotBeEnabled(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	first := mustRef(t, ref.KindDB, "records")
+	second := mustRef(t, ref.KindDB, "other-records")
+	database := spec("sqlite", `{"path":"records.db"}`)
+	other := spec("sqlite", `{"path":"other.db"}`)
+
+	_, err := h.create(first, database)
+	require.NoError(t, err)
+	_, err = h.update(first, database, h.version())
+	require.NoError(t, err)
+
+	before := h.overlayBytes()
+	h.plane.reset()
+	_, err = h.create(second, other)
+	require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+	require.Equal(t, before, h.overlayBytes())
+	require.Empty(t, h.plane.outcomes())
+
+	disabled := other
+	disabled.Enabled = false
+	_, err = h.create(second, disabled)
+	require.NoError(t, err)
+	before = h.overlayBytes()
+	h.plane.reset()
+	_, err = h.update(second, other, h.version())
+	require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+	require.Equal(t, before, h.overlayBytes())
+	require.Empty(t, h.plane.outcomes())
+
+	database.Enabled = false
+	_, err = h.update(first, database, h.version())
+	require.NoError(t, err)
+	_, err = h.update(second, other, h.version())
+	require.NoError(t, err)
+}
+
 // TestReloadingAnUnchangedConfigurationIsANoOp is an earlier design decision's first
 // requirement: reconcile at startup and reconcile after a write are one path,
 // and running it against bytes that did not change must not restart anything.

@@ -360,6 +360,9 @@ func (s *Store) Apply(
 	if err = refuseSecondInstance(instance, write.doc, write.exists); err != nil {
 		return httpapi.ApplyResult{}, err
 	}
+	if err = refuseSecondEnabledDatabase(instance, spec, write.doc); err != nil {
+		return httpapi.ApplyResult{}, err
+	}
 
 	uid := write.current.UID
 	if uid.IsZero() {

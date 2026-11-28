@@ -82,6 +82,14 @@ Keep file and database paths within the app's data folder.
 The default database for module settings is `/data/prusa-connect/records.db`.
 On upgrade, the app adds the database to `config.yaml` when the file has no
 `resources.db` block and the server's resource overlay has no record database.
+When it adds the block, it rewrites the YAML. Indentation and blank lines can
+change.
+
+To turn off the default in `config.yaml`, set `resources.db.records.enabled`
+to `false` and restart the app. Deleting the only database declaration brings
+the default back on the next start. To use another database, declare it in
+`config.yaml` in place of the default or disable the default before enabling
+the replacement through the API. Keep at most one record database enabled.
 
 Check the listener ports before updating or rebuilding from a new archive.
 Make sure other services leave `8080` and any dedicated printer port free
