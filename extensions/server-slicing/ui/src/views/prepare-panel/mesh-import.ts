@@ -6,6 +6,8 @@ import {
   MAX_MODEL_BYTES,
   MAX_TRIANGLES,
   ModelLimitError,
+  ModelReadError,
+  type ModelReadReason,
 } from './import-limits';
 import { stepReader } from './import-step';
 import { stlReader } from './import-stl';
@@ -37,6 +39,8 @@ export interface ImportOptions {
 /** Register by extension. Check the byte signature before decoding the file. */
 export interface MeshReader {
   matches(bytes: Uint8Array): boolean;
+  /** Why bytes that `matches` refused are not this format, when it can tell. */
+  mismatch?(bytes: Uint8Array): ModelReadReason;
   /** Transfers ownership of the returned geometries to Prepare. */
   read(
     bytes: Uint8Array,
@@ -56,13 +60,19 @@ export const readMeshFile = async (
   options: ImportOptions = {},
 ): Promise<ImportedMesh> => {
   if (file.size > MAX_MODEL_BYTES)
-    throw new ModelLimitError('Model exceeds 20 MiB');
+    throw new ModelLimitError('Model exceeds 20 MiB', 'fileSize');
   const extension = /\.([^.]+)$/u.exec(file.name)?.[1]?.toLowerCase();
   const reader = extension && readers.get(extension);
-  if (!reader) throw new Error('Unsupported model extension');
+  if (!reader)
+    throw new ModelReadError('unsupported', 'Unsupported model extension');
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!reader.matches(bytes)) throw new Error('Model signature does not match');
+  if (!reader.matches(bytes))
+    throw new ModelReadError(
+      reader.mismatch?.(bytes) ?? 'signature',
+      'Model signature does not match',
+      extension === 'stp' ? 'STEP' : extension.toUpperCase(),
+    );
   return reader.read(bytes, options);
 };
 
@@ -79,7 +89,10 @@ export const combineParts = (parts: readonly MeshPart[]): BufferGeometry => {
     0,
   );
   if (corners / 3 > MAX_TRIANGLES)
-    throw new ModelLimitError('Model has more than 300,000 triangles');
+    throw new ModelLimitError(
+      'Model has more than 300,000 triangles',
+      'triangles',
+    );
   if (!corners || parts.some((part) => triangleCorners(part) % 3 !== 0))
     throw new Error('Invalid triangle count');
 
