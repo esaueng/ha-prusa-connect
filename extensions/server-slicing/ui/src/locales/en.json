@@ -248,6 +248,8 @@
   "slicer.prepare.badModel": "Could not open the model. Use a valid STL, 3MF or STEP file.",
   "slicer.prepare.badStep": "Could not read this STEP file: {reason}",
   "slicer.prepare.bodies": "{count, plural, other {The # bodies of the STEP file are one part on the plate.}}",
+  "slicer.prepare.choicesUnsaved": "Your printer and print settings were not saved.",
+  "slicer.prepare.choicesUnsavedDetail": "They apply to this plate, but the next visit starts without them.",
   "slicer.prepare.drop": "Drop an STL, 3MF or STEP file onto the plate",
   "slicer.prepare.geometryOnly": "3MF imports solid geometry. Apply any cuts made with negative volumes before exporting the file.",
   "slicer.prepare.modelLimit": "The model exceeds the import limits. Use a file up to 20 MiB and 300,000 triangles. A 3MF archive can expand to 64 MiB.",

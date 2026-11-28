@@ -14,7 +14,6 @@
     Button,
     FaultAlert,
     ListingSkeleton,
-    type ListingStore,
     PageHeader,
   } from '@prusa/connect-ui/primitives';
 
@@ -22,6 +21,7 @@
   import { PageAddress } from '../../page-address.svelte';
   import { ReleaseActs } from '../../release-acts.svelte';
   import { releaseRowsOf } from '../../releases';
+  import type { Remembered } from '../../remembered.svelte';
   import type { SlicerView } from '../../store.svelte';
   import { ApiReference } from '../api-reference';
   import { JobDetail } from '../job-detail';
@@ -49,8 +49,11 @@
     t: Translate;
     /** Where the page is. A story hands one in a state of its own. */
     address?: PageAddress;
-    /** Where a listing remembers its columns, view and page size. */
-    store?: ListingStore;
+    /**
+     * Where a listing remembers its columns, view and page size, and the
+     * workspace its printer and print settings.
+     */
+    store?: Remembered;
     /** The module's routes on this server, for the API tab. */
     apiBase?: string;
     /** The core's API on this server. */
@@ -65,7 +68,7 @@
   } = $props();
 
   // A plain function declared below is hoisted, so the default above may name it.
-  function memoryStore(): ListingStore {
+  function memoryStore(): Remembered {
     const held: Record<string, string> = {};
     return {
       read: (key) => held[key] ?? null,

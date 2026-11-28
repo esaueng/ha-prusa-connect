@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.8.2 - 2026-11-28
+
+### Fixed
+
+- The workspace now keeps the printer you chose and each printer's print settings, and the listings keep their columns and view, which earlier versions never saved. If the printer or its settings cannot be saved, the workspace says so.
+
 ## 0.8.1 - 2026-11-28
 
 ### Fixed

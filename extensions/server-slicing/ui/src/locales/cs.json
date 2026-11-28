@@ -248,6 +248,8 @@
   "slicer.prepare.badModel": "Model se nepodařilo otevřít. Použijte platný soubor STL, 3MF nebo STEP.",
   "slicer.prepare.badStep": "Tento soubor STEP se nepodařilo načíst: {reason}",
   "slicer.prepare.bodies": "{count, plural, few {# tělesa souboru STEP jsou na podložce jedním dílem.} other {# těles souboru STEP je na podložce jedním dílem.}}",
+  "slicer.prepare.choicesUnsaved": "Tiskárna a nastavení tisku se neuložily.",
+  "slicer.prepare.choicesUnsavedDetail": "Platí pro tuto podložku, ale při další návštěvě tu nebudou.",
   "slicer.prepare.drop": "Přetáhněte soubor STL, 3MF nebo STEP na podložku",
   "slicer.prepare.geometryOnly": "Import 3MF načte geometrii pevných částí. Před exportem souboru použijte řezy vytvořené negativními objemy.",
   "slicer.prepare.modelLimit": "Model překračuje limity importu. Použijte soubor do 20 MiB a 300 000 trojúhelníků. Archiv 3MF může mít po rozbalení nejvýše 64 MiB.",

@@ -30,6 +30,9 @@ import {
   testPrepare,
   xl,
 } from './prepare-fixtures';
+import { choicesKey, PRINTER_KEY } from '../../plate/print-settings';
+import { storeKey } from '../../remembered.svelte';
+import { StateBackend } from '../../test/module-state';
 import PreparePanel from './prepare-panel.svelte';
 
 /** An API that answers like the fixtures and records each call. */
@@ -366,6 +369,73 @@ describe('the build-plate workspace', () => {
     });
     expect(api.print).not.toHaveBeenCalled();
     expect(remember.read('plate.choices.henry')).toContain('"walls":3');
+  });
+
+  it('opens again with the printer and the settings it was left with', async () => {
+    // The library's store, over the SDK, against a core that checks every key.
+    const core = new StateBackend();
+    const first = await core.open();
+    await page.viewport(1440, 900);
+    const shown = await render(PreparePanel, {
+      props: props(recording(), { remember: first.remembered }),
+    });
+    await expect.element(status()).toMatchTextContent('1 part');
+
+    await page.getByTestId('printer-picker').click();
+    await page.getByRole('menuitemradio', { name: /Charlie/u }).click();
+    await page.getByTestId('print-settings').click();
+    await page.getByRole('radio', { name: 'Everywhere' }).click();
+    await page.getByRole('button', { name: 'One wall more' }).click();
+    await userEvent.keyboard('{Escape}');
+    await expect
+      .poll(() => core.records.get(storeKey(choicesKey('charlie'))))
+      .toMatch(/"walls":3/u);
+    await core.settled();
+    expect(core.records.get(storeKey(PRINTER_KEY))).toBe('charlie');
+    expect(core.refused).toEqual([]);
+    await expect
+      .element(page.getByTestId('choices-unsaved'))
+      .not.toBeInTheDocument();
+    await shown.unmount();
+
+    const api = recording();
+    const again = await core.open();
+    await render(PreparePanel, {
+      props: props(api, { remember: again.remembered }),
+    });
+    await expect.element(status()).toMatchTextContent('Charlie');
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({
+      supports: 'everywhere',
+      walls: 3,
+    });
+  });
+
+  it('says so when the printer chosen could not be saved', async () => {
+    const core = new StateBackend();
+    const { remembered } = await core.open();
+    core.failWrites = 500;
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { remember: remembered, source: undefined }),
+    });
+    await expect
+      .element(page.getByText('Add a model to the plate.'))
+      .toBeVisible();
+    const unsaved = page.getByTestId('choices-unsaved');
+    await expect.element(unsaved).not.toBeInTheDocument();
+
+    await page.getByTestId('printer-picker').click();
+    await page.getByRole('menuitemradio', { name: /Xavier/u }).click();
+    await expect
+      .element(unsaved)
+      .toMatchTextContent('Your printer and print settings were not saved.');
+    // The choice still applies to the plate on the screen.
+    await expect.element(status()).toMatchTextContent('Xavier');
   });
 
   it('fits a narrow screen without scrolling sideways', async () => {

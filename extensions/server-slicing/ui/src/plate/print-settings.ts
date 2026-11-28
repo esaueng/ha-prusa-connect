@@ -86,11 +86,16 @@ export const writeChoices = (choices: PlateChoices): string =>
     settings: checkedSettings(choices.settings),
   });
 
-/** The store key one printer's choices are kept under. */
+/**
+ * The name one printer's choices are kept under. The id may hold any
+ * character: `storeKey` in remembered.svelte.ts encodes the whole name into a
+ * key the store accepts. No printer is a name of its own, so a printer whose id
+ * is `none` keeps its own choices.
+ */
 export const choicesKey = (printer: string | undefined): string =>
-  `plate.choices.${printer ?? 'none'}`;
+  printer === undefined ? 'plate.choices' : `plate.choices.${printer}`;
 
-/** The store key of the printer chosen last. */
+/** The name the printer chosen last is kept under. */
 export const PRINTER_KEY = 'plate.printer';
 
 /** What the job prints with: the profile's values, then each one the person changed. */

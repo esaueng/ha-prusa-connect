@@ -43,6 +43,7 @@
     printerBlockOf,
     printerChoicesOf,
   } from '../../plate/printers';
+  import type { Remembered } from '../../remembered.svelte';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
@@ -57,12 +58,6 @@
   import { readMeshFile } from './mesh-import';
   import type { Destination, PrepareApi } from './prepare-api';
   import { ThreeMFRoleError } from './three-mf-roles';
-
-  /** What a page remembers for this person between visits. */
-  interface Remember {
-    read(key: string): string | null;
-    write(key: string, value: string): void;
-  }
 
   let {
     beds = {},
@@ -85,7 +80,8 @@
     api: PrepareApi;
     /** The printers the person may see, as the host's fleet lists them. */
     devices: readonly Device[];
-    remember: Remember;
+    /** What the page remembers for this person between visits. */
+    remember: Remembered;
     links?: readonly ToolbarLink[];
     t: Translate;
   } = $props();
@@ -254,6 +250,13 @@
     profile: profile ?? '',
     settings,
   });
+
+  // A choice the store did not keep still applies to this plate. It is gone
+  // the next time the page opens, so the person is told.
+  const unsaved = $derived(
+    (remember.unsaved?.(PRINTER_KEY) ?? false) ||
+      (remember.unsaved?.(choicesKey(printer?.id)) ?? false),
+  );
 
   const choose = (next: string): void => {
     printerChoice = next;
@@ -758,6 +761,17 @@
     <div class="absolute inset-x-3 top-3 grid gap-2">
       <FaultAlert fault={destinationFault} />
       <FaultAlert fault={flowFault} />
+      {#if unsaved}
+        <div data-part="choices-unsaved">
+          <FaultAlert
+            fault={{
+              code: undefined,
+              title: t('slicer.prepare.choicesUnsaved'),
+              detail: t('slicer.prepare.choicesUnsavedDetail'),
+            }}
+          />
+        </div>
+      {/if}
       {#each modelFaults as fault, at (at)}
         <FaultAlert
           fault={{ code: undefined, title: fault, detail: undefined }}
