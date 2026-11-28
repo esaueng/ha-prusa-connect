@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
 
+import { importFaultKey } from '../views/prepare-panel/import-faults';
+import {
+  MODEL_LIMITS,
+  MODEL_READ_REASONS,
+  ModelLimitError,
+  ModelReadError,
+} from '../views/prepare-panel/import-limits';
+import { ThreeMFRoleError } from '../views/prepare-panel/three-mf-roles';
 import czech from './cs.json';
 import english from './en.json';
 
@@ -15,12 +23,12 @@ const sources = import.meta.glob<string>(
   { query: '?raw', import: 'default', eager: true },
 );
 
-/** The keys the page names in full, as `t('a.b.c')`. */
+/** The keys the page names in full, as `t('a.b.c')` or `key: 'a.b.c'`. */
 const keysInUse = (): Map<string, string> => {
   const keys = new Map<string, string>();
   for (const [file, text] of Object.entries(sources))
     for (const [, key] of text.matchAll(
-      /\bt\(\s*'([a-z][\w-]*(?:\.[\w-]+)+)'/gu,
+      /\b(?:t\(\s*|key:\s*)'([a-z][\w-]*(?:\.[\w-]+)+)'/gu,
     ))
       if (key) keys.set(key, file);
   return keys;
@@ -36,9 +44,38 @@ it('reads the source files', () => {
 it.each<[string, Record<string, string>]>([
   ['English', english],
   ['Czech', czech],
-])('has a %s text for every key the page names', (_language, catalogue) => {
+])('has the %s text of every key the page names', (_language, catalogue) => {
   const missing = [...keysInUse()]
     .filter(([key]) => !(key in catalogue))
     .map(([key, file]) => `${key} in ${file}`);
+  expect(missing).toEqual([]);
+});
+
+// The page builds these keys from a reason at run time, so no source file
+// names them in full. Each reason a reader can give must have a text.
+const importFaults: [string, unknown, boolean][] = [
+  ...MODEL_READ_REASONS.map((reason): [string, unknown, boolean] => [
+    reason,
+    new ModelReadError(reason, reason),
+    false,
+  ]),
+  ...MODEL_LIMITS.map((limit): [string, unknown, boolean] => [
+    `limit ${limit}`,
+    new ModelLimitError(limit, limit),
+    false,
+  ]),
+  ['any other limit', new ModelLimitError('other'), false],
+  ['unknown part roles', new ThreeMFRoleError(), false],
+  ['a file Storage could not send', new Error('network'), true],
+  ['any other fault', new Error('broken'), false],
+];
+
+it.each<[string, Record<string, string>]>([
+  ['English', english],
+  ['Czech', czech],
+])('has the %s text of every import fault', (_language, catalogue) => {
+  const missing = importFaults
+    .map(([name, error, reading]) => [name, importFaultKey(error, reading)])
+    .filter(([, key]) => key === undefined || !(key in catalogue));
   expect(missing).toEqual([]);
 });

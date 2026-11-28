@@ -51,7 +51,8 @@
   import { PrintButton } from '../print-button';
   import { PrintSettingsMenu } from '../print-settings';
   import { PrinterPicker } from '../printer-picker';
-  import { ModelLimitError, ModelReadError } from './import-limits';
+  import { importFaultKey } from './import-faults';
+  import { ModelReadError } from './import-limits';
   import {
     STEP_TOLERANCE_MM,
     StepError,
@@ -59,7 +60,6 @@
   } from './import-step';
   import { readMeshFile } from './mesh-import';
   import type { Destination, PrepareApi } from './prepare-api';
-  import { ThreeMFRoleError } from './three-mf-roles';
 
   /** What a page remembers for this person between visits. */
   interface Remember {
@@ -392,7 +392,7 @@
           : 'slicer.prepare.tooDense',
       );
     return t(
-      faultKey(error, reading),
+      importFaultKey(error, reading),
       error instanceof ModelReadError && error.format
         ? { format: error.format }
         : {},
@@ -417,19 +417,6 @@
     const input = event.currentTarget;
     if (!(Number.isFinite(input.valueAsNumber) && input.validity.valid))
       input.value = String(tolerance);
-  };
-
-  const faultKey = (error: unknown, reading: boolean): string => {
-    if (error instanceof ModelReadError)
-      return `slicer.prepare.${error.reason}`;
-    if (error instanceof ModelLimitError)
-      return error.limit
-        ? `slicer.prepare.limit.${error.limit}`
-        : 'slicer.prepare.modelLimit';
-    if (error instanceof ThreeMFRoleError) return 'slicer.prepare.partRoles';
-    return reading
-      ? 'slicer.prepare.storageReadFailed'
-      : 'slicer.prepare.badModel';
   };
 
   const browse = (): void => {
