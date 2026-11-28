@@ -71,6 +71,7 @@ export const readMeshFile = async (
     throw new ModelReadError(
       reader.mismatch?.(bytes) ?? 'signature',
       'Model signature does not match',
+      extension === 'stp' ? 'STEP' : extension.toUpperCase(),
     );
   return reader.read(bytes, options);
 };

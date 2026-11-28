@@ -266,7 +266,7 @@
   "slicer.prepare.partRoles": "Role částí 3MF se nepodařilo určit. Exportujte pevný model jako STL nebo 3MF obsahující jen geometrii a zkuste to znovu.",
   "slicer.prepare.plate": "Tisková podložka",
   "slicer.prepare.reading": "Načítání modelu…",
-  "slicer.prepare.signature": "Obsah souboru neodpovídá jeho příponě.",
+  "slicer.prepare.signature": "Obsah souboru není ve formátu {format}.",
   "slicer.prepare.stlEmpty": "Soubor STL neobsahuje žádné trojúhelníky.",
   "slicer.prepare.stlTruncated": "Soubor STL je kratší, než udává počet trojúhelníků. Je useknutý, nebo to není soubor STL.",
   "slicer.prepare.storageReadFailed": "Soubor se nepodařilo načíst z úložiště. Stáhněte jej a potom použijte Otevřít model.",

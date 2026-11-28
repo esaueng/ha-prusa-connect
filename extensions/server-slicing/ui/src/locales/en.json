@@ -266,7 +266,7 @@
   "slicer.prepare.partRoles": "Could not determine the 3MF part roles. Export the solid model as an STL or geometry-only 3MF and try again.",
   "slicer.prepare.plate": "Build plate",
   "slicer.prepare.reading": "Reading the model…",
-  "slicer.prepare.signature": "The contents of the file do not match its extension.",
+  "slicer.prepare.signature": "The contents of the file are not in the {format} format.",
   "slicer.prepare.stlEmpty": "The STL file holds no triangles.",
   "slicer.prepare.stlTruncated": "The STL file is shorter than its triangle count says. It is cut short, or it is not an STL file.",
   "slicer.prepare.storageReadFailed": "Could not read this file from Storage. Download it, then use Open model.",

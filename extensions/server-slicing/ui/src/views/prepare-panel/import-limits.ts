@@ -37,10 +37,13 @@ export type ModelReadReason =
 
 export class ModelReadError extends Error {
   readonly reason: ModelReadReason;
+  /** The format the file's extension names, such as `STL`, when known. */
+  readonly format: string | undefined;
 
-  constructor(reason: ModelReadReason, message: string) {
+  constructor(reason: ModelReadReason, message: string, format?: string) {
     super(message);
     this.name = 'ModelReadError';
     this.reason = reason;
+    this.format = format;
   }
 }

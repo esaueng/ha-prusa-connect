@@ -551,7 +551,7 @@ describe('what the review found', () => {
     await expect
       .element(
         page.getByText(
-          /^broken\.stl: The contents of the file do not match its extension\./u,
+          /^broken\.stl: The contents of the file are not in the STL format\./u,
         ),
       )
       .toBeVisible();

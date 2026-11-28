@@ -391,7 +391,12 @@
           ? 'slicer.prepare.tooSlow'
           : 'slicer.prepare.tooDense',
       );
-    return t(faultKey(error, reading));
+    return t(
+      faultKey(error, reading),
+      error instanceof ModelReadError && error.format
+        ? { format: error.format }
+        : {},
+    );
   };
 
   /**

@@ -1,6 +1,11 @@
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
-import { MAX_TRIANGLES, ModelLimitError, PLACED_HEADER } from './import-limits';
+import {
+  MAX_TRIANGLES,
+  ModelLimitError,
+  ModelReadError,
+  PLACED_HEADER,
+} from './import-limits';
 import type { MeshReader } from './mesh-import';
 
 const HEADER_BYTES = 84;
@@ -17,6 +22,27 @@ const asciiHeader = (bytes: Uint8Array): boolean =>
     .decode(bytes.subarray(0, 9))
     .includes('solid');
 
+// The first bytes of file formats a person may save under .stl by mistake:
+// PNG, JPEG, GIF, PDF, ZIP (and 3MF), gzip and STEP.
+const FOREIGN = [
+  [0x89, 0x50, 0x4e, 0x47],
+  [0xff, 0xd8, 0xff],
+  [0x47, 0x49, 0x46, 0x38],
+  [0x25, 0x50, 0x44, 0x46],
+  [0x50, 0x4b, 0x03, 0x04],
+  [0x50, 0x4b, 0x05, 0x06],
+  [0x1f, 0x8b],
+  [...new TextEncoder().encode('ISO-10303-21')],
+];
+
+/** The file starts with the signature of another format. */
+const foreign = (bytes: Uint8Array): boolean =>
+  FOREIGN.some(
+    (magic) =>
+      bytes.length >= magic.length &&
+      magic.every((value, index) => bytes[index] === value),
+  );
+
 const binaryLength = (bytes: Uint8Array): number =>
   HEADER_BYTES + faceCount(bytes) * TRIANGLE_BYTES;
 
@@ -26,12 +52,13 @@ const isASCII = (bytes: Uint8Array): boolean =>
 export const stlReader: MeshReader = {
   matches: (bytes) =>
     bytes.length >= 15 &&
+    !foreign(bytes) &&
     (asciiHeader(bytes) ||
       (faceCount(bytes) > 0 && binaryLength(bytes) <= bytes.length)),
   mismatch(bytes) {
-    // A binary STL whose header is whole, but whose triangles are not.
-    if (bytes.length < HEADER_BYTES) return 'signature';
+    if (foreign(bytes) || bytes.length < HEADER_BYTES) return 'signature';
     if (faceCount(bytes) === 0) return 'stlEmpty';
+    // The header counts more triangles than the file holds.
     return 'stlTruncated';
   },
   read(bytes) {
@@ -47,6 +74,9 @@ export const stlReader: MeshReader = {
             'triangles',
           );
       }
+      // A `solid` with no facet in it.
+      if (vertices === 0)
+        throw new ModelReadError('stlEmpty', 'STL has no triangles');
     } else if (faceCount(bytes) > MAX_TRIANGLES) {
       throw new ModelLimitError(
         'STL has more than 300,000 triangles',

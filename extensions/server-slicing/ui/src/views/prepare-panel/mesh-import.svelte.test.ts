@@ -1,11 +1,15 @@
 import { Vector3 } from 'three';
 import { expect, it } from 'vitest';
 
-import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
+import {
+  MAX_MODEL_BYTES,
+  ModelLimitError,
+  ModelReadError,
+} from './import-limits';
 import { combineParts, readMeshFile } from './mesh-import';
 import { Plate } from '../../plate/plate.svelte';
 
-import { bed, loadFixture } from './prepare-fixtures';
+import { bed, failingFiles, loadFixture } from './prepare-fixtures';
 
 it('keeps repeated instances and composes build and nested component transforms in millimetres', async () => {
   const model = await readMeshFile(
@@ -121,4 +125,50 @@ it('lifts a 3MF from below the plate and keeps its stored XY position', async ()
   expect([part.x, part.y, part.z]).toEqual([22, 32, 0]);
   expect(plate.outside).toEqual([]);
   plate.dispose();
+});
+
+/** `head` followed by enough bytes to look like a whole STL header. */
+const padded = (head: readonly number[] | string, name: string): File => {
+  const start =
+    typeof head === 'string' ? new TextEncoder().encode(head) : head;
+  const bytes = new Uint8Array(200).fill(0xff);
+  bytes.set(start);
+  return new File([bytes], name);
+};
+
+it.each<[string, () => File | Promise<File>, string]>([
+  [
+    'a PNG saved as .stl',
+    () => padded([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'photo.stl'),
+    'signature',
+  ],
+  [
+    'a PDF saved as .stl',
+    () => padded('%PDF-1.7\n', 'manual.stl'),
+    'signature',
+  ],
+  [
+    'a 3MF saved as .stl',
+    () => loadFixture('assembled.3mf', 'renamed.stl'),
+    'signature',
+  ],
+  [
+    'an ASCII STL with no facet',
+    () => new File(['solid empty\nendsolid empty\n'], 'empty.stl'),
+    'stlEmpty',
+  ],
+  [
+    'a binary STL that counts no triangles',
+    failingFiles.zeroTriangles,
+    'stlEmpty',
+  ],
+  [
+    'a binary STL shorter than its count',
+    failingFiles.truncated,
+    'stlTruncated',
+  ],
+])('names %s for what it is', async (_name, make, reason) => {
+  const result = readMeshFile(await make());
+  await expect(result).rejects.toBeInstanceOf(ModelReadError);
+  await expect(result).rejects.toMatchObject({ reason });
 });
