@@ -221,6 +221,12 @@ type Document struct {
 	// operator's file declares none: the overlay is the only input that carries
 	// one, because the address is something the server writes.
 	Endpoints []Endpoint
+	// Keep conflicting declarations addressable so the operator can fix the overlay through the API.
+	databaseConflict string
+}
+
+func (d Document) holdsDatabase(instance ref.Ref) bool {
+	return d.databaseConflict != "" && instance.Kind() == ref.KindDB
 }
 
 // Find returns the declaration of one instance. The scan is linear because a

@@ -119,6 +119,22 @@ func refuseSecondInstance(instance ref.Ref, doc Document, exists bool) error {
 	return nil
 }
 
+// Module namespaces share a record backend, so an API write may enable only one database.
+func refuseSecondEnabledDatabase(instance ref.Ref, spec Spec, doc Document) error {
+	if instance.Kind() != ref.KindDB || !spec.Enabled {
+		return nil
+	}
+
+	for _, declared := range doc.Instances {
+		if declared.Ref.Kind() == ref.KindDB && declared.Ref != instance && declared.Spec.Enabled {
+			return httpfault.RequestInvalid("body.enabled", "only one record database may be enabled",
+				"disable the active record database before enabling another")
+		}
+	}
+
+	return nil
+}
+
 // validate turns a wire spec into the stored one. It makes every refusal that
 // can be made before the file is written: an unusable type name, a settings
 // block that is not an object, a change to a field fixed at creation, and

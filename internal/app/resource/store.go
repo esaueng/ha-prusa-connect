@@ -360,6 +360,9 @@ func (s *Store) Apply(
 	if err = refuseSecondInstance(instance, write.doc, write.exists); err != nil {
 		return httpapi.ApplyResult{}, err
 	}
+	if err = refuseSecondEnabledDatabase(instance, spec, write.doc); err != nil {
+		return httpapi.ApplyResult{}, err
+	}
 
 	uid := write.current.UID
 	if uid.IsZero() {
@@ -642,6 +645,11 @@ func (s *Store) keepPrevious(ctx context.Context, previous []byte) {
 // so the startup path can refuse to start. The next reconcile writes the whole
 // declared set again, which repairs the directory.
 func (s *Store) reconcile(ctx context.Context, next Document) error {
+	if next.databaseConflict != "" {
+		s.log.ErrorContext(ctx, "multiple enabled record databases are stopped. Disable all but one",
+			"databases", next.databaseConflict)
+	}
+
 	for _, shadowed := range next.Shadowed {
 		s.log.WarnContext(ctx, "an overlay instance is shadowed by the operator's file and is not in effect",
 			"resource", shadowed.String(), "file", s.paths.File, "overlay", s.paths.Overlay)

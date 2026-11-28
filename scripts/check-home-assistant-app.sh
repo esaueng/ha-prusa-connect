@@ -146,6 +146,15 @@ curl -fsS -b "$work/cookies" "$origin$state_url" |
 curl -fsS -b "$work/cookies" -X PUT -H 'Content-Type: application/json' \
   --data-binary '{"value":{"units":"metric"}}' "$origin$state_url/smoke-test" |
   jq -e '.value == {units:"metric"}' >/dev/null
+second_db_status=$(curl -sS -b "$work/cookies" -X PUT -H 'If-None-Match: *' \
+  -H 'Content-Type: application/json' -o "$work/second-db" -w '%{http_code}' \
+  --data-binary '{"type":"sqlite","enabled":true,"required":false,"config":{"path":"./other-records.db"}}' \
+  "$origin/api/v1/resources/db/other-records")
+test "$second_db_status" = 422
+jq -e '.code == "core.validation/REQUEST_INVALID" and .params.location == "body.enabled"' \
+  "$work/second-db" >/dev/null
+curl -fsS -b "$work/cookies" "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
 
 printf 'G28\n' > "$work/sample.gcode"
 # Storage can still be starting after required modules are ready.

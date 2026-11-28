@@ -388,6 +388,84 @@ func TestChangingTypeIsRefusedRatherThanReplacing(t *testing.T) {
 	require.Equal(t, created.Instance.UID, found.UID, "the identity must not have moved")
 }
 
+func TestAnOverlayDatabaseCanBeUpdatedButASecondCannotBeEnabled(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	first := mustRef(t, ref.KindDB, "records")
+	second := mustRef(t, ref.KindDB, "other-records")
+	database := spec("sqlite", `{"path":"records.db"}`)
+	other := spec("sqlite", `{"path":"other.db"}`)
+
+	_, err := h.create(first, database)
+	require.NoError(t, err)
+	_, err = h.update(first, database, h.version())
+	require.NoError(t, err)
+
+	before := h.overlayBytes()
+	h.plane.reset()
+	_, err = h.create(second, other)
+	require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+	require.Equal(t, before, h.overlayBytes())
+	require.Empty(t, h.plane.outcomes())
+
+	disabled := other
+	disabled.Enabled = false
+	_, err = h.create(second, disabled)
+	require.NoError(t, err)
+	before = h.overlayBytes()
+	h.plane.reset()
+	_, err = h.update(second, other, h.version())
+	require.True(t, fault.HasCode(err, httpfault.CodeRequestInvalid()), "got %v", err)
+	require.Equal(t, before, h.overlayBytes())
+	require.Empty(t, h.plane.outcomes())
+
+	database.Enabled = false
+	_, err = h.update(first, database, h.version())
+	require.NoError(t, err)
+	_, err = h.update(second, other, h.version())
+	require.NoError(t, err)
+}
+
+func TestReloadKeepsConflictingDatabasesStoppedAndStartsOtherResources(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+	h := newHarness(t, func(cfg *resource.Config) {
+		cfg.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	})
+	overlay := mustRef(t, ref.KindDB, "records")
+	database := spec("sqlite", `{"path":"records.db"}`)
+	_, err := h.create(overlay, database)
+	require.NoError(t, err)
+
+	h.writeFile(`
+resources:
+  db:
+    replacement:
+      type: sqlite
+      config:
+        path: replacement.db
+  storage:
+    local:
+      type: filesystem
+      config:
+        root: ./storage
+`)
+	h.plane.reset()
+	require.NoError(t, h.store.Reload(t.Context()))
+	require.ElementsMatch(t, []string{"stop db:records", "start storage:local"}, h.plane.outcomes())
+	require.Contains(t, logged.String(), "multiple enabled record databases")
+	require.Contains(t, logged.String(), "db:records")
+	require.Contains(t, logged.String(), "db:replacement")
+
+	h.plane.reset()
+	database.Enabled = false
+	_, err = h.update(overlay, database, h.version())
+	require.NoError(t, err)
+	require.Equal(t, []string{"start db:replacement"}, h.plane.outcomes())
+}
+
 // TestReloadingAnUnchangedConfigurationIsANoOp is an earlier design decision's first
 // requirement: reconcile at startup and reconcile after a write are one path,
 // and running it against bytes that did not change must not restart anything.
