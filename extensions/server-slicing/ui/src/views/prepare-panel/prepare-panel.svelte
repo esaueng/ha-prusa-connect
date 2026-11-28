@@ -51,7 +51,7 @@
   import { PrintButton } from '../print-button';
   import { PrintSettingsMenu } from '../print-settings';
   import { PrinterPicker } from '../printer-picker';
-  import { ModelLimitError } from './import-limits';
+  import { ModelLimitError, ModelReadError } from './import-limits';
   import {
     STEP_TOLERANCE_MM,
     StepError,
@@ -415,7 +415,12 @@
   };
 
   const faultKey = (error: unknown, reading: boolean): string => {
-    if (error instanceof ModelLimitError) return 'slicer.prepare.modelLimit';
+    if (error instanceof ModelReadError)
+      return `slicer.prepare.${error.reason}`;
+    if (error instanceof ModelLimitError)
+      return error.limit
+        ? `slicer.prepare.limit.${error.limit}`
+        : 'slicer.prepare.modelLimit';
     if (error instanceof ThreeMFRoleError) return 'slicer.prepare.partRoles';
     return reading
       ? 'slicer.prepare.storageReadFailed'

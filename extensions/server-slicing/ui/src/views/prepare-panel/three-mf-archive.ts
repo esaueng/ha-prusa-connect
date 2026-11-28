@@ -1,4 +1,4 @@
-import { ModelLimitError } from './import-limits';
+import { ModelLimitError, ModelReadError } from './import-limits';
 
 const MAX_EXPANDED_BYTES = 64 * 1024 * 1024;
 const MAX_ENTRIES = 4096;
@@ -18,7 +18,8 @@ interface Entry {
   name: string;
 }
 
-const invalidZip = (): Error => new Error('Invalid 3MF ZIP archive');
+const invalidZip = (): Error =>
+  new ModelReadError('damaged', 'Invalid 3MF ZIP archive');
 
 const endOfDirectory = (view: DataView): number => {
   // The end record is 22 bytes plus a comment of at most 65,535 bytes.
@@ -136,7 +137,10 @@ export class ThreeMFArchive {
       at = next;
       total += entry.size;
       if (total > MAX_EXPANDED_BYTES)
-        throw new ModelLimitError('3MF archive exceeds 64 MiB when expanded');
+        throw new ModelLimitError(
+          '3MF archive exceeds 64 MiB when expanded',
+          'expanded',
+        );
     }
     if (at !== end) throw invalidZip();
   }

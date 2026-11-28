@@ -14,6 +14,7 @@
     bed,
     charlie,
     failingBatch,
+    failingFiles,
     henry,
     loadFixture,
     memory,
@@ -137,6 +138,20 @@
   args={{
     source: 'local:bambu-unknown-role.3mf',
     api: { ...testPrepare, read: () => loadFixture('bambu-unknown-role.3mf') },
+  }}
+/>
+<Story
+  name="Modifier-only 3MF"
+  args={{
+    source: 'local:modifier-only.3mf',
+    api: { ...testPrepare, read: failingFiles.modifierOnly },
+  }}
+/>
+<Story
+  name="Damaged 3MF"
+  args={{
+    source: 'local:corrupt-zip.3mf',
+    api: { ...testPrepare, read: failingFiles.damaged },
   }}
 />
 <Story name="Files that could not be added" play={dropBatch} />

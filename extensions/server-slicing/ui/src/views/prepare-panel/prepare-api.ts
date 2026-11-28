@@ -125,7 +125,7 @@ const readFile = async (response: Response, name: string): Promise<File> => {
       if (done) return new File(chunks, name);
       size += value.byteLength;
       if (size > MAX_MODEL_BYTES)
-        throw new ModelLimitError('Model exceeds 20 MiB');
+        throw new ModelLimitError('Model exceeds 20 MiB', 'fileSize');
       chunks.push(Uint8Array.from(value));
     }
   } finally {

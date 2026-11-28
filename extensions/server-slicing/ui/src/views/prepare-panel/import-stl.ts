@@ -28,6 +28,12 @@ export const stlReader: MeshReader = {
     bytes.length >= 15 &&
     (asciiHeader(bytes) ||
       (faceCount(bytes) > 0 && binaryLength(bytes) <= bytes.length)),
+  mismatch(bytes) {
+    // A binary STL whose header is whole, but whose triangles are not.
+    if (bytes.length < HEADER_BYTES) return 'signature';
+    if (faceCount(bytes) === 0) return 'stlEmpty';
+    return 'stlTruncated';
+  },
   read(bytes) {
     if (isASCII(bytes)) {
       const text = new TextDecoder().decode(bytes);
@@ -36,10 +42,16 @@ export const stlReader: MeshReader = {
       while (pattern.exec(text)) {
         vertices += 1;
         if (vertices > 3 * MAX_TRIANGLES)
-          throw new ModelLimitError('STL has more than 300,000 triangles');
+          throw new ModelLimitError(
+            'STL has more than 300,000 triangles',
+            'triangles',
+          );
       }
     } else if (faceCount(bytes) > MAX_TRIANGLES) {
-      throw new ModelLimitError('STL has more than 300,000 triangles');
+      throw new ModelLimitError(
+        'STL has more than 300,000 triangles',
+        'triangles',
+      );
     }
     const buffer =
       bytes.buffer instanceof ArrayBuffer &&

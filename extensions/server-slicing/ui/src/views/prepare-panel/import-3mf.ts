@@ -4,6 +4,7 @@ import {
   MAX_COORDINATE_MM,
   MAX_TRIANGLES,
   ModelLimitError,
+  ModelReadError,
 } from './import-limits';
 import type { MeshPart, MeshReader } from './mesh-import';
 import { LOCAL_FILE, ThreeMFArchive } from './three-mf-archive';
@@ -213,7 +214,10 @@ class ThreeMFReader {
       const triangleCount = triangles?.childElementCount ?? 0;
       if (!triangles || !triangleCount) throw invalid('empty mesh');
       if (triangleCount > MAX_TRIANGLES)
-        throw new ModelLimitError('3MF has more than 300,000 triangles');
+        throw new ModelLimitError(
+          '3MF has more than 300,000 triangles',
+          'triangles',
+        );
       const selection =
         model.roles?.kind === 'prusa'
           ? selectPrusaTriangles(model.roles.objects.get(id), triangleCount)
@@ -226,7 +230,10 @@ class ThreeMFReader {
     this.#triangles +=
       (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
     if (this.#triangles > MAX_TRIANGLES)
-      throw new ModelLimitError('3MF has more than 300,000 triangles');
+      throw new ModelLimitError(
+        '3MF has more than 300,000 triangles',
+        'triangles',
+      );
     this.#parts.push({ geometry, transform });
   }
 
@@ -292,6 +299,8 @@ class ThreeMFReader {
   async read(): Promise<MeshPart[]> {
     try {
       const path = await this.#rootPath();
+      if (!this.#archive.has(path))
+        throw new ModelReadError('noModel', 'Invalid 3MF: missing model part');
       const model = await this.#model(path);
       model.roles = await readProjectRoles(
         (name) => this.#xml(name),
@@ -304,7 +313,11 @@ class ThreeMFReader {
         if (printable === '0' || printable === 'false') continue;
         await this.#visit(path, model, item, new Matrix4(), new Set());
       }
-      if (!this.#parts.length) throw invalid('no printable build items');
+      if (!this.#parts.length)
+        throw new ModelReadError(
+          'noPrintable',
+          'Invalid 3MF: no printable build items',
+        );
       return this.#parts;
     } catch (error) {
       for (const model of this.#models.values())
@@ -381,6 +394,8 @@ export const threeMFReader: MeshReader = {
     bytes.length >= 4 &&
     new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true) ===
       LOCAL_FILE,
+  // Bytes that do not open as a ZIP archive are not a 3MF.
+  mismatch: () => 'damaged',
   read: async (bytes) => ({
     parts: await new ThreeMFReader(bytes).read(),
     preservePlacement: true,

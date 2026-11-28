@@ -21,6 +21,7 @@ import {
   bed,
   charlie,
   failingBatch,
+  failingFiles as failing,
   henry,
   loadFixture,
   memory,
@@ -450,7 +451,7 @@ describe('a 3MF on the build plate', () => {
     });
     await pick(container, await loadFixture('large-archive.3mf'));
     await expect
-      .element(page.getByText(/The model exceeds the import limits/u))
+      .element(page.getByText(/The 3MF archive expands to more than 64 MiB\./u))
       .toBeVisible();
     await expect.element(status()).toMatchTextContent('0 parts');
   });
@@ -548,7 +549,11 @@ describe('what the review found', () => {
     ]);
     await expect.element(status()).toMatchTextContent('4 parts');
     await expect
-      .element(page.getByText(/^broken\.stl: Could not open the model/u))
+      .element(
+        page.getByText(
+          /^broken\.stl: The contents of the file do not match its extension\./u,
+        ),
+      )
       .toBeVisible();
   });
 });
@@ -914,6 +919,55 @@ const drop = (files: readonly File[]): void => {
 const faults = () => page.getByTestId('file-faults');
 
 describe('what the import test found', () => {
+  it.each<[string, () => File | Promise<File>, RegExp]>([
+    [
+      'a 3MF with only modifiers',
+      failing.modifierOnly,
+      /modifier-only\.3mf: The 3MF holds no printable part, only modifiers or supports\./u,
+    ],
+    [
+      'a ZIP with no 3D model',
+      failing.noModel,
+      /no-model\.3mf: This is not a 3MF model\. The archive holds no 3D model\./u,
+    ],
+    [
+      'a damaged ZIP',
+      failing.damaged,
+      /corrupt-zip\.3mf: The file is damaged or is not a ZIP archive/u,
+    ],
+    [
+      'an STL with no triangles',
+      failing.zeroTriangles,
+      /zero-triangles\.stl: The STL file holds no triangles\./u,
+    ],
+    [
+      'an STL cut short',
+      failing.truncated,
+      /truncated\.stl: The STL file is shorter than its triangle count says/u,
+    ],
+  ])('names why %s cannot be added', async (_name, make, message) => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await make()]);
+    await expect.element(faults()).toMatchTextContent(message);
+    expect(faults().element().textContent).not.toMatch(/valid STL, 3MF/u);
+    await expect.element(status()).toMatchTextContent('0 parts');
+  });
+
+  it('names one import limit, not all of them', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await loadFixture('too-many-triangles.3mf')]);
+    await expect
+      .element(faults())
+      .toMatchTextContent(/The model has more than 300,000 triangles\./u);
+    expect(faults().element().textContent).not.toMatch(/20 MiB|64 MiB/u);
+  });
+
   it('lists every failing file of a batch in one alert that fits a phone', async () => {
     await page.viewport(390, 844);
     await render(PreparePanel, {
