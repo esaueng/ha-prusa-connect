@@ -79,3 +79,12 @@ it.each<[string, Record<string, string>]>([
     .filter(([, key]) => key === undefined || !(key in catalogue));
   expect(missing).toEqual([]);
 });
+
+// A key Czech lacks falls back to English, so no other test sees it. The
+// two catalogues hold the same keys, and a key only one of them holds fails.
+it('has the same keys in English and Czech', () => {
+  const inEnglish = new Set(Object.keys(english));
+  const inCzech = new Set(Object.keys(czech));
+  expect([...inEnglish].filter((key) => !inCzech.has(key))).toEqual([]);
+  expect([...inCzech].filter((key) => !inEnglish.has(key))).toEqual([]);
+});
