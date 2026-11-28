@@ -86,6 +86,16 @@ describe('the G-code reader', () => {
     for (let at = 0; at < first; at += 1)
       if (path.kinds[at] === custom) purge += 1;
     expect(purge).toBeGreaterThan(0);
+    // The purge line carries no ;WIDTH: or ;HEIGHT:, so its width is the
+    // one that holds the filament it pushes at a layer of 0.2 mm.
+    for (let at = 0; at < first; at += 1) {
+      if (path.kinds[at] !== custom) continue;
+      const width = path.widths[at] ?? 0;
+      const area = Math.PI * 0.875 ** 2;
+      const expected = ((path.filamentPerMM[at] ?? 0) * area) / 0.2;
+      expect(path.heights[at]).toBeCloseTo(0.2, 6);
+      expect(width).toBeCloseTo(Math.min(2, Math.max(0.1, expected)), 5);
+    }
     for (let at = first; at < segmentCount(path); at += 1)
       expect(point(path, at + 1)[2]).toBeGreaterThan(0.15);
   });

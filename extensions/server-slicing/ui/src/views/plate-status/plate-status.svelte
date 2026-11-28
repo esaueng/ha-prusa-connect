@@ -1,9 +1,12 @@
 <!--
   The thin line under the 3D view: how many parts there are and which are
   selected, the keys, why the Print button is off, and the printer's bed.
+  The Preview puts the figures of its slice where the parts and the keys are.
 -->
 <script lang="ts">
   import { formatNumber } from '@prusa/connect-ui/i18n';
+
+  import type { Snippet } from 'svelte';
 
   import type { STLBed, Translate } from '../../api';
 
@@ -17,6 +20,7 @@
     blocked,
     warning,
     blockedId,
+    summary,
     t,
   }: {
     parts: number;
@@ -32,6 +36,8 @@
     warning?: string | undefined;
     /** The id the Print button names this sentence by. */
     blockedId: string;
+    /** Drawn in place of the parts and the keys. */
+    summary?: Snippet | undefined;
     t: Translate;
   } = $props();
 </script>
@@ -40,17 +46,21 @@
   class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-card px-3 py-1.5 font-mono text-xs text-muted-foreground"
   data-part="plate-status"
 >
-  <span class="text-foreground"
-    >{t('slicer.plate.parts', { count: parts })}</span
-  >
-  {#if selected > 0}
-    <span class="truncate text-foreground">
-      {selected === 1 && selectedName
-        ? selectedName
-        : t('slicer.plate.selected', { count: String(selected) })}
-    </span>
+  {#if summary}
+    {@render summary()}
+  {:else}
+    <span class="text-foreground"
+      >{t('slicer.plate.parts', { count: parts })}</span
+    >
+    {#if selected > 0}
+      <span class="truncate text-foreground">
+        {selected === 1 && selectedName
+          ? selectedName
+          : t('slicer.plate.selected', { count: String(selected) })}
+      </span>
+    {/if}
+    <span class="@max-4xl/plate:hidden">{t('slicer.plate.keys')}</span>
   {/if}
-  <span class="@max-4xl/plate:hidden">{t('slicer.plate.keys')}</span>
   {#if waiting !== undefined}
     <span>{t('slicer.plate.waiting', { count: waiting })}</span>
   {/if}

@@ -44,12 +44,17 @@
     printerBlockOf,
     printerChoicesOf,
   } from '../../plate/printers';
+  import { PreviewStore } from '../../preview/preview.svelte';
+  import { readerOn } from '../../preview/reader';
   import type { Remembered } from '../../remembered.svelte';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
   import { PrintSettingsMenu } from '../print-settings';
+  import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
+  import { SlicePreview } from '../slice-preview';
+  import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
   import { ModelLimitError } from './import-limits';
   import {
     STEP_TOLERANCE_MM,
@@ -97,6 +102,17 @@
     untrack(() => api),
     controller.signal,
   );
+  // The Preview reads the G-code as it arrives where the API can stream it.
+  const preview = new PreviewStore(
+    readerOn(
+      untrack(() => api.open) ??
+        ((storage, path, signal) =>
+          untrack(() => api)
+            .download(storage, path, signal)
+            .then((blob) => blob.stream())),
+    ),
+  );
+  let view = $state<WorkspaceView>('prepare');
   let root = $state<HTMLElement>();
   let scene = $state.raw<PlateScene>();
   let webglFailed = $state(false);
@@ -236,6 +252,16 @@
     return { ...fault, title, detail: fault.detail ?? fault.title };
   });
   const canSlice = $derived(plateBlockOf(readiness) === undefined);
+  // The last slice stays viewable after the plate changes, marked out of date.
+  const stale = $derived(
+    flow.latest !== undefined && flow.latest.signature !== signature,
+  );
+  const showPreview = (): void => {
+    const job = flow.latest?.job;
+    if (!job) return;
+    view = 'preview';
+    void preview.open(job);
+  };
   const selectedName = $derived(
     plate.selection.length === 1 ? plate.selection[0]?.name : undefined,
   );
@@ -481,13 +507,16 @@
     if (decision.block !== undefined || !printer) return;
     // Keep the chosen printer when live updates reorder the list.
     if (printerChoice !== printer.id) choose(printer.id);
-    if (decision.action === 'queue') await flow.enqueue(input(), printer, now);
-    else await flow.print(input(), printer, now);
+    const sent =
+      decision.action === 'queue'
+        ? await flow.enqueue(input(), printer, now)
+        : await flow.print(input(), printer, now);
+    if (sent) showPreview();
   };
 
   const sliceOnly = async (): Promise<void> => {
     notice = undefined;
-    if (canSlice) await flow.slice(input());
+    if (canSlice && (await flow.slice(input()))) showPreview();
   };
 
   const saveStl = async (): Promise<void> => {
@@ -546,6 +575,8 @@
 
   const keyed = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || typing(event.target)) return;
+    // The plate's keys change the plate, which the Preview does not show.
+    if (view === 'preview') return;
     const onPage =
       event.target === document.body ||
       (event.target instanceof Node && root?.contains(event.target) === true);
@@ -630,6 +661,7 @@
 
     return () => {
       controller.abort();
+      preview.dispose();
       importNotes = [];
       plate.dispose();
     };
@@ -664,7 +696,20 @@
     }}
     onArrange={arrangeParts}
     onCopy={copy}
+    editing={view === 'prepare'}
   >
+    {#snippet leading()}
+      <WorkspaceMode
+        {view}
+        available={flow.latest !== undefined}
+        {stale}
+        {t}
+        onChange={(next: WorkspaceView) => {
+          if (next === 'preview') showPreview();
+          else view = 'prepare';
+        }}
+      />
+    {/snippet}
     {#snippet trailing()}
       {#if stepUsed}
         <div class="flex items-center gap-2" data-part="step-tolerance">
@@ -755,7 +800,22 @@
       {@attach attach}
     ></canvas>
 
-    {#if loading || plate.parts.length === 0 || webglFailed}
+    {#if view === 'preview'}
+      <div class="absolute inset-0">
+        <SlicePreview
+          {preview}
+          {bed}
+          {top}
+          {meshes}
+          {stale}
+          reslicing={flow.busy}
+          {t}
+          onReslice={() => void sliceOnly()}
+        />
+      </div>
+    {/if}
+
+    {#if view === 'prepare' && (loading || plate.parts.length === 0 || webglFailed)}
       <div class="pointer-events-none absolute inset-0 grid place-items-center">
         <p
           class="grid max-w-68 place-items-center gap-2 border border-border bg-card p-4 text-center text-sm"
@@ -795,7 +855,8 @@
     </div>
 
     <div
-      class="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
+      class="notes pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
+      data-view={view}
       role="status"
       aria-live="polite"
     >
@@ -841,8 +902,13 @@
       ? t('slicer.plate.overlap', { count: plate.overlapping.length })
       : undefined}
     blockedId="{id}-blocked"
+    summary={view === 'preview' ? stats : undefined}
     {t}
   />
+
+  {#snippet stats()}
+    <PreviewStats stats={preview.stats} {t} />
+  {/snippet}
 </div>
 
 <style>
@@ -854,6 +920,11 @@
       100svh - var(--app-header-height, 0px) - var(--app-phone-bar-height, 0px)
     );
     min-block-size: 28rem;
+  }
+
+  /* Over the Preview, a note stands clear of the move slider. */
+  .notes[data-view='preview'] {
+    inset-block-end: calc(var(--spacing) * 20);
   }
 
   canvas[data-mode='layflat'] {

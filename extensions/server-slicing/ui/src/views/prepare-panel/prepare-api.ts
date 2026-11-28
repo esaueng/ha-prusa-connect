@@ -70,6 +70,15 @@ export interface PrepareApi {
     signal: AbortSignal,
   ) => Promise<Blob>;
   /**
+   * The same file as a stream, for the Preview to read while it arrives.
+   * Without it the Preview reads the file through `download`.
+   */
+  readonly open?: (
+    storage: string,
+    path: string,
+    signal: AbortSignal,
+  ) => Promise<ReadableStream<Uint8Array>>;
+  /**
    * Sends the G-code to an idle printer and starts it. A refusal throws.
    * `guard` runs after every wait, right before the next request, and throws
    * when the page closed or the plate may no longer be sent.
@@ -196,6 +205,14 @@ export const prepareOn = (
       signal,
     );
     return response.blob();
+  },
+  async open(storage, path, signal) {
+    const response = await client.downloadStorageObject(
+      { path: { storage }, query: { path } },
+      signal,
+    );
+    if (!response.body) throw new Error('The storage gave no file');
+    return response.body;
   },
   // The library's printStoredFile takes no guard, so its two steps are written
   // out here: the guard runs after the lookup, right before the print starts.

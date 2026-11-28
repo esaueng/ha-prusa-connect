@@ -1,8 +1,10 @@
 <!--
-  The one row of tools over the 3D view: add a model; move, lay flat and
-  arrange; undo and the view; then whatever the page puts at the end (the
-  printer, the settings and the Print button), and the menu that leads to the
-  versions, the jobs and the API.
+  The one row of tools over the 3D view: whatever the page puts first (the
+  Prepare and Preview switch); add a model; move, lay flat and arrange; undo
+  and the view; then whatever the page puts at the end (the printer, the
+  settings and the Print button), and the menu that leads to the versions,
+  the jobs and the API. Without `editing` the row keeps only the view and the
+  two ends, for the Preview.
 -->
 <script lang="ts">
   import {
@@ -50,6 +52,8 @@
     onView,
     onArrange,
     onCopy,
+    editing = true,
+    leading,
     trailing,
   }: {
     plate: Plate;
@@ -64,6 +68,9 @@
     onView: (top: boolean) => void;
     onArrange: (scope: 'all' | 'selection') => void;
     onCopy: () => void;
+    /** The tools that change the plate are shown. */
+    editing?: boolean;
+    leading?: Snippet;
     trailing?: Snippet;
   } = $props();
 
@@ -87,96 +94,106 @@
   aria-label={t('slicer.plate.tools')}
   data-part="plate-toolbar"
 >
-  <Button variant="ghost" size="md" disabled={adding} onclick={onAdd}>
-    <Plus aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-      >{t('slicer.plate.add')}</span
-    >
-  </Button>
-
-  <!-- A vertical separator fills its parent, so the parent sets its height. -->
-  <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
-
-  <ToggleGroup
-    type="single"
-    value={plate.mode}
-    onValueChange={(value: string) => {
-      const mode = PLATE_MODES.find((one) => one === value);
-      if (mode) plate.mode = mode;
-    }}
-  >
-    <ToggleGroupItem value="move" disabled={none}>
-      <Move aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-        >{t('slicer.plate.move')}</span
-      >
-    </ToggleGroupItem>
-    <ToggleGroupItem value="layflat" disabled={none}>
-      <PanelBottom aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-        >{t('slicer.plate.layFlat')}</span
-      >
-    </ToggleGroupItem>
-  </ToggleGroup>
-
-  <DropdownMenu>
-    <DropdownMenuTrigger>
-      {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="md" disabled={none}>
-          <LayoutGrid aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-            >{t('slicer.plate.arrange')}</span
-          ><ChevronDown aria-hidden="true" />
-        </Button>
-      {/snippet}
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start">
-      <DropdownMenuItem
-        onSelect={() => {
-          onArrange('all');
-        }}><LayoutGrid />{t('slicer.plate.arrangeAll')}</DropdownMenuItem
-      >
-      <DropdownMenuItem
-        disabled={unselected}
-        onSelect={() => {
-          onArrange('selection');
-        }}><LayoutGrid />{t('slicer.plate.arrangeSelection')}</DropdownMenuItem
-      >
-      <DropdownMenuSeparator />
-      <DropdownMenuItem disabled={unselected} onSelect={onCopy}
-        ><Copy />{t('slicer.plate.copy')}</DropdownMenuItem
-      >
-    </DropdownMenuContent>
-  </DropdownMenu>
-
-  {#if !unselected}
-    <div class="flex items-center gap-2 ps-1" data-part="plate-scale">
-      <Label for="{id}-scale"
-        ><span class="whitespace-nowrap">{t('slicer.plate.scale')}</span></Label
-      >
-      <!-- The input fills its box, so the box sets its width. -->
-      <div class="w-20">
-        <Input
-          id="{id}-scale"
-          type="number"
-          min={SCALE_PERCENT.min}
-          max={SCALE_PERCENT.max}
-          step="any"
-          value={plate.selectionScale ?? ''}
-          onchange={scaled}
-        />
-      </div>
-    </div>
+  {#if leading}
+    {@render leading()}
+    <!-- A vertical separator fills its parent, so the parent sets its height. -->
+    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
   {/if}
 
-  <!-- A vertical separator fills its parent, so the parent sets its height. -->
-  <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+  {#if editing}
+    <Button variant="ghost" size="md" disabled={adding} onclick={onAdd}>
+      <Plus aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+        >{t('slicer.plate.add')}</span
+      >
+    </Button>
 
-  <Button
-    variant="ghost"
-    size="icon-md"
-    label={t('slicer.plate.undo')}
-    disabled={!plate.canUndo}
-    onclick={() => {
-      plate.undo();
-    }}><Undo2 /></Button
-  >
+    <!-- A vertical separator fills its parent, so the parent sets its height. -->
+    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+
+    <ToggleGroup
+      type="single"
+      value={plate.mode}
+      onValueChange={(value: string) => {
+        const mode = PLATE_MODES.find((one) => one === value);
+        if (mode) plate.mode = mode;
+      }}
+    >
+      <ToggleGroupItem value="move" disabled={none}>
+        <Move aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.move')}</span
+        >
+      </ToggleGroupItem>
+      <ToggleGroupItem value="layflat" disabled={none}>
+        <PanelBottom aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.layFlat')}</span
+        >
+      </ToggleGroupItem>
+    </ToggleGroup>
+
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        {#snippet child({ props })}
+          <Button {...props} variant="ghost" size="md" disabled={none}>
+            <LayoutGrid aria-hidden="true" /><span
+              class="@max-4xl/plate:sr-only">{t('slicer.plate.arrange')}</span
+            ><ChevronDown aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem
+          onSelect={() => {
+            onArrange('all');
+          }}><LayoutGrid />{t('slicer.plate.arrangeAll')}</DropdownMenuItem
+        >
+        <DropdownMenuItem
+          disabled={unselected}
+          onSelect={() => {
+            onArrange('selection');
+          }}
+          ><LayoutGrid />{t('slicer.plate.arrangeSelection')}</DropdownMenuItem
+        >
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={unselected} onSelect={onCopy}
+          ><Copy />{t('slicer.plate.copy')}</DropdownMenuItem
+        >
+      </DropdownMenuContent>
+    </DropdownMenu>
+
+    {#if !unselected}
+      <div class="flex items-center gap-2 ps-1" data-part="plate-scale">
+        <Label for="{id}-scale"
+          ><span class="whitespace-nowrap">{t('slicer.plate.scale')}</span
+          ></Label
+        >
+        <!-- The input fills its box, so the box sets its width. -->
+        <div class="w-20">
+          <Input
+            id="{id}-scale"
+            type="number"
+            min={SCALE_PERCENT.min}
+            max={SCALE_PERCENT.max}
+            step="any"
+            value={plate.selectionScale ?? ''}
+            onchange={scaled}
+          />
+        </div>
+      </div>
+    {/if}
+
+    <!-- A vertical separator fills its parent, so the parent sets its height. -->
+    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+
+    <Button
+      variant="ghost"
+      size="icon-md"
+      label={t('slicer.plate.undo')}
+      disabled={!plate.canUndo}
+      onclick={() => {
+        plate.undo();
+      }}><Undo2 /></Button
+    >
+  {/if}
   <ToggleGroup
     type="single"
     value={top ? 'top' : 'angled'}

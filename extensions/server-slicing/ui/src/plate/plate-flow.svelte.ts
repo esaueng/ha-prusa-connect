@@ -167,6 +167,11 @@ export class PlateFlow {
     return sliced?.signature === signature ? sliced.job : undefined;
   }
 
+  /** The last finished slice, and the plate it was made for, changed or not. */
+  get latest(): { readonly signature: string; readonly job: Job } | undefined {
+    return this.#sliced;
+  }
+
   dismiss(): void {
     this.#fault = undefined;
     this.#notice = undefined;
@@ -244,10 +249,10 @@ export class PlateFlow {
     input: PlateInput,
     printer: { id: string; name: string },
     current: () => SendSnapshot,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { send, stopped } = this.#sendFor(current);
     try {
-      await this.#run(async () => {
+      const ok = await this.#run(async () => {
         this.#step = 'queueing';
         const job = await stopped(this.#slicedJob(input, send));
         send.guard();
@@ -262,6 +267,7 @@ export class PlateFlow {
             key: 'slicer.plate.notice.queued',
             params: { printer: printer.name },
           };
+          return true;
         } catch (error) {
           const block = queueBlockOf(describeFault(error).code);
           if (
@@ -273,6 +279,7 @@ export class PlateFlow {
           throw error;
         }
       });
+      return ok === true;
     } finally {
       send.dispose();
     }

@@ -64,6 +64,15 @@ const u32 = (size: number): Uint32Array<ArrayBuffer> => new Uint32Array(size);
 const ARC_STEP = Math.PI / 18;
 const ARC_PIECE_MM = 2;
 const MAX_ARC_PIECES = 128;
+/**
+ * The extrusion an unmarked move is drawn as, such as the start G-code's
+ * purge line: a layer this high, and a width that holds the filament pushed.
+ * The filament is taken as 1.75 mm, the only size Prusa printers take.
+ */
+const UNMARKED_HEIGHT_MM = 0.2;
+const FILAMENT_AREA_MM2 = Math.PI * 0.875 ** 2;
+const MIN_WIDTH_MM = 0.1;
+const MAX_WIDTH_MM = 2;
 /** How far two heights may differ and still be one layer, in millimetres. */
 const SAME_Z = 1e-4;
 
@@ -593,8 +602,25 @@ export class GcodeParser {
     this.#points.push(z);
     this.#kinds.push(kind);
     this.#tools.push(this.#tool);
-    this.#widths.push(extruding ? this.#width : 0);
-    this.#heights.push(extruding ? this.#height : 0);
+    let width = 0;
+    let height = 0;
+    if (extruding) {
+      height = this.#height > 0 ? this.#height : UNMARKED_HEIGHT_MM;
+      width =
+        this.#width > 0
+          ? this.#width
+          : Math.min(
+              MAX_WIDTH_MM,
+              Math.max(
+                MIN_WIDTH_MM,
+                length > 0
+                  ? (filament * FILAMENT_AREA_MM2) / length / height
+                  : 0,
+              ),
+            );
+    }
+    this.#widths.push(width);
+    this.#heights.push(height);
     this.#speeds.push(this.#feed / 60);
     this.#fans.push(this.#fan);
     this.#temperatures.push(this.#temperature[this.#tool] ?? 0);
