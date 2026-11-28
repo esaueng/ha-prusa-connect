@@ -251,6 +251,8 @@ func registerPutResource(api huma.API, store ResourceStore) {
 			"asked that it not exist. " +
 			"A write that creates answers 201 with a Location; one that replaces answers 200. " +
 			"type is fixed at creation, and an instance whose source is the operator's file is refused. " +
+			"A write that would enable a second record database returns 422 for body.enabled. " +
+			"Disable the active database before enabling another. " +
 			"A read never carries a credential, so `xxxxx` under a key the type declared as one means " +
 			"keep the value that is stored. Write the credential itself to change it. The marker sent " +
 			"for a credential this instance has none stored for is refused, because there would be " +

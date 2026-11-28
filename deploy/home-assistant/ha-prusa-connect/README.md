@@ -87,9 +87,14 @@ change.
 
 To turn off the default in `config.yaml`, set `resources.db.records.enabled`
 to `false` and restart the app. Deleting the only database declaration brings
-the default back on the next start. To use another database, declare it in
-`config.yaml` in place of the default or disable the default before enabling
-the replacement through the API. Keep at most one record database enabled.
+the default back on the next start.
+
+Disable or remove the active database before declaring its replacement. For
+an API-managed database, set `enabled` to `false` through the API or send
+`DELETE /api/v1/resources/db/<name>` with the current quoted resource version
+in `If-Match` before adding the YAML declaration. If more than one record
+database is enabled, the server logs their names and keeps them stopped. It
+still starts other resources.
 
 Check the listener ports before updating or rebuilding from a new archive.
 Make sure other services leave `8080` and any dedicated printer port free

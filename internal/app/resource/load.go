@@ -244,6 +244,7 @@ func document(read inputs) (Document, error) {
 	doc := merge(fileEntries, overlayEntries, read.version)
 	doc.Failures = slices.Concat(failures, overlayFailures)
 	doc.Endpoints = declaredEndpoints(overlay)
+	doc.databaseConflict = conflictingDatabases(doc.Instances)
 
 	slices.SortFunc(doc.Failures, func(a, b Failure) int { return strings.Compare(a.Key, b.Key) })
 
@@ -252,6 +253,20 @@ func document(read inputs) (Document, error) {
 	}
 
 	return doc, nil
+}
+
+func conflictingDatabases(instances []Declaration) string {
+	var enabled []string
+	for _, declared := range instances {
+		if declared.Ref.Kind() == ref.KindDB && declared.Spec.Enabled {
+			enabled = append(enabled, declared.Ref.String())
+		}
+	}
+	if len(enabled) <= 1 {
+		return ""
+	}
+
+	return strings.Join(enabled, ", ")
 }
 
 // readInputs reads both files and computes the token over them. The token is
