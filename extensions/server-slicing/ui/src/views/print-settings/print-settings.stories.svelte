@@ -24,6 +24,7 @@
       printerName: 'Henry',
       t,
       onChange: () => undefined,
+      onReset: () => undefined,
     },
   });
 </script>

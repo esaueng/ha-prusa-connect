@@ -28,6 +28,7 @@
   import { Plate } from '../../plate/plate.svelte';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
+    changeOf,
     checkedSettings,
     choicesKey,
     type PlateChoices,
@@ -43,6 +44,7 @@
     printerBlockOf,
     printerChoicesOf,
   } from '../../plate/printers';
+  import type { Remembered } from '../../remembered.svelte';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
@@ -57,12 +59,6 @@
   import { readMeshFile } from './mesh-import';
   import type { Destination, PrepareApi } from './prepare-api';
   import { ThreeMFRoleError } from './three-mf-roles';
-
-  /** What a page remembers for this person between visits. */
-  interface Remember {
-    read(key: string): string | null;
-    write(key: string, value: string): void;
-  }
 
   let {
     beds = {},
@@ -85,7 +81,8 @@
     api: PrepareApi;
     /** The printers the person may see, as the host's fleet lists them. */
     devices: readonly Device[];
-    remember: Remember;
+    /** What the page remembers for this person between visits. */
+    remember: Remembered;
     links?: readonly ToolbarLink[];
     t: Translate;
   } = $props();
@@ -142,19 +139,15 @@
   let notice = $state<{ key: string; params: MessageParams }>();
   let destinations = $state.raw<Destination[]>([]);
   let destinationFault = $state<FaultText>();
-  let printerChoice = $state(
-    untrack(() => remember.read(PRINTER_KEY)) ?? undefined,
-  );
-  let choicesFor = $state.raw<Readonly<Record<string, PlateChoices>>>({});
+  // Read again when the store has read the person's records, so a page opened
+  // before they arrived draws them once they do.
+  const printerChoice = $derived(remember.read(PRINTER_KEY) ?? undefined);
 
   const printers = $derived(printerChoicesOf(devices));
   const printer = $derived(
     printers.find((one) => one.id === printerChoice) ?? printers[0],
   );
-  const choices = $derived(
-    choicesFor[printer?.id ?? ''] ??
-      readChoices(remember.read(choicesKey(printer?.id))),
-  );
+  const choices = $derived(readChoices(remember.read(choicesKey(printer?.id))));
   const profileNames = $derived(Object.keys(beds).sort());
   const sameSize = (a: STLBed, b: STLBed): boolean =>
     Math.abs(a.max_x - a.min_x - (b.max_x - b.min_x)) < 1 &&
@@ -225,6 +218,7 @@
     slicer: hasSlicer,
     storage: storage !== '',
     busy: flow.busy || loading,
+    reading: remember.reading ?? false,
   });
   const decision = $derived(
     decidePrint(printer, readiness, flow.queueBlock(printer?.id)),
@@ -255,8 +249,14 @@
     settings,
   });
 
+  // A choice the store did not keep still applies to this plate. It is gone
+  // the next time the page opens, so the person is told.
+  const unsaved = $derived(
+    (remember.unsaved?.(PRINTER_KEY) ?? false) ||
+      (remember.unsaved?.(choicesKey(printer?.id)) ?? false),
+  );
+
   const choose = (next: string): void => {
-    printerChoice = next;
     remember.write(PRINTER_KEY, next);
   };
 
@@ -264,10 +264,21 @@
     if (queueTarget) void flow.checkQueue(queueTarget, signal);
   };
 
+  /**
+   * Changes this printer's stored choices. The change is made on what is
+   * stored, which the store may not have read yet, so it names the fields it
+   * sets rather than writing every one.
+   */
+  const changeChoices = (
+    change: (base: PlateChoices) => PlateChoices,
+  ): void => {
+    remember.update(choicesKey(printer?.id), (stored) =>
+      writeChoices(change(readChoices(stored))),
+    );
+  };
+
   const keep = (next: PlateChoices): void => {
-    const owner = printer?.id ?? '';
-    choicesFor = { ...choicesFor, [owner]: next };
-    remember.write(choicesKey(printer?.id), writeChoices(next));
+    changeChoices(changeOf(choices, next));
   };
 
   /**
@@ -602,7 +613,10 @@
           !choices.storage &&
           values.some((one) => one.name === candidate)
         )
-          keep({ ...choices, storage: candidate });
+          // A storage stored for this printer, once read, stays.
+          changeChoices((base) =>
+            base.storage ? base : { ...base, storage: candidate },
+          );
       })
       .catch((error: unknown) => {
         if (!signal.aborted) destinationFault = describeFault(error);
@@ -692,6 +706,10 @@
         {bedNote}
         {t}
         onChange={keep}
+        onReset={() => {
+          // Every setting goes, including one stored but not read yet.
+          changeChoices((base) => ({ ...base, settings: {} }));
+        }}
       />
       {#key queueTarget}
         <PrintButton
@@ -758,6 +776,17 @@
     <div class="absolute inset-x-3 top-3 grid gap-2">
       <FaultAlert fault={destinationFault} />
       <FaultAlert fault={flowFault} />
+      {#if unsaved}
+        <div data-part="choices-unsaved">
+          <FaultAlert
+            fault={{
+              code: undefined,
+              title: t('slicer.prepare.choicesUnsaved'),
+              detail: t('slicer.prepare.choicesUnsavedDetail'),
+            }}
+          />
+        </div>
+      {/if}
       {#each modelFaults as fault, at (at)}
         <FaultAlert
           fault={{ code: undefined, title: fault, detail: undefined }}

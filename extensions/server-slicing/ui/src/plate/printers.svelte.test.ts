@@ -18,6 +18,7 @@ const ready: PlateReadiness = {
   outside: 0,
   profile: true,
   slicer: true,
+  reading: false,
   storage: true,
   busy: false,
 };

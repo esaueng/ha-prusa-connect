@@ -86,11 +86,40 @@ export const writeChoices = (choices: PlateChoices): string =>
     settings: checkedSettings(choices.settings),
   });
 
-/** The store key one printer's choices are kept under. */
-export const choicesKey = (printer: string | undefined): string =>
-  `plate.choices.${printer ?? 'none'}`;
+/**
+ * What one person's edit changed, as a change to make on any choices: each
+ * field that differs between `before` and `after` takes its value from
+ * `after`, and every other field keeps the value it has. So an edit made
+ * before the stored choices were read changes only what it touched.
+ */
+export const changeOf =
+  (before: PlateChoices, after: PlateChoices) =>
+  (base: PlateChoices): PlateChoices => {
+    const settings: Record<string, unknown> = { ...base.settings };
+    const was: Record<string, unknown> = before.settings;
+    const now: Record<string, unknown> = after.settings;
+    for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+      // A setting set back to the profile's is undefined, which
+      // checkedSettings leaves out.
+      if (was[key] !== now[key]) settings[key] = now[key];
+    }
+    return {
+      profile: before.profile === after.profile ? base.profile : after.profile,
+      storage: before.storage === after.storage ? base.storage : after.storage,
+      settings: checkedSettings(settings),
+    };
+  };
 
-/** The store key of the printer chosen last. */
+/**
+ * The name one printer's choices are kept under. The id may hold any
+ * character: `storeKey` in remembered.svelte.ts encodes the whole name into a
+ * key the store accepts. No printer is a name of its own, so a printer whose id
+ * is `none` keeps its own choices.
+ */
+export const choicesKey = (printer: string | undefined): string =>
+  printer === undefined ? 'plate.choices' : `plate.choices.${printer}`;
+
+/** The name the printer chosen last is kept under. */
 export const PRINTER_KEY = 'plate.printer';
 
 /** What the job prints with: the profile's values, then each one the person changed. */
