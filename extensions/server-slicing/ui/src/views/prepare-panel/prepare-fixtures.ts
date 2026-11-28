@@ -5,8 +5,10 @@ import type { Device } from '@prusa/connect-ui/domain';
 import { BoxGeometry, Matrix4 } from 'three';
 
 import type { Job, ProfileSettings, STLBed } from '../../api';
+import { threeMF, WEDGE_MODEL, zip } from '../../test/zip';
 import { makeSTL } from './model';
 import type { PrepareApi } from './prepare-api';
+import { ThreeMFArchive } from './three-mf-archive';
 
 export const bed = {
   min_x: 0,
@@ -50,6 +52,74 @@ export const loadFixture = async (
 };
 
 export const assembledFile = (): Promise<File> => loadFixture('assembled.3mf');
+
+// A 1 × 1 PNG, for a picture saved under a model's extension.
+const PNG = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  ),
+  (char) => char.charCodeAt(0),
+);
+
+/** Files that each fail to open in a way of their own. */
+export const failingFiles = {
+  /** The Prusa volumes project with its one model part made a modifier. */
+  modifierOnly: async (): Promise<File> => {
+    const source = await loadFixture('prusa-volumes.3mf');
+    const archive = new ThreeMFArchive(
+      new Uint8Array(await source.arrayBuffer()),
+    );
+    const model = await archive.read('3D/3dmodel.model');
+    const config = await archive.read('Metadata/Slic3r_PE_model.config');
+    if (!model || !config) throw new Error('The fixture lost a part');
+    const bytes = await zip([
+      { name: '3D/3dmodel.model', data: model },
+      {
+        name: 'Metadata/Slic3r_PE_model.config',
+        data: new TextDecoder()
+          .decode(config)
+          .replace('value="ModelPart"', 'value="ParameterModifier"'),
+      },
+    ]);
+    return new File([Uint8Array.from(bytes)], 'modifier-only.3mf');
+  },
+  /** A ZIP archive that holds only a text file. */
+  noModel: async (): Promise<File> =>
+    new File(
+      [Uint8Array.from(await zip([{ name: 'readme.txt', data: 'hello' }]))],
+      'no-model.3mf',
+    ),
+  /** A good 3MF with its last 58 bytes cut off. */
+  damaged: async (): Promise<File> => {
+    const bytes = await zip(threeMF(WEDGE_MODEL));
+    return new File([bytes.slice(0, -58)], 'corrupt-zip.3mf');
+  },
+  /** A binary STL header that counts no triangles. */
+  zeroTriangles: (): File =>
+    new File([new Uint8Array(84)], 'zero-triangles.stl'),
+  /** A binary STL of a 10 mm cube with its last 17 bytes cut off. */
+  truncated: (): File => {
+    const geometry = new BoxGeometry(10, 10, 10);
+    const bytes = makeSTL([{ geometry, matrix: new Matrix4() }], false);
+    geometry.dispose();
+    return new File([bytes.slice(0, -17)], 'truncated.stl');
+  },
+  picture: (name: string): File => new File([PNG], name),
+};
+
+/** Nine files that fail, each for its own reason, then one that opens. */
+export const failingBatch = async (): Promise<File[]> => [
+  failingFiles.truncated(),
+  failingFiles.zeroTriangles(),
+  failingFiles.picture('png-as-stl.stl'),
+  await failingFiles.damaged(),
+  await failingFiles.noModel(),
+  await failingFiles.modifierOnly(),
+  await loadFixture('bad-index.3mf'),
+  await loadFixture('cycle.3mf'),
+  failingFiles.picture('png-as-step.step'),
+  modelFile('tiny-box-10mm.stl'),
+];
 
 export const placedJob: Job = {
   id: 'placed-job',

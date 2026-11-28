@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.8.2 - 2026-11-28
+
+### Fixed
+
+- When several files added together cannot be opened, one alert names each file and why. On a phone the alert no longer runs past the build plate, and Dismiss closes it.
+
 ## 0.8.1 - 2026-11-28
 
 ### Fixed

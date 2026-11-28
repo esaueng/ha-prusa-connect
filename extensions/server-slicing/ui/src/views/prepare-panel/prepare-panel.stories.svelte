@@ -13,6 +13,7 @@
     assembledFile,
     bed,
     charlie,
+    failingBatch,
     henry,
     loadFixture,
     memory,
@@ -63,6 +64,21 @@
   });
 
   const phone = { viewport: { value: 'phone', isRotated: false } };
+
+  /** Drops nine files that fail and one that opens onto the plate. */
+  const dropBatch = async ({
+    canvasElement,
+  }: {
+    canvasElement: HTMLElement;
+  }) => {
+    const view = await within(canvasElement).findByLabelText(
+      '3D build plate view',
+    );
+    const dataTransfer = new DataTransfer();
+    for (const file of await failingBatch()) dataTransfer.items.add(file);
+    view.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+    await within(canvasElement).findByText("9 files couldn't be added");
+  };
 
   const enqueue = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const button = await within(canvasElement).findByRole('button', {
@@ -122,6 +138,12 @@
     source: 'local:bambu-unknown-role.3mf',
     api: { ...testPrepare, read: () => loadFixture('bambu-unknown-role.3mf') },
   }}
+/>
+<Story name="Files that could not be added" play={dropBatch} />
+<Story
+  name="Files that could not be added on a phone"
+  globals={phone}
+  play={dropBatch}
 />
 <Story
   name="STEP assembly in inches"

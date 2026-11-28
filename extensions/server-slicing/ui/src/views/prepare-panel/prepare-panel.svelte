@@ -5,13 +5,16 @@
   sliced on this server and sent to the printer.
 -->
 <script lang="ts">
-  import { FileUp, X } from '@lucide/svelte';
+  import { FileUp, TriangleAlert, X } from '@lucide/svelte';
   import {
     describeFault,
     type FaultText,
     type MessageParams,
   } from '@prusa/connect-ui/i18n';
   import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Button,
     FaultAlert,
     Input,
@@ -108,6 +111,7 @@
   let batches = $state(0);
   let reads: Promise<void> = Promise.resolve();
   const loading = $derived(batches > 0);
+  /** One line per file the last batches could not add, shown in one alert. */
   let modelFaults = $state.raw<readonly string[]>([]);
   /** One note about a file, and the parts reading that file put on the plate. */
   interface ImportNote {
@@ -755,14 +759,38 @@
       </div>
     {/if}
 
-    <div class="absolute inset-x-3 top-3 grid gap-2">
+    <div class="faults absolute inset-x-3 top-3 grid gap-2">
       <FaultAlert fault={destinationFault} />
       <FaultAlert fault={flowFault} />
-      {#each modelFaults as fault, at (at)}
-        <FaultAlert
-          fault={{ code: undefined, title: fault, detail: undefined }}
-        />
-      {/each}
+      {#if modelFaults.length > 0}
+        <!-- Every file a batch could not add is one line of one alert, so a
+             large batch still leaves the plate in view. -->
+        <Alert variant="destructive" data-part="file-faults">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle
+            >{t('slicer.plate.faults.title', {
+              count: modelFaults.length,
+            })}</AlertTitle
+          >
+          <AlertDescription>
+            <ul
+              class="grid max-h-32 w-full gap-1 overflow-y-auto"
+              aria-label={t('slicer.plate.faults.list')}
+            >
+              {#each modelFaults as fault, at (at)}
+                <li class="break-words">{fault}</li>
+              {/each}
+            </ul>
+            <Button
+              variant="secondary"
+              size="sm"
+              onclick={() => {
+                modelFaults = [];
+              }}>{t('slicer.plate.faults.dismiss')}</Button
+            >
+          </AlertDescription>
+        </Alert>
+      {/if}
     </div>
 
     <div
@@ -825,6 +853,13 @@
       100svh - var(--app-header-height, 0px) - var(--app-phone-bar-height, 0px)
     );
     min-block-size: 28rem;
+  }
+
+  /* The alerts never reach past the plate's lower edge; a long list scrolls
+     inside its own box first. */
+  .faults {
+    max-block-size: calc(100% - var(--spacing) * 6);
+    overflow-y: auto;
   }
 
   canvas[data-mode='layflat'] {

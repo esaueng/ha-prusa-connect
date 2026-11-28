@@ -20,6 +20,7 @@ import {
   assembledFile,
   bed,
   charlie,
+  failingBatch,
   henry,
   loadFixture,
   memory,
@@ -898,5 +899,72 @@ describe('what the second re-check found', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(storedOpened).not.toHaveBeenCalled();
     expect(opened).not.toHaveBeenCalled();
+  });
+});
+
+const drop = (files: readonly File[]): void => {
+  const dataTransfer = new DataTransfer();
+  for (const file of files) dataTransfer.items.add(file);
+  page
+    .getByLabelText('3D build plate view')
+    .element()
+    .dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+};
+
+const faults = () => page.getByTestId('file-faults');
+
+describe('what the import test found', () => {
+  it('lists every failing file of a batch in one alert that fits a phone', async () => {
+    await page.viewport(390, 844);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop(await failingBatch());
+
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(faults())
+      .toMatchTextContent("9 files couldn't be added");
+    expect(page.getByRole('alert').elements()).toHaveLength(1);
+    const items = faults().getByRole('listitem');
+    expect(items.elements()).toHaveLength(9);
+    for (const name of [
+      'truncated.stl',
+      'png-as-stl.stl',
+      'cycle.3mf',
+      'png-as-step.step',
+    ])
+      expect(
+        items.elements().some((item) => item.textContent.startsWith(name)),
+        name,
+      ).toBe(true);
+
+    // The alert stays inside the plate and leaves most of it in view. Its
+    // title is whole, and the list scrolls to its last file.
+    const alert = faults().element().getBoundingClientRect();
+    const plate = page
+      .getByRole('region', { name: 'Build plate' })
+      .element()
+      .getBoundingClientRect();
+    expect(alert.left).toBeGreaterThanOrEqual(plate.left);
+    expect(alert.right).toBeLessThanOrEqual(Math.min(plate.right, 390));
+    expect(alert.bottom - plate.top).toBeLessThan(plate.height / 2);
+    const title = faults()
+      .element()
+      .querySelector<HTMLElement>('[data-slot="alert-title"]');
+    if (!title) throw new Error('The alert has no title');
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    const list = faults().getByRole('list').element();
+    list.scrollTop = list.scrollHeight;
+    const last = items.elements().at(-1)?.getBoundingClientRect();
+    if (!last) throw new Error('The list is empty');
+    expect(last.bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom + 1,
+    );
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+
+    await faults().getByRole('button', { name: 'Dismiss' }).click();
+    await expect.element(faults()).not.toBeInTheDocument();
+    await expect.element(status()).toMatchTextContent('1 part');
   });
 });
