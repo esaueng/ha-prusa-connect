@@ -239,6 +239,7 @@
   "slicer.plate.step.queueing": "Přidávání do fronty",
   "slicer.plate.step.sending": "Odesílání",
   "slicer.plate.step.slicing": "Slicování",
+  "slicer.plate.undo": "Zpět",
   "slicer.plate.waiting": "{count, plural, one {# tisk čeká} few {# tisky čekají} many {# tisku čeká} other {# tisků čeká}}",
   "slicer.plate.storage": "Ukládat soubory do",
   "slicer.plate.supports": "Podpěry",

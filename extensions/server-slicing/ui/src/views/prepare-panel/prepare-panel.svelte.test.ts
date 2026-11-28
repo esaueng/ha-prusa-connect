@@ -1021,4 +1021,50 @@ describe('what the import test found', () => {
     await expect.element(faults()).not.toBeInTheDocument();
     await expect.element(status()).toMatchTextContent('1 part');
   });
+
+  it('gives every control of the toolbar a name from the catalogue', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await loadFixture('prusa-volumes.3mf'), failing.zeroTriangles()]);
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(page.getByLabelText('Build plate tools'))
+      .toBeVisible();
+
+    // A key with no text in the catalogue is shown as the key itself, a
+    // dotted name such as `slicer.plate.undo`.
+    const rawKey = /^[a-z][\w-]*(?:\.[\w-]+)+$/u;
+    const names: string[] = [];
+    const workspace = page.getByTestId('prepare-panel').element();
+    for (const element of workspace.querySelectorAll<HTMLElement>(
+      'button, input, [role], [aria-label], [title]',
+    )) {
+      for (const attribute of ['aria-label', 'title', 'placeholder'])
+        names.push(element.getAttribute(attribute)?.trim() ?? '');
+      names.push(element.textContent.trim());
+      if (element instanceof HTMLInputElement)
+        for (const label of element.labels ?? [])
+          names.push(label.textContent.trim());
+    }
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect.element(undo).toBeInTheDocument();
+    expect(names.filter((name) => rawKey.test(name))).toEqual([]);
+
+    // The same holds in Czech.
+    registerCatalogue('com.github.aux.prusa3d.server-slicing', 'cs', czech);
+    locale.set('cs');
+    try {
+      await expect
+        .element(page.getByRole('button', { name: 'Zpět', exact: true }))
+        .toBeInTheDocument();
+      const czechNames = [...workspace.querySelectorAll('[aria-label]')].map(
+        (element) => element.getAttribute('aria-label') ?? '',
+      );
+      expect(czechNames.filter((name) => rawKey.test(name))).toEqual([]);
+    } finally {
+      locale.set('en');
+    }
+  });
 });

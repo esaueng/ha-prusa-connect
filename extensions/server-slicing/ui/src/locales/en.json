@@ -239,6 +239,7 @@
   "slicer.plate.step.queueing": "Adding to queue",
   "slicer.plate.step.sending": "Sending",
   "slicer.plate.step.slicing": "Slicing",
+  "slicer.plate.undo": "Undo",
   "slicer.plate.waiting": "{count, plural, one {# print waiting} other {# prints waiting}}",
   "slicer.plate.storage": "Save files to",
   "slicer.plate.supports": "Supports",
