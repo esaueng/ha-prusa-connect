@@ -104,15 +104,28 @@ interface FirstRead {
 }
 
 /**
- * True when the store's first read failed. An older store has no `loadError`
- * and puts the reason in `error`. Nothing this page holds was written yet, so
- * a reason there when the read ends is the read's, or an earlier page's
- * refused write. Either way the records may not be what the core holds.
+ * The older stores whose first read this page has seen succeed. The host
+ * hands every mount of the page the same store, and an older store keeps its
+ * last error until a write succeeds. Once a read is known to have succeeded,
+ * a later refusal says nothing about it.
  */
-const readFailed = (store: FirstRead): boolean =>
-  'loadError' in store
-    ? store.loadError !== undefined
-    : store.error !== undefined;
+const readSeen = new WeakSet<FirstRead>();
+
+/**
+ * True when the store's first read failed.
+ *
+ * An older store has no `loadError` and puts the reason in `error`. Only this
+ * module writes to its store, and it writes nothing until it has judged the
+ * read. So a reason there the first time it is judged is the read's. After
+ * the read was seen to succeed, the reason is a refused write's.
+ */
+const readFailed = (store: FirstRead): boolean => {
+  if ('loadError' in store) return store.loadError !== undefined;
+  if (readSeen.has(store)) return false;
+  if (store.error !== undefined) return true;
+  readSeen.add(store);
+  return false;
+};
 
 /**
  * The module's store, read and written by name.
@@ -170,6 +183,10 @@ export class ModuleRecords implements Remembered {
   /**
    * True while a change is held for the first read, or a write is on its way
    * to the core. Closing the tab then loses it.
+   *
+   * An older store has no `saving` and says nothing when a write is answered.
+   * So on an older host only the changes held for the first read count, and a
+   * write already sent is not covered.
    */
   get pending(): boolean {
     const held = !this.#unread && Object.keys(this.#waiting).length > 0;

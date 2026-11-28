@@ -279,6 +279,26 @@ describe('the module records on an older host', () => {
     expect(remembered.unsaved(choicesKey('henry'))).toBe(true);
   });
 
+  it('writes again on a later visit after a write was refused', async () => {
+    const core = new StateBackend();
+    const { store } = await core.open();
+    // The host hands every visit the same store.
+    const host = new OlderHost(store);
+    const first = new ModuleRecords(host);
+    await store.ready();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    core.refuse = () => 500;
+    first.write(PRINTER_KEY, 'charlie');
+    await expect.poll(() => first.unsaved(PRINTER_KEY)).toBe(true);
+    expect(store.error).toBeDefined();
+
+    core.refuse = undefined;
+    const again = new ModuleRecords(host);
+    again.write(PRINTER_KEY, 'xl');
+    await expect.poll(() => core.records.get(storeKey(PRINTER_KEY))).toBe('xl');
+    expect(again.unsaved(PRINTER_KEY)).toBe(false);
+  });
+
   it('writes once the first read has answered', async () => {
     const core = new StateBackend();
     const { store } = core.connect();
