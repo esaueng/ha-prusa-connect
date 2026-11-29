@@ -1,7 +1,7 @@
 // The parts on the build plate, which of them are selected, and the steps
-// Undo walks back. A class, because the workspace and each of its controls
+// Undo walks back and Redo walks forward again. A class, because the workspace and each of its controls
 // read one plate (svelte-5.md). Parts are replaced whole on every change and
-// never edited in place, so a snapshot for Undo is the array itself. Each
+// never edited in place, so a snapshot for Undo or Redo is the array itself. Each
 // part is one object of the project the plate is sliced as, with its own
 // settings and modifiers.
 import { Matrix4, type BufferGeometry } from 'three';
@@ -56,18 +56,56 @@ import {
   type Part,
   worldMatrix,
 } from './part';
+import {
+  axisTurn,
+  type Axis,
+  AXES,
+  stretchedTo,
+  stretchScales,
+  type Triple,
+  turnedBy,
+  validScales,
+} from './transforms';
 
-export type PlateMode = 'move' | 'layflat' | 'paint';
+export { SCALE_PERCENT } from './transforms';
 
-export const PLATE_MODES: readonly PlateMode[] = ['move', 'layflat', 'paint'];
+export type PlateMode = 'move' | 'rotate' | 'scale' | 'layflat' | 'paint';
+
+export const PLATE_MODES: readonly PlateMode[] = [
+  'move',
+  'rotate',
+  'scale',
+  'layflat',
+  'paint',
+];
 
 /** How many steps Undo keeps. */
 export const UNDO_STEPS = 50;
 
 const QUARTER_TURN = new Matrix4().makeRotationZ(Math.PI / 2);
 
-/** The scale a part may take, in percent of its size in the file. */
-export const SCALE_PERCENT = { min: 1, max: 1000 } as const;
+/**
+ * One step of a drag of the transform handles, from where the drag began: a
+ * move on the bed in mm, a turn about the middle of the part, or a scale of
+ * each axis of its mesh.
+ */
+export type PartChange =
+  | { readonly kind: 'move'; readonly by: Triple }
+  | { readonly kind: 'turn'; readonly by: Matrix4 }
+  | { readonly kind: 'stretch'; readonly by: Triple };
+
+/** Where a part is typed to stand: the middle of its footprint, and its lift. */
+export interface PartPlace {
+  readonly x?: number;
+  readonly y?: number;
+  readonly z?: number;
+}
+
+/** The farthest a typed place may be from the bed, in mm on every axis. */
+export const PLACE_LIMIT_MM = 10_000;
+
+const sameScales = (a: Triple, b: Triple): boolean =>
+  a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
 /** Why parts were not added. */
 export type AddRefusal = 'tooManyTriangles';
@@ -186,7 +224,7 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
           part.x === other.x &&
           part.y === other.y &&
           part.z === other.z &&
-          part.scale === other.scale &&
+          sameScales(part.scales, other.scales) &&
           part.name === other.name &&
           part.settings === other.settings &&
           part.modifiers === other.modifiers &&
@@ -217,6 +255,8 @@ export class Plate {
   /** The part pressed last, whose settings are edited while it is selected. */
   #focus = $state<string>();
   #history = $state.raw<readonly (readonly Part[])[]>([]);
+  /** The steps Undo took back, the last one first to come again. */
+  #future = $state.raw<readonly (readonly Part[])[]>([]);
   #mode = $state<PlateMode>('move');
   #modifier = $state.raw<ModifierRef | undefined>(undefined);
   /** The parts the 3D view leaves out. It changes nothing the slicer reads. */
@@ -318,6 +358,10 @@ export class Plate {
 
   get canUndo(): boolean {
     return this.#history.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.#future.length > 0;
   }
 
   get triangles(): number {
@@ -455,7 +499,7 @@ export class Plate {
         // A part kept where the file put it keeps its height; one below the
         // bed is lifted onto it.
         z: imported.preservePlacement ? Math.max(0, floor) : 0,
-        scale: 100,
+        scales: [100, 100, 100],
         settings: source?.settings ?? {},
         modifiers: own,
         ...solidsOf(source?.solids, triangleCount(geometry)),
@@ -724,42 +768,127 @@ export class Plate {
       this.#push(gesture.before);
   }
 
-  /** The scale every selected part shares, or undefined when they differ. */
+  /**
+   * The scale every selected part shares on all three axes, or undefined when
+   * they differ or a part is scaled more on one axis than another.
+   */
   get selectionScale(): number | undefined {
-    const scales = this.selection.map((part) => part.scale);
-    const [first] = scales;
-    return scales.every((one) => one === first) ? first : undefined;
+    const [first] = this.selection;
+    const shared = first?.scales[0];
+    return this.selection.every((part) =>
+      sameScales(part.scales, [shared ?? 0, shared ?? 0, shared ?? 0]),
+    )
+      ? shared
+      : undefined;
   }
 
   /**
    * Scales each selected part to `percent` of its size in the file, the same
-   * on every axis, around the centre of its footprint, and puts it on the bed.
-   * A value outside SCALE_PERCENT is refused and nothing changes.
+   * on every axis, around the centre of its footprint, its lowest point kept
+   * where it was. A value outside SCALE_PERCENT is refused and nothing
+   * changes.
    */
   scale(percent: number): void {
-    if (
-      !Number.isFinite(percent) ||
-      percent < SCALE_PERCENT.min ||
-      percent > SCALE_PERCENT.max ||
-      this.#selected.length === 0 ||
-      this.selection.every((part) => part.scale === percent)
-    )
-      return;
-    this.#change((part) => {
-      const factor = percent / part.scale;
-      const turned = rotated(
-        part,
-        new Matrix4().makeScale(factor, factor, factor).multiply(part.rotation),
-      );
-      return { ...turned, scale: percent };
-    });
+    const scales: Triple = [percent, percent, percent];
+    if (!validScales(scales) || this.#selected.length === 0) return;
+    this.#change((part) =>
+      sameScales(part.scales, scales) ? part : stretchedTo(part, scales),
+    );
+  }
+
+  /**
+   * Scales one part to `scales` percent along the axes of its mesh. A scale
+   * outside SCALE_PERCENT on any axis is refused and nothing changes.
+   */
+  stretch(id: string, scales: Triple): void {
+    if (!validScales(scales)) return;
+    this.#commit(
+      this.#parts.map((part) =>
+        part.id === id && !sameScales(part.scales, scales)
+          ? stretchedTo(part, scales)
+          : part,
+      ),
+    );
   }
 
   /** Turns each selected part 90° about Z, around the centre of its footprint. */
   rotate(): void {
     if (this.#selected.length === 0) return;
-    this.#change((part) =>
-      rotated(part, QUARTER_TURN.clone().multiply(part.rotation)),
+    this.#change((part) => turnedBy(part, QUARTER_TURN));
+  }
+
+  /**
+   * Turns each selected part by `degrees` about an axis of the bed, around
+   * the middle of its footprint. A turn about X or Y puts it on the bed.
+   */
+  turn(axis: Axis, degrees: number): void {
+    if (
+      !AXES.includes(axis) ||
+      !Number.isFinite(degrees) ||
+      degrees % 360 === 0 ||
+      this.#selected.length === 0
+    )
+      return;
+    const turn = axisTurn(axis, degrees);
+    this.#change((part) => turnedBy(part, turn));
+  }
+
+  /**
+   * Puts one part where it is typed: the middle of its footprint at X and Y,
+   * its lowest point Z above the bed. A value that is not a number, a Z below
+   * the bed or a place past PLACE_LIMIT_MM is refused and nothing changes.
+   */
+  place(id: string, at: PartPlace): void {
+    const values = [at.x, at.y, at.z].filter((one) => one !== undefined);
+    if (
+      values.some(
+        (one) => !Number.isFinite(one) || Math.abs(one) > PLACE_LIMIT_MM,
+      ) ||
+      (at.z !== undefined && at.z < 0)
+    )
+      return;
+    this.#commit(
+      this.#parts.map((part) =>
+        part.id === id
+          ? {
+              ...part,
+              x: at.x ?? part.x,
+              y: at.y ?? part.y,
+              z: at.z ?? part.z,
+            }
+          : part,
+      ),
+    );
+  }
+
+  /**
+   * One step of a drag of the transform handles, applied to the selection as
+   * it was when the drag began, so the steps never add up their rounding. A
+   * move never takes a part below the bed, and a scale stays inside
+   * SCALE_PERCENT.
+   */
+  transformBy(change: PartChange): void {
+    const gesture = this.#gesture;
+    if (!gesture || gesture.modifier) return;
+    const apply = (part: Part): Part => {
+      if (change.kind === 'move') {
+        const [dx, dy, dz] = change.by;
+        if (![dx, dy, dz].every(Number.isFinite)) return part;
+        return {
+          ...part,
+          x: part.x + dx,
+          y: part.y + dy,
+          z: Math.max(0, part.z + dz),
+        };
+      }
+      if (change.kind === 'turn') return turnedBy(part, change.by);
+      const scales = stretchScales(part.scales, change.by);
+      return sameScales(scales, part.scales) ? part : stretchedTo(part, scales);
+    };
+    this.#setParts(
+      gesture.before.map((part) =>
+        this.#selected.includes(part.id) ? apply(part) : part,
+      ),
     );
   }
 
@@ -901,16 +1030,31 @@ export class Plate {
   undo(): void {
     const previous = this.#history.at(-1);
     if (!previous) return;
-    // A drag still open would put its own snapshot back on the next move.
+    // A drag still open would put its own snapshot back on the next move. It
+    // was never a step, so Redo brings back the plate it started from.
+    const gesture = this.#gesture;
     this.#gesture = undefined;
     this.#history = this.#history.slice(0, -1);
-    this.#setParts(previous);
-    const present = previous.map((part) => part.id);
-    const kept = this.#selected.filter((id) => present.includes(id));
-    if (kept.length !== this.#selected.length) this.#selected = kept;
-    if (this.#modifier && !this.#modifierOf(this.#modifier))
-      this.#modifier = undefined;
-    this.#collect();
+    this.#future = [...this.#future, gesture?.before ?? this.#parts];
+    this.#restore(previous);
+  }
+
+  /** Makes the last change Undo took back again. */
+  redo(): void {
+    const next = this.#future.at(-1);
+    if (!next) return;
+    // A drag still open is a change of its own, and a change ends Redo.
+    const gesture = this.#gesture;
+    this.#gesture = undefined;
+    if (gesture && !samePlate(this.#parts, gesture.before)) {
+      this.#push(gesture.before);
+      return;
+    }
+    this.#future = this.#future.slice(0, -1);
+    this.#history = [...this.#history, gesture?.before ?? this.#parts].slice(
+      -UNDO_STEPS,
+    );
+    this.#restore(next);
   }
 
   /** Frees every mesh the plate holds, for a workspace that closes. */
@@ -919,9 +1063,21 @@ export class Plate {
     this.#meshes.length = 0;
     this.#parts = [];
     this.#history = [];
+    this.#future = [];
     this.#selected = [];
     this.#modifier = undefined;
     this.#hidden = [];
+  }
+
+  /** Puts back a plate Undo or Redo kept, and the selection of what is on it. */
+  #restore(parts: readonly Part[]): void {
+    this.#setParts(parts);
+    const present = parts.map((part) => part.id);
+    const kept = this.#selected.filter((id) => present.includes(id));
+    if (kept.length !== this.#selected.length) this.#selected = kept;
+    if (this.#modifier && !this.#modifierOf(this.#modifier))
+      this.#modifier = undefined;
+    this.#collect();
   }
 
   #modifierOf(ref: ModifierRef): Modifier | undefined {
@@ -1018,20 +1174,23 @@ export class Plate {
     this.#revision += 1;
   }
 
+  /** Records a step for Undo. A new step ends what Redo could bring back. */
   #push(parts: readonly Part[]): void {
     this.#history = [...this.#history, parts].slice(-UNDO_STEPS);
+    if (this.#future.length > 0) this.#future = [];
     this.#collect();
   }
 
   /**
-   * Frees each mesh that no part and no Undo step holds any more: one whose
-   * last part was removed and whose step has dropped off the end of Undo, or
-   * one a step after an Undo held.
+   * Frees each mesh that no part and no Undo or Redo step holds any more: one
+   * whose last part was removed and whose step has dropped off the end of
+   * Undo, or one a step Redo held before a new change ended it.
    */
   #collect(): void {
     const held = [
       this.#parts,
       ...this.#history,
+      ...this.#future,
       this.#gesture?.before ?? [],
     ].flatMap((parts) =>
       parts.flatMap((part) => [

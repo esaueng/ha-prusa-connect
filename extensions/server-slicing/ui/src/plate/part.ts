@@ -82,8 +82,12 @@ export interface Part {
   readonly y: number;
   /** How far the part's lowest point is above the bed. */
   readonly z: number;
-  /** The part's size against the file's, in percent, the same on every axis. */
-  readonly scale: number;
+  /**
+   * The part's size against the file's, in percent, along each axis of its
+   * mesh. `rotation` holds the same scales; these are kept as they were set,
+   * so a typed 150 reads back as 150.
+   */
+  readonly scales: readonly [number, number, number];
   /** The settings this object changes over the profile. */
   readonly settings: Settings;
   readonly modifiers: readonly Modifier[];
@@ -159,11 +163,11 @@ export const orient = (
 
 /**
  * The same part turned by another rotation, its footprint still centred where
- * it was, and dropped onto the bed.
+ * it was, its lowest point at `z`: on the bed unless said otherwise.
  */
-export const rotated = (part: Part, rotation: Matrix4): Part => {
+export const rotated = (part: Part, rotation: Matrix4, z = 0): Part => {
   const { local, size } = orient(part.geometry, rotation);
-  return { ...part, rotation, local, size, z: 0 };
+  return { ...part, rotation, local, size, z };
 };
 
 /** Where the mesh is drawn and exported: the part's `local`, moved to its place. */

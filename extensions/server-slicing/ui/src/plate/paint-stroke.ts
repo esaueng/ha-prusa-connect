@@ -5,6 +5,7 @@
 import {
   BufferGeometry,
   Float32BufferAttribute,
+  Matrix3,
   Matrix4,
   Vector3,
 } from 'three';
@@ -70,8 +71,11 @@ export class PaintStroke {
     this.#selector = new PaintSelector(paintMeshOfPart(part), this.#baseline);
     const world = worldMatrix(part);
     this.#inverse = world.clone().invert();
-    // A part is scaled the same on every axis.
-    this.#scale = new Vector3().setFromMatrixScale(world).x || 1;
+    // A part scaled more on one axis than another turns a round brush into
+    // an oval in the mesh's coordinates. The brush takes the mean of the
+    // three scales, which is exact for a part scaled the same on every axis
+    // and close for one stretched a little.
+    this.#scale = Math.cbrt(Math.abs(world.determinant())) || 1;
   }
 
   /** Paints at one place of the stroke, and answers whether anything changed. */
@@ -166,7 +170,11 @@ export const overhangFaces = (
   const limit = Math.cos((degrees * Math.PI) / 180);
   const normal = new Vector3();
   const points: number[] = [];
-  const rotation = new Matrix4().extractRotation(turn);
+  // A normal turns with the inverse transpose, which is right for a part
+  // scaled more on one axis than another and for one placed through a mirror.
+  const rotation = new Matrix4().setFromMatrix3(
+    new Matrix3().getNormalMatrix(turn),
+  );
   for (let face = 0; face < mesh.count; face += 1) {
     normal
       .set(
@@ -174,7 +182,8 @@ export const overhangFaces = (
         mesh.normals[face * 3 + 1] ?? 0,
         mesh.normals[face * 3 + 2] ?? 0,
       )
-      .applyMatrix4(rotation);
+      .applyMatrix4(rotation)
+      .normalize();
     if (-normal.z <= limit) continue;
     for (let k = 0; k < 9; k += 1) points.push(mesh.corners[face * 9 + k] ?? 0);
   }

@@ -104,9 +104,12 @@ describe('the parts on the plate', () => {
     expect(corner(up)).toEqual([45, 65, 25]);
     expect(corner(sunk)).toEqual([145, 65, 0]);
 
-    // Turning a part puts it down on the bed.
+    // A turn about Z keeps the part's height, and a turn about X puts it
+    // down on the bed.
     plate.press(up.id, false);
     plate.rotate();
+    expect(plate.parts[0]?.z).toBe(25);
+    plate.turn('x', 90);
     expect(plate.parts[0]?.z).toBe(0);
     plate.dispose();
   });
@@ -262,7 +265,9 @@ describe('moving, turning and removing', () => {
     plate.scale(200);
     const big = plate.parts[0];
     if (!big) throw new Error('no part');
-    expect([big.x, big.y, big.z, big.scale]).toEqual([100, 100, 0, 200]);
+    expect([big.x, big.y, big.z, ...big.scales]).toEqual([
+      100, 100, 0, 200, 200, 200,
+    ]);
     expect(big.size.halfX).toBeCloseTo(10);
     expect(big.size.halfY).toBeCloseTo(20);
     expect(big.size.height).toBeCloseTo(60);
@@ -285,7 +290,7 @@ describe('moving, turning and removing', () => {
 
     plate.undo();
     plate.undo();
-    expect(plate.parts[0]?.scale).toBe(200);
+    expect(plate.parts[0]?.scales).toEqual([200, 200, 200]);
     plate.dispose();
   });
 
@@ -298,7 +303,7 @@ describe('moving, turning and removing', () => {
     plate.press(b.id, true);
     expect(plate.selectionScale).toBeUndefined();
     plate.scale(120);
-    expect(plate.parts.map((part) => part.scale)).toEqual([120, 120]);
+    expect(plate.parts.map((part) => part.scales[0])).toEqual([120, 120]);
     plate.dispose();
   });
 
@@ -627,10 +632,13 @@ describe('Undo during a drag', () => {
 
     plate.undo();
     expect(plate.parts).toEqual([]);
-    expect(freed).toHaveBeenCalledTimes(1);
+    // Redo still holds the part, so its mesh is kept until a change ends Redo.
+    expect(freed).not.toHaveBeenCalled();
     plate.moveBy(10, 0);
     plate.endMove();
     expect(plate.parts).toEqual([]);
+    placed(plate, [50, 50]);
+    expect(freed).toHaveBeenCalledTimes(1);
     plate.dispose();
   });
 });
@@ -662,6 +670,9 @@ describe('the meshes the plate holds', () => {
     const { freed } = watched(plate, [50, 50]);
     plate.undo();
     expect(plate.parts).toEqual([]);
+    expect(freed).not.toHaveBeenCalled();
+    // A new change ends what Redo could bring back, and the mesh with it.
+    placed(plate, [150, 50]);
     expect(freed).toHaveBeenCalledTimes(1);
     plate.dispose();
   });
@@ -982,5 +993,201 @@ describe('objects: names, settings and modifiers', () => {
     plate.press(part.id, false);
     expect(plate.modifier).toBeUndefined();
     expect(plate.selected).toEqual([part.id]);
+  });
+});
+
+describe('Redo', () => {
+  it('makes each change Undo took back again, in order', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    plate.place(part.id, { x: 120 });
+    plate.turn('z', 90);
+    expect(plate.canRedo).toBe(false);
+
+    plate.undo();
+    plate.undo();
+    expect(plate.parts[0]?.x).toBe(100);
+    expect(plate.canRedo).toBe(true);
+    const revision = plate.revision;
+
+    plate.redo();
+    expect(plate.parts[0]?.x).toBe(120);
+    expect(plate.parts[0]?.size.halfX).toBe(5);
+    plate.redo();
+    expect(plate.parts[0]?.size.halfX).toBeCloseTo(10, 9);
+    expect(plate.canRedo).toBe(false);
+    expect(plate.revision).toBe(revision + 2);
+    plate.redo();
+    expect(plate.revision).toBe(revision + 2);
+
+    // Undo and Redo walk the same steps both ways.
+    plate.undo();
+    plate.undo();
+    plate.undo();
+    expect(plate.parts).toEqual([]);
+    plate.redo();
+    expect(plate.parts[0]?.id).toBe(part.id);
+    plate.dispose();
+  });
+
+  it('ends once a new change is made', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    plate.place(part.id, { y: 80 });
+    plate.undo();
+    expect(plate.canRedo).toBe(true);
+    plate.place(part.id, { x: 90 });
+    expect(plate.canRedo).toBe(false);
+    plate.redo();
+    expect([plate.parts[0]?.x, plate.parts[0]?.y]).toEqual([90, 100]);
+    plate.dispose();
+  });
+
+  it('brings back the plate a drag began from when Undo came in the middle of it', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    plate.place(part.id, { x: 110 });
+    plate.beginMove();
+    plate.moveBy(30, 0);
+    plate.undo();
+    expect(plate.parts[0]?.x).toBe(100);
+    plate.moveBy(40, 0);
+    plate.endMove();
+    plate.redo();
+    expect(plate.parts[0]?.x).toBe(110);
+    plate.dispose();
+  });
+
+  it('keeps a drag open while Redo is asked as a step of its own', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    plate.place(part.id, { x: 110 });
+    plate.undo();
+    plate.beginMove();
+    plate.moveBy(5, 0);
+    plate.redo();
+    // The drag was a change, so it is the step and Redo has nothing left.
+    expect(plate.parts[0]?.x).toBe(105);
+    expect(plate.canRedo).toBe(false);
+    plate.undo();
+    expect(plate.parts[0]?.x).toBe(100);
+    plate.dispose();
+  });
+});
+
+describe('the transform tools', () => {
+  it('places a part where it is typed and refuses a place it cannot take', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.place(part.id, { x: 50, z: 10 });
+    expect([plate.parts[0]?.x, plate.parts[0]?.y, plate.parts[0]?.z]).toEqual([
+      50, 100, 10,
+    ]);
+    const before = plate.parts;
+    for (const refused of [
+      { z: -1 },
+      { x: Number.NaN },
+      { y: Number.POSITIVE_INFINITY },
+      { x: 20_000 },
+    ]) {
+      plate.place(part.id, refused);
+      expect(plate.parts).toBe(before);
+    }
+    plate.dispose();
+  });
+
+  it('scales one axis, and says no shared scale once the axes differ', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    expect(plate.selectionScale).toBe(100);
+    plate.stretch(part.id, [100, 100, 50]);
+    expect(plate.parts[0]?.size.height).toBeCloseTo(15, 9);
+    expect(plate.parts[0]?.scales).toEqual([100, 100, 50]);
+    expect(plate.selectionScale).toBeUndefined();
+    const before = plate.parts;
+    plate.stretch(part.id, [100, 0.5, 50]);
+    plate.stretch(part.id, [100, 100, 50]);
+    expect(plate.parts).toBe(before);
+    // A uniform scale makes the axes the same again.
+    plate.scale(200);
+    expect(plate.parts[0]?.scales).toEqual([200, 200, 200]);
+    expect(plate.parts[0]?.size.height).toBeCloseTo(60, 9);
+    plate.dispose();
+  });
+
+  it('turns about an axis of the bed and drops the part after a turn about X', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.place(part.id, { z: 20 });
+    plate.press(part.id, false);
+    plate.turn('x', 90);
+    const turned = plate.parts[0];
+    expect(turned?.z).toBe(0);
+    // The box is 20 deep and 30 tall, so it now stands 20 tall.
+    expect(turned?.size.height).toBeCloseTo(20, 9);
+    expect(turned?.size.halfY).toBeCloseTo(15, 9);
+    const before = plate.parts;
+    plate.turn('y', 360);
+    plate.turn('y', Number.NaN);
+    expect(plate.parts).toBe(before);
+    plate.dispose();
+  });
+
+  it('applies a drag of the handles from where it began, as one step of Undo', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    plate.beginMove();
+    plate.transformBy({ kind: 'move', by: [5, 0, 3] });
+    plate.transformBy({ kind: 'move', by: [10, -2, -7] });
+    expect([plate.parts[0]?.x, plate.parts[0]?.y, plate.parts[0]?.z]).toEqual([
+      110, 98, 0,
+    ]);
+    plate.endMove();
+
+    plate.beginMove();
+    plate.transformBy({ kind: 'stretch', by: [2, 1, 0.5] });
+    plate.transformBy({ kind: 'stretch', by: [50, 1, 1] });
+    expect(plate.parts[0]?.scales).toEqual([1000, 100, 100]);
+    plate.endMove();
+
+    plate.beginMove();
+    plate.transformBy({
+      kind: 'turn',
+      by: new Matrix4().makeRotationY(Math.PI / 2),
+    });
+    plate.endMove();
+    expect(plate.parts[0]?.z).toBe(0);
+    expect(plate.parts[0]?.size.height).toBeCloseTo(100, 6);
+
+    plate.undo();
+    expect(plate.parts[0]?.scales).toEqual([1000, 100, 100]);
+    plate.undo();
+    expect(plate.parts[0]?.scales).toEqual([100, 100, 100]);
+    plate.undo();
+    expect([plate.parts[0]?.x, plate.parts[0]?.z]).toEqual([100, 0]);
+    plate.dispose();
+  });
+
+  it('takes no step of the handles without a drag, or while a modifier is dragged', () => {
+    const plate = plateOf();
+    const part = placed(plate, [100, 100]);
+    plate.press(part.id, false);
+    const before = plate.parts;
+    plate.transformBy({ kind: 'move', by: [5, 0, 0] });
+    expect(plate.parts).toBe(before);
+    const modifier = plate.addModifier(part.id, 'ParameterModifier', 'box');
+    if (!modifier) throw new Error('no modifier');
+    const withModifier = plate.parts;
+    plate.beginMove({ part: part.id, modifier });
+    plate.transformBy({ kind: 'move', by: [5, 0, 0] });
+    plate.endMove();
+    expect(plate.parts).toBe(withModifier);
+    plate.dispose();
   });
 });

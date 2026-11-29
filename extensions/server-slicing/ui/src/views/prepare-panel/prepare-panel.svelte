@@ -40,6 +40,7 @@
     type SceneStroke,
   } from '../../plate/plate-scene';
   import { Plate } from '../../plate/plate.svelte';
+  import { gizmoFrame } from '../../plate/transforms';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
     changeOf,
@@ -97,6 +98,7 @@
   import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
+  import { TransformPanel } from '../transform-panel';
   import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
   import { importFaultKey } from './import-faults';
   import { ModelReadError } from './import-limits';
@@ -155,6 +157,8 @@
    * closed on a narrow one, where it would cover the plate, until asked for.
    */
   let objectsOpen = $state(false);
+  /** The fields of the transform panel, which a narrow plate opens on asking. */
+  let transformOpen = $state(false);
   /** The plate the job on show in Preview was sliced from, by its signature. */
   let shown = $state<string>();
   let root = $state<HTMLElement>();
@@ -927,6 +931,15 @@
           plate.layFlat(part, face);
         },
         paint: painting,
+        transformStart: () => {
+          plate.beginMove();
+        },
+        transform: (change) => {
+          plate.transformBy(change);
+        },
+        transformEnd: () => {
+          plate.endMove();
+        },
       });
       scene = made;
       return () => {
@@ -954,9 +967,13 @@
       (event.target instanceof Node && root?.contains(event.target) === true);
     if (!onPage) return;
     const command = event.metaKey || event.ctrlKey;
-    if (command && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+    const key = event.key.toLowerCase();
+    if (command && key === 'z' && !event.shiftKey) {
       event.preventDefault();
       plate.undo();
+    } else if (command && ((key === 'z' && event.shiftKey) || key === 'y')) {
+      event.preventDefault();
+      plate.redo();
     } else if (command || event.altKey) {
       return;
     } else if (event.key === 'r' || event.key === 'R') {
@@ -1012,6 +1029,30 @@
     scene?.mode(plate.mode);
   });
 
+  /**
+   * The one object the transform tools change: the object being edited while
+   * it alone is selected, no modifier of it is, and the view shows it.
+   */
+  const transformed = $derived.by(() => {
+    if (view !== 'prepare' || plate.modifier || plate.selected.length !== 1)
+      return undefined;
+    const part = plate.parts.find((one) => one.id === plate.editing);
+    return part && !plate.hidden.includes(part.id) ? part : undefined;
+  });
+  const gizmoMode = $derived(
+    plate.mode === 'move' || plate.mode === 'rotate' || plate.mode === 'scale'
+      ? plate.mode
+      : undefined,
+  );
+
+  $effect(() => {
+    scene?.gizmo(
+      transformed && gizmoMode
+        ? { mode: gizmoMode, ...gizmoFrame(transformed) }
+        : undefined,
+    );
+  });
+
   $effect(() => {
     scene?.brush({ kind: brush.cursor, radius: brush.radius });
   });
@@ -1036,6 +1077,7 @@
     // least as wide as the container size its layout switches at (@4xl).
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     objectsOpen = (root?.clientWidth ?? 0) >= 56 * rem;
+    transformOpen = objectsOpen;
     const from = source;
     void api
       .destinations(signal)
@@ -1242,6 +1284,19 @@
             reslicing={flow.busy}
             {t}
             onReslice={() => void sliceOnly()}
+          />
+        </div>
+      {/if}
+
+      {#if transformed && gizmoMode}
+        <div class="transform-tools absolute end-3 top-1/2 z-10">
+          <TransformPanel
+            {plate}
+            open={transformOpen}
+            {t}
+            onToggle={() => {
+              transformOpen = !transformOpen;
+            }}
           />
         </div>
       {/if}
@@ -1539,8 +1594,10 @@
     cursor: crosshair;
   }
 
-  /* The brush panel stands in the middle of the plate's end edge. */
-  .paint {
+  /* The brush panel and the transform panel stand in the middle of the
+     plate's end edge. */
+  .paint,
+  .transform-tools {
     translate: 0 -50%;
   }
 
@@ -1553,6 +1610,10 @@
   }
 
   canvas:global([data-hover='layflat']) {
+    cursor: pointer;
+  }
+
+  canvas:global([data-hover='gizmo']) {
     cursor: pointer;
   }
 </style>
