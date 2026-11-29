@@ -13,7 +13,8 @@
   so it is not read as a full bar.
   `translateX(-100%)` renders an empty bar, which nobody can tell apart from
   0 per cent. `animate-pulse` and not `animate-spin`: tokens.css zeroes it
-  under prefers-reduced-motion.
+  under prefers-reduced-motion. Under reduced motion the fill also jumps to a
+  new reading instead of sliding there.
 -->
 <script lang="ts">
   import { Progress as ProgressPrimitive } from 'bits-ui';
@@ -52,7 +53,7 @@
   <div
     data-slot="progress-indicator"
     class={[
-      'h-full w-full flex-1 rounded-sm transition-transform',
+      'h-full w-full flex-1 rounded-sm transition-transform motion-reduce:transition-none',
       indeterminate ? UNKNOWN : tones[tone],
       indeterminate && 'animate-pulse',
     ]}
