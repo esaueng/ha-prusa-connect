@@ -680,7 +680,25 @@ curl -s -X POST "$SERVER/api/v1/modules/com.github.aux.prusa3d.server-slicing/jo
   -d '{"source":{"storage":"local","path":"models/bracket.3mf"},"format":"bgcode"}'
 ```
 
-The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`.
+The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`,
+from 0 to 100, and its `stage`: `reading`, `preparing`, `starting`, `slicing`,
+`writing`, or `stopping` after a cancel. `step` is what PrusaSlicer last
+printed, such as `Making infill`. Every change of the job adds one to its
+`revision`. A caller that follows a running job names the revision it holds:
+
+```sh
+curl -s "$SERVER/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/$ID?since=7&wait=5" \
+  -H "authorization: Bearer $TOKEN"
+```
+
+That answer comes once the revision is past 7, once the job has ended, or
+after 5 seconds, the most `wait` takes. The server ends a call into a module
+after 10 seconds and runs at most 8 at a time for one module. So the module
+holds at most 4 waiting reads, and answers any more at once.
+`POST /jobs/{id}/cancel` stops a running job. It stops the slicer and every
+process the slicer started, and removes the job's files. A job canceled before
+it writes its G-code writes none.
+
 Once it is `done`, its `result` holds the path of the G-code and its SHA-256.
 It also holds the estimated print time, the filament, the pictures, and the
 objects a printer can cancel one by one. Each object carries the number the G-code labels it

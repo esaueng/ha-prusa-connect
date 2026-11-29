@@ -9,6 +9,7 @@
 #   text     write a text G-code file
 #   nothing  print what PrusaSlicer prints for an empty bed, write nothing
 #   fail     print an error and stop with status 1
+#   slow     print progress over about three seconds, then write binary
 #   hang     print its process id, then wait until it is stopped
 #   empty    write an empty file
 #   args     write its own arguments into the output, one per line
@@ -43,6 +44,15 @@ nothing)
 fail)
 	echo "Loading of a model file failed." >&2
 	exit 1
+	;;
+slow)
+	echo "10 => Processing triangulated mesh"
+	sleep 1
+	echo "40 => Generating perimeters"
+	sleep 1
+	echo "70 => Making infill"
+	sleep 1
+	printf 'GCDE\001\000\000\000\001\000' > "$out"
 	;;
 hang)
 	echo "pid $$"

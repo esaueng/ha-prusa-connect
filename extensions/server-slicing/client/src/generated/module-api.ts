@@ -57,7 +57,7 @@ export interface paths {
         };
         /**
          * One job
-         * @description One job. A job of another person reads as not there, unless the caller is an administrator. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.
+         * @description One job. A job of another person reads as not there, unless the caller is an administrator. With since and wait the answer comes once the job's revision is no longer since, once the job has ended, or once wait seconds have passed, so a page follows a running job without asking every second. The module holds at most four such reads at a time and answers any more at once. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.
          */
         get: operations["read-job"];
         put?: never;
@@ -713,6 +713,16 @@ export interface components {
             progress: number;
             /** @description What the slicer is doing. */
             step?: string;
+            /**
+             * @description The part of the work a running job is in, for a page to translate. Step is the slicer's own words. Stopping follows a cancel.
+             * @enum {string}
+             */
+            stage?: "reading" | "preparing" | "starting" | "slicing" | "writing" | "stopping";
+            /**
+             * Format: int64
+             * @description Counts the changes of the job. Name it as since to wait for the next change.
+             */
+            revision?: number;
             /** @description Who asked for the job. */
             by: string;
             source: components["schemas"]["Source"];
@@ -1231,7 +1241,12 @@ export interface operations {
     };
     "read-job": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The revision of the job the caller holds. The answer waits until the job moves past it. */
+                since?: number;
+                /** @description The longest the answer waits for a change, from 0 to 5 seconds. 0 answers at once. */
+                wait?: number;
+            };
             header?: never;
             path: {
                 /** @description The job's id. */
@@ -1248,6 +1263,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
                 };
             };
             /** @description Forbidden */

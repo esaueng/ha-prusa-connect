@@ -6,6 +6,10 @@ What changed in this module, newest first. The top heading is the version
 
 ## 0.19.0 - 2026-11-29
 
+### Added
+
+- `GET /jobs/{id}` takes `since` and `wait`, and answers once the job has changed since the revision a caller holds, so a page follows a running job without asking every second. A job names its `stage` and counts its changes in `revision`.
+
 ### Fixed
 
 - A canceled job stopped the slicer, but a process the slicer was starting at that moment could keep running. The job then took five more seconds to end. A cancel now stops every process of the slicer, and the job reads as ended only once its files are removed.

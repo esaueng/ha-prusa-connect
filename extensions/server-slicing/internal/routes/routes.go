@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
@@ -485,11 +486,23 @@ func taken(w http.ResponseWriter, job jobs.Job, err error) {
 	}
 }
 
+// getJob answers one job. With since and wait it answers once the job has
+// moved past the revision since, or once wait seconds have passed, so a page
+// follows a running job without asking every second.
 func (s Service) getJob(w http.ResponseWriter, r *http.Request, state State, by string) {
+	since, wait, ok := readWait(w, r)
+	if !ok {
+		return
+	}
+
 	job, found := state.Jobs.Get(r.PathValue("id"))
 	if found && job.By != by {
 		all, err := s.administers(r.Context(), by)
 		found = err == nil && all
+	}
+
+	if found && wait > 0 {
+		job, found = state.Jobs.Wait(r.Context(), job.ID, since, wait)
 	}
 
 	if !found {
@@ -499,6 +512,37 @@ func (s Service) getJob(w http.ResponseWriter, r *http.Request, state State, by 
 	}
 
 	answer(w, http.StatusOK, job)
+}
+
+// readWait reads the since and wait of a job read. wait is whole seconds,
+// from 0 to jobs.MaxWait.
+func readWait(w http.ResponseWriter, r *http.Request) (int64, time.Duration, bool) {
+	query := r.URL.Query()
+	maxSeconds := int(jobs.MaxWait / time.Second)
+
+	var (
+		since int64
+		wait  int
+		err   error
+	)
+
+	if text := query.Get("since"); text != "" {
+		if since, err = strconv.ParseInt(text, 10, 64); err != nil || since < 0 {
+			refuse(w, Invalid, "since takes the revision of the job the page holds, 0 or more")
+
+			return 0, 0, false
+		}
+	}
+
+	if text := query.Get("wait"); text != "" {
+		if wait, err = strconv.Atoi(text); err != nil || wait < 0 || wait > maxSeconds {
+			refuse(w, Invalid, "wait takes 0 to "+strconv.Itoa(maxSeconds)+" seconds")
+
+			return 0, 0, false
+		}
+	}
+
+	return since, time.Duration(wait) * time.Second, true
 }
 
 func (s Service) cancel(w http.ResponseWriter, r *http.Request, state State, by string) {

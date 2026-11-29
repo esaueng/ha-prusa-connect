@@ -34,7 +34,10 @@ func TestACanceledJobStopsTheSlicerAndLeavesNoFile(t *testing.T) {
 
 	// The stand-in prints its process id as its first line, which the job
 	// shows as its step.
-	running := poll(t, w, job.ID, func(j jobs.Job) bool { return strings.HasPrefix(j.Step, "pid ") })
+	running := waitFor(t, w, job.ID, func(j jobs.Job) bool { return strings.HasPrefix(j.Step, "pid ") })
+	if running.Stage != jobs.StageSlicing {
+		t.Fatalf("the slicer's line came with the stage %q", running.Stage)
+	}
 
 	group, err := strconv.Atoi(strings.TrimPrefix(running.Step, "pid "))
 	if err != nil {
@@ -52,7 +55,7 @@ func TestACanceledJobStopsTheSlicerAndLeavesNoFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ended := poll(t, w, job.ID, func(j jobs.Job) bool { return j.State.Final() })
+	ended := waitFor(t, w, job.ID, func(j jobs.Job) bool { return j.State.Final() })
 	if ended.State != jobs.Canceled || ended.Error != nil {
 		t.Fatalf("the job ended as %s %+v", ended.State, ended.Error)
 	}
@@ -80,19 +83,4 @@ func TestACanceledJobStopsTheSlicerAndLeavesNoFile(t *testing.T) {
 	if len(left) != 0 {
 		t.Fatalf("the canceled job left %d entries in the module's work directory", len(left))
 	}
-}
-
-// poll reads the job until check holds.
-func poll(t *testing.T, w *world, id string, check func(jobs.Job) bool) jobs.Job {
-	t.Helper()
-
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if job, _ := w.manager.Get(id); check(job) {
-			return job
-		}
-	}
-
-	t.Fatal("the job never reached the state the test waits for")
-
-	return jobs.Job{}
 }
