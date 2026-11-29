@@ -241,12 +241,14 @@ func plateBytes(t *testing.T, plate fixture.Plate) []byte {
 }
 
 // objectToolpaths is what the G-code prints between the labels of one
-// object: how often it is labelled, where it prints, and the filament each
-// feature takes, in millimetres of filament.
+// object: how often it is labelled, where it prints, the filament each
+// feature takes, in millimetres of filament, and where each feature
+// extrudes in X.
 type objectToolpaths struct {
-	labels     int
-	minX, maxX float64
-	extruded   map[string]float64
+	labels             int
+	minX, maxX         float64
+	extruded           map[string]float64
+	kindMinX, kindMaxX map[string]float64
 }
 
 var (
@@ -283,7 +285,10 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 
 		if found := labelName.FindStringSubmatch(line); found != nil && declaring >= 0 {
 			names[declaring] = found[1]
-			out[found[1]] = objectToolpaths{minX: 1e9, maxX: -1e9, extruded: map[string]float64{}}
+			out[found[1]] = objectToolpaths{
+				minX: 1e9, maxX: -1e9, extruded: map[string]float64{},
+				kindMinX: map[string]float64{}, kindMaxX: map[string]float64{},
+			}
 
 			continue
 		}
@@ -300,8 +305,8 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 		}
 
 		held := out[name]
-		moved := false
-		extruded := 0.0
+		moved, hasX := false, false
+		extruded, x := 0.0, 0.0
 
 		for _, found := range axis.FindAllStringSubmatch(line, -1) {
 			value, _ := strconv.ParseFloat(found[2], 64)
@@ -309,7 +314,7 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 			switch found[1] {
 			case "X":
 				held.minX, held.maxX = min(held.minX, value), max(held.maxX, value)
-				moved = true
+				moved, hasX, x = true, true, value
 			case "Y":
 				moved = true
 			case "E":
@@ -319,6 +324,16 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 
 		if moved && extruded > 0 {
 			held.extruded[kind] += extruded
+		}
+
+		if hasX && extruded > 0 {
+			if low, seen := held.kindMinX[kind]; !seen || x < low {
+				held.kindMinX[kind] = x
+			}
+
+			if high, seen := held.kindMaxX[kind]; !seen || x > high {
+				held.kindMaxX[kind] = x
+			}
 		}
 
 		out[name] = held

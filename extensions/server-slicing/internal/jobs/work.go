@@ -250,9 +250,12 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 		foreign     *project.NotPrusaSlicerError
 		risky       *project.UnsafeSettingsError
 		unprintable *project.UnprintableError
+		painted     *threemf.PaintError
 	)
 
 	switch {
+	case errors.As(err, &painted):
+		err = fail(CodeNotAProject, "%s", painted.Error())
 	case errors.As(err, &unprintable):
 		err = fail(CodeSelection, "%s", unprintable.Error())
 	case errors.As(err, &foreign):

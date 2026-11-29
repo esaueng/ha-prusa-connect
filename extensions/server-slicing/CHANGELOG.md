@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.14.0 - 2026-11-29
+
+### Added
+
+- A plate keeps the support and seam painting of its objects when it is sliced, and PrusaSlicer prints the supports and seams painted on it. A job whose painting PrusaSlicer would misread fails with `server-slicing/NOT_A_PROJECT`, and the message names the object and the triangle.
+
 ## 0.13.0 - 2026-11-29
 
 ### Changed
