@@ -854,26 +854,20 @@ func TestAModuleCachedListingOfAFailedPathAsksThePrinterNoMore(t *testing.T) {
 	plane, id, owner := arriveListing(t, session, session.patches)
 	fleet := moduleFleet{fleet: plane}
 	cached := deviceapi.FilesParams{Principal: owner, ID: id, Path: "usb", Cached: true}
+	watcher := watchFolders(t, plane, owner)
 
 	_, err := fleet.Files(t.Context(), cached)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		held, readErr := fleet.listing(t.Context(), owner, cached)
+	watcher.requireLanded(t, "usb")
+	require.ErrorIs(t, plane.listings.failure(id, "usb"), session.refuse)
 
-		return readErr == nil && !held.Reading && held.Fault != nil
-	}, settle, time.Millisecond, "the read the cached ask started never failed")
-
-	session.mu.Lock()
-	background := slices.Clone(session.background)
-	session.mu.Unlock()
-	require.Equal(t, []bool{true}, background, "the read a cached ask started was not a background one")
-
-	asked := session.lists.Load()
 	failed, err := fleet.Files(t.Context(), cached)
 	require.NoError(t, err)
 	require.Nil(t, failed.Entry, "a path whose read failed was answered as an entry")
 	require.Empty(t, failed.Items)
-	require.Equal(t, asked, session.lists.Load(), "a cached read of a failed path asked the printer again")
+	_, reading := plane.listings.inFlight(id, "usb")
+	require.False(t, reading, "a cached read of a failed path started another read")
+	require.Equal(t, []bool{true}, session.lanes(), "only the first cached ask should start a background read")
 }
 
 // A module reads a folder through FilesNow, which waits for the printer: the
