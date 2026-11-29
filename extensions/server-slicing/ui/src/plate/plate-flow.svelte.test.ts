@@ -948,7 +948,14 @@ describe('a cancel that does not reach the server', () => {
     answer({ ...placedJob, state: 'running', stage: 'stopping', revision: 4 });
     await second;
     expect(flow.slicing?.stage).toBe('stopping');
+    expect(flow.fault).toBeUndefined();
     await flow.cancel();
     expect(cancel).toHaveBeenCalledTimes(2);
+
+    await server.answer({ ...placedJob, state: 'canceled', revision: 5 });
+    await vi.waitFor(() => {
+      expect(flow.notice?.key).toBe('slicer.plate.notice.canceled');
+    });
+    expect(flow.fault).toBeUndefined();
   });
 });

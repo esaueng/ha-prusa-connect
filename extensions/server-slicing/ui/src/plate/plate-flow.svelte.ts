@@ -219,19 +219,23 @@ export class PlateFlow {
       this.#canceled === current.job.id
     )
       return;
+    const fault = this.#fault;
     this.#canceled = current.job.id;
     try {
       const job = await this.#api.cancel(current.job.id, this.#signal);
+      if (this.#fault === fault) this.#fault = undefined;
       if (this.#current?.job.id === job.id)
         this.#current = { ...this.#current, job };
     } catch (thrown) {
       // A job that ended as the cancel went out has nothing left to stop.
-      const finished =
-        describeFault(thrown).code === 'server-slicing/JOB_FINISHED';
-      if (!finished && this.#canceled === current.job.id)
-        this.#canceled = undefined;
-      if (!this.#signal.aborted && !finished)
-        this.#fault = describeFault(thrown);
+      const refused = describeFault(thrown);
+      if (refused.code === 'server-slicing/JOB_FINISHED') {
+        if (this.#fault === fault) this.#fault = undefined;
+        return;
+      }
+      if (this.#canceled === current.job.id) this.#canceled = undefined;
+      if (!this.#signal.aborted && this.#current?.job.id === current.job.id)
+        this.#fault = refused;
     }
   }
 

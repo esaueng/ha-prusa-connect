@@ -7,6 +7,7 @@
   import { expect, userEvent, waitFor, within } from 'storybook/test';
 
   import { t } from '../../test/fakes';
+  import { OwnPresetServer } from '../../test/presets';
   import type { QueueBlock } from '../../plate/printers';
   import type { PrepareApi } from './prepare-api';
   import {
@@ -44,6 +45,18 @@
 
   const onCharlie = memory();
   onCharlie.write('plate.printer', 'charlie');
+
+  const unavailablePresets = new OwnPresetServer();
+  unavailablePresets.presets.push({
+    id: 'old-print',
+    kind: 'print',
+    name: 'Old print preset',
+    base: 'profile:missing',
+    values: {},
+    problem: 'The base preset is missing',
+  });
+  const withUnavailablePresets = memory();
+  withUnavailablePresets.write('plate.drawer', 'open');
 
   const queueStory = (
     block: QueueBlock | undefined,
@@ -190,6 +203,19 @@
 </script>
 
 <Story name="Empty build plate" />
+<Story
+  name="Unavailable personal presets"
+  args={{
+    api: { ...testPrepare, ownPresets: unavailablePresets },
+    remember: withUnavailablePresets,
+  }}
+  play={async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByText(
+      'Manage unavailable personal presets',
+    );
+    await userEvent.click(list);
+  }}
+/>
 <Story name="Model from Storage" args={{ source: 'local:bracket.stl' }} />
 <Story
   name="Printer and settings not saved"

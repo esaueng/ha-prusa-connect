@@ -117,7 +117,11 @@ export interface PrepareApi {
       signal: AbortSignal,
       createOnly?: boolean,
     ) => Promise<ServerUserPreset>;
-    readonly remove: (id: string, signal: AbortSignal) => Promise<void>;
+    readonly remove: (
+      id: string,
+      signal: AbortSignal,
+      legacy?: boolean,
+    ) => Promise<void>;
   };
   /**
    * One job as it is now. With `follow` the answer waits, at most `wait`
@@ -302,7 +306,14 @@ export const prepareOn = (
         },
         signal,
       ),
-    remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
+    remove: (id, signal, legacy = false) =>
+      api.deleteUserPreset(
+        {
+          path: { id },
+          ...(legacy ? { query: { discard: 'legacy' as const } } : {}),
+        },
+        signal,
+      ),
   },
   job(id, signal, follow) {
     return api.readJob(

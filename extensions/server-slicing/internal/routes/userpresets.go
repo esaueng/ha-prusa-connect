@@ -11,13 +11,51 @@ import (
 
 // UserPresetList is what GET /user-presets answers.
 type UserPresetList struct {
-	Items []userpresets.Preset `json:"items"`
+	Items []listedUserPreset `json:"items"`
 	// Max is how many presets one person keeps.
 	Max int `json:"max"`
 }
 
-func (s Service) listOwnPresets(w http.ResponseWriter, _ *http.Request, state State, by string) {
-	answer(w, http.StatusOK, UserPresetList{Items: state.Own.List(by), Max: userpresets.MaxPerPerson})
+type listedUserPreset struct {
+	userpresets.Preset
+
+	Problem string `json:"problem,omitempty"`
+}
+
+func (s Service) listOwnPresets(w http.ResponseWriter, r *http.Request, state State, by string) {
+	stored := state.Own.List(by)
+	out := UserPresetList{Items: make([]listedUserPreset, 0, len(stored)), Max: userpresets.MaxPerPerson}
+	if len(stored) > 0 {
+		// A catalog that cannot be read leaves the list available for deletion.
+		offer, err := state.Jobs.Presets(r.Context(), "")
+		if err != nil {
+			offer.Catalog = nil
+		}
+		for _, preset := range stored {
+			out.Items = append(out.Items, listedUserPreset{
+				Preset:  preset,
+				Problem: ownPresetProblem(preset.Draft, offer.Catalog),
+			})
+		}
+	}
+	answer(w, http.StatusOK, out)
+}
+
+func ownPresetProblem(draft userpresets.Draft, catalog *presets.Catalog) string {
+	if _, err := draft.Checked(); err != nil {
+		return strings.TrimPrefix(err.Error(), userpresets.ErrInvalid.Error()+": ")
+	}
+	if catalog == nil || strings.HasPrefix(draft.Base, presets.VendorPrefix) && catalog.Bundle() == nil {
+		return ""
+	}
+	return ownCatalogProblem(draft, catalog)
+}
+
+func ownCatalogProblem(draft userpresets.Draft, catalog *presets.Catalog) string {
+	if err := catalog.CheckOwn(draft.Kind, draft.Base, draft.Values); err != nil {
+		return strings.ReplaceAll(err.Error(), presets.ErrPreset.Error()+": ", "")
+	}
+	return ""
 }
 
 // putOwnPreset makes the person's preset under the id the page chose, or
@@ -31,13 +69,18 @@ func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state Stat
 		return
 	}
 
+	if state.Own.WasDeleted(by, id) {
+		refuseOwn(w, userpresets.ErrDeleted)
+
+		return
+	}
+
 	draft, ok := s.ownDraft(w, r, state)
 	if !ok {
 		return
 	}
 
 	createOnly := r.URL.Query().Get("create") == "only"
-
 	preset, made, err := state.Own.Put(by, id, draft, createOnly)
 	if err != nil {
 		refuseOwn(w, err)
@@ -54,7 +97,14 @@ func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state Stat
 }
 
 func (s Service) deleteOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
-	if err := state.Own.Delete(by, r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	var err error
+	if r.URL.Query().Get("discard") == "legacy" {
+		err = state.Own.DiscardLegacy(by, id)
+	} else {
+		err = state.Own.Delete(by, id)
+	}
+	if err != nil {
 		refuseOwn(w, err)
 
 		return
@@ -91,8 +141,8 @@ func (s Service) ownDraft(w http.ResponseWriter, r *http.Request, state State) (
 		return draft, false
 	}
 
-	if err = offer.Catalog.CheckOwn(draft.Kind, draft.Base, draft.Values); err != nil {
-		refuse(w, Invalid, strings.ReplaceAll(err.Error(), presets.ErrPreset.Error()+": ", ""))
+	if problem := ownCatalogProblem(draft, offer.Catalog); problem != "" {
+		refuse(w, Invalid, problem)
 
 		return draft, false
 	}
@@ -107,6 +157,8 @@ func refuseOwn(w http.ResponseWriter, err error) {
 		refuse(w, PresetNotFound, err.Error())
 	case errors.Is(err, userpresets.ErrDeleted):
 		refuse(w, PresetDeleted, err.Error())
+	case errors.Is(err, userpresets.ErrAlreadyMoved):
+		refuse(w, PresetAlreadyMoved, err.Error())
 	case errors.Is(err, userpresets.ErrFull):
 		refuse(w, PresetsFull, err.Error())
 	case errors.Is(err, userpresets.ErrTooLarge):

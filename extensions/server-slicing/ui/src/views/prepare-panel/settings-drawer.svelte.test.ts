@@ -6,7 +6,7 @@ import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
 import { StateBackend } from '../../test/module-state';
-import { CORE_ONE, OwnPresetServer } from '../../test/presets';
+import { CORE_ONE, OwnPresetServer, refusalOf } from '../../test/presets';
 import { readChoices, choicesKey } from '../../plate/print-settings';
 import {
   movedId,
@@ -71,6 +71,123 @@ const field = async (key: string) => {
 };
 
 describe('the settings drawer', () => {
+  it('refreshes the stale drawer when the preset was moved and edited elsewhere', async () => {
+    const remember = memory();
+    remember.write('plate.drawer', 'open');
+    const old = 'old';
+    const draft = {
+      kind: 'print',
+      name: 'Old print preset',
+      base: 'vendor:0.20mm SPEED @COREONE',
+      values: {},
+    } as const;
+    remember.write(OLD_INDEX_KEY, JSON.stringify([old]));
+    remember.write(oldPresetKey(old), JSON.stringify(draft));
+    const choice = choicesKey('henry');
+    remember.write(choice, JSON.stringify({ print: `user:${old}` }));
+
+    const server = new OwnPresetServer();
+    server.refusePut = () => refusalOf('server-slicing/INVALID', 400);
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(server), { remember }),
+    });
+    await drawer().getByText('Manage unavailable personal presets').click();
+    await drawer()
+      .getByRole('button', { name: 'Delete Old print preset?' })
+      .click();
+
+    server.refusePut = undefined;
+    const id = movedId(old);
+    await server.put(id, draft, undefined, true);
+    await server.put(id, { ...draft, name: 'Edited print preset' });
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+
+    await expect
+      .element(drawer().getByText('Manage unavailable personal presets'))
+      .not.toBeInTheDocument();
+    expect(server.presets.map((preset) => preset.name)).toEqual([
+      'Edited print preset',
+    ]);
+    expect(server.deleted.has(id)).toBe(false);
+    await expect
+      .element(drawer().getByRole('combobox', { name: 'Print preset' }))
+      .toHaveValue('Edited print preset (yours)');
+    expect(readChoices(remember.read(choice)).print).toBe(`user:${id}`);
+    expect(remember.read(oldPresetKey(old))).toBe('');
+  });
+
+  it('deletes unavailable personal presets and discards a rejected migration', async () => {
+    const remember = memory();
+    remember.write('plate.drawer', 'open');
+    remember.write(OLD_INDEX_KEY, JSON.stringify(['broken']));
+    remember.write(
+      oldPresetKey('broken'),
+      JSON.stringify({
+        kind: 'print',
+        name: 'Old print preset',
+        base: 'profile:missing',
+        values: {},
+      }),
+    );
+    const server = new OwnPresetServer();
+    server.presets.push({
+      id: 'stored',
+      name: 'Stored print preset',
+      kind: 'print',
+      base: 'profile:missing',
+      values: {},
+      problem: 'Stored base preset is missing',
+    });
+    for (const printer of ['COREONE', 'MK4S']) {
+      server.presets.push({
+        id: printer,
+        name: `Valid ${printer} preset`,
+        kind: 'print',
+        base: `vendor:0.20mm SPEED @${printer}`,
+        values: {},
+      });
+    }
+    server.refusePut = () =>
+      refusalOf('server-slicing/INVALID', 400, 'The base preset is missing');
+    const api = recording(server);
+    api.compatible.mockRejectedValue(new Error('The catalog was unavailable'));
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember }) });
+
+    await expect.element(drawer()).toHaveAttribute('data-mode', 'simple');
+    await drawer().getByText('Manage unavailable personal presets').click();
+    await expect
+      .element(drawer().getByText('The base preset is missing'))
+      .toBeVisible();
+    await expect
+      .element(drawer().getByRole('button', { name: /^Delete Valid/u }))
+      .not.toBeInTheDocument();
+
+    for (const name of ['Old print preset', 'Stored print preset']) {
+      await drawer()
+        .getByRole('button', { name: `Delete ${name}?` })
+        .click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Delete', exact: true })
+        .click();
+      await expect
+        .element(drawer().getByText(name, { exact: true }))
+        .not.toBeInTheDocument();
+    }
+    expect(server.presets.map((preset) => preset.id)).toEqual([
+      'COREONE',
+      'MK4S',
+    ]);
+    expect(server.deleted).toEqual(new Set([movedId('broken'), 'stored']));
+    expect(remember.read(oldPresetKey('broken'))).toBe('');
+    expect(remember.read(OLD_INDEX_KEY)).toBe('[]');
+  });
+
   it('stays closed in Simple mode until opened, and keeps the mode chosen', async () => {
     const remember = memory();
     await page.viewport(1440, 900);

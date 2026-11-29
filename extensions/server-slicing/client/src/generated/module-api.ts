@@ -338,13 +338,13 @@ export interface paths {
         get?: never;
         /**
          * Save a preset of your own
-         * @description Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
+         * @description Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. A write to an id the person deleted returns PRESET_DELETED before the preset is checked. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
          */
         put: operations["put-user-preset"];
         post?: never;
         /**
          * Delete a preset of your own
-         * @description Deletes one of the person's presets, and remembers its id so a create of it that arrives later makes nothing. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
+         * @description Deletes one of the person's presets and remembers its id so a create of it that arrives later makes nothing. A regular delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. With discard=legacy, the server remembers the id of an absent preset. If the preset has already moved, the server answers PRESET_ALREADY_MOVED and keeps the preset. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
          */
         delete: operations["delete-user-preset"];
         options?: never;
@@ -788,7 +788,7 @@ export interface components {
              * @description The module's own code. It is outside the core's registry, so it starts with the module's short name.
              * @enum {string}
              */
-            code: "server-slicing/ACCESS_UNKNOWN" | "server-slicing/BODY_TOO_LARGE" | "server-slicing/INVALID" | "server-slicing/JOB_FINISHED" | "server-slicing/JOB_NOT_FOUND" | "server-slicing/NOT_ADMINISTRATOR" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_READY" | "server-slicing/NO_DATA_DIRECTORY" | "server-slicing/NO_PRINCIPAL" | "server-slicing/NO_SLICER" | "server-slicing/OUTPUT_DENIED" | "server-slicing/QUEUE_FULL" | "server-slicing/REFRESH_TOO_SOON" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/STORE_FAILED" | "server-slicing/UNVERIFIED" | "server-slicing/VERSION_BUSY" | "server-slicing/VERSION_NOT_INSTALLED" | "server-slicing/VERSION_NOT_OFFERED" | "server-slicing/JOB_NOT_PRINTABLE" | "server-slicing/PRINT_QUEUE_UNAVAILABLE" | "server-slicing/PRINT_QUEUE_NOT_APPROVED" | "server-slicing/PRINT_QUEUE_DENIED" | "server-slicing/PRINT_QUEUE_PRINTER_NOT_FOUND" | "server-slicing/PRINT_QUEUE_PRINTER_UNKNOWN" | "server-slicing/PRINT_QUEUE_FULL" | "server-slicing/PRINT_QUEUE_FILE_NOT_FOUND" | "server-slicing/PRINT_QUEUE_FAILED" | "server-slicing/PRESET_NOT_FOUND" | "server-slicing/PRESETS_FULL" | "server-slicing/PRESET_TOO_LARGE" | "server-slicing/PRESET_DELETED" | "server-slicing/PRESETS_UNAVAILABLE";
+            code: "server-slicing/ACCESS_UNKNOWN" | "server-slicing/BODY_TOO_LARGE" | "server-slicing/INVALID" | "server-slicing/JOB_FINISHED" | "server-slicing/JOB_NOT_FOUND" | "server-slicing/NOT_ADMINISTRATOR" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_READY" | "server-slicing/NO_DATA_DIRECTORY" | "server-slicing/NO_PRINCIPAL" | "server-slicing/NO_SLICER" | "server-slicing/OUTPUT_DENIED" | "server-slicing/QUEUE_FULL" | "server-slicing/REFRESH_TOO_SOON" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/STORE_FAILED" | "server-slicing/UNVERIFIED" | "server-slicing/VERSION_BUSY" | "server-slicing/VERSION_NOT_INSTALLED" | "server-slicing/VERSION_NOT_OFFERED" | "server-slicing/JOB_NOT_PRINTABLE" | "server-slicing/PRINT_QUEUE_UNAVAILABLE" | "server-slicing/PRINT_QUEUE_NOT_APPROVED" | "server-slicing/PRINT_QUEUE_DENIED" | "server-slicing/PRINT_QUEUE_PRINTER_NOT_FOUND" | "server-slicing/PRINT_QUEUE_PRINTER_UNKNOWN" | "server-slicing/PRINT_QUEUE_FULL" | "server-slicing/PRINT_QUEUE_FILE_NOT_FOUND" | "server-slicing/PRINT_QUEUE_FAILED" | "server-slicing/PRESET_NOT_FOUND" | "server-slicing/PRESETS_FULL" | "server-slicing/PRESET_TOO_LARGE" | "server-slicing/PRESET_DELETED" | "server-slicing/PRESET_ALREADY_MOVED" | "server-slicing/PRESETS_UNAVAILABLE";
             /** @description What went wrong, in one English phrase that never varies. */
             title: string;
             /** @description What went wrong this time. */
@@ -976,6 +976,8 @@ export interface components {
             };
             /** @description The id the client chose. */
             id: string;
+            /** @description In a list response, why a stored preset failed validation. Omitted when the server finds no problem. */
+            problem?: string;
         };
         /** @description A person's own presets. */
         UserPresetList: {
@@ -2206,7 +2208,10 @@ export interface operations {
     };
     "delete-user-preset": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Use legacy to discard a preset that could not be moved. The id must start with moved-. If the server has the preset, it leaves it as it is and the client reads the list again. */
+                discard?: "legacy";
+            };
             header?: never;
             path: {
                 /** @description The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset. */
@@ -2223,6 +2228,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -2234,6 +2248,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

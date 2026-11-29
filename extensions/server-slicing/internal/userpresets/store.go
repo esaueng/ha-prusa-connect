@@ -56,6 +56,8 @@ var (
 	ErrNotFound = errors.New("there is no such preset")
 	// ErrDeleted is a write of an id the person deleted.
 	ErrDeleted = errors.New("the preset was deleted, and its id is not used again")
+	// ErrAlreadyMoved is a legacy discard of a preset the store already has.
+	ErrAlreadyMoved = errors.New("the preset has already moved to the server")
 	// ErrFull is a create past the presets one person keeps.
 	ErrFull = fmt.Errorf("a person keeps at most %d presets", MaxPerPerson)
 	// ErrTooLarge is a preset larger than MaxBytes.
@@ -258,12 +260,41 @@ func (s *Store) Put(by, id string, draft Draft, createOnly bool) (Preset, bool, 
 // Delete removes one of the person's presets and remembers its id, so a
 // write of it that arrives later makes nothing.
 func (s *Store) Delete(by, id string) error {
+	return s.delete(by, id, false)
+}
+
+// DiscardLegacy remembers the id of a preset that has not moved.
+func (s *Store) DiscardLegacy(by, id string) error {
+	if err := CheckID(id); err != nil {
+		return err
+	}
+	if suffix, moved := strings.CutPrefix(id, "moved-"); !moved || suffix == "" {
+		return fmt.Errorf("%w: a legacy preset id starts with moved-", ErrInvalid)
+	}
+
+	return s.delete(by, id, true)
+}
+
+// WasDeleted reports whether the person discarded or deleted the id.
+func (s *Store) WasDeleted(by, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Contains(s.held.Deleted[by], id)
+}
+
+func (s *Store) delete(by, id string, legacy bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	at := s.find(by, id)
-	if at < 0 {
+	switch {
+	case legacy && at >= 0:
+		return ErrAlreadyMoved
+	case !legacy && at < 0:
 		return ErrNotFound
+	case legacy && slices.Contains(s.held.Deleted[by], id):
+		return nil
 	}
 
 	deleted := append(slices.Clone(s.held.Deleted[by]), id)
@@ -272,8 +303,11 @@ func (s *Store) Delete(by, id string) error {
 	}
 
 	next := held{
-		Presets: slices.Delete(slices.Clone(s.held.Presets), at, at+1),
+		Presets: s.held.Presets,
 		Deleted: maps.Clone(s.held.Deleted),
+	}
+	if at >= 0 {
+		next.Presets = slices.Delete(slices.Clone(s.held.Presets), at, at+1)
 	}
 	if next.Deleted == nil {
 		next.Deleted = map[string][]string{}

@@ -61,6 +61,7 @@ export interface Operations {
   deleteUserPreset(
     request: {
       path: operations["delete-user-preset"]["parameters"]["path"];
+      query?: operations["delete-user-preset"]["parameters"]["query"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
