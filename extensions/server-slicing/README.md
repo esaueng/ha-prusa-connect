@@ -128,9 +128,10 @@ project's value.
 Every object of such a project is printed. A project that marks an object as
 not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer
 leaves out an object that stands outside the profile's print volume. So the
-module matches the labels of the G-code to the project's objects by the names
-PrusaSlicer gives them. A job whose G-code leaves out an object with a model
-part fails and names it. An object of modifiers alone prints nothing and has
+module counts the object copies the G-code labels, and a job whose G-code
+labels fewer copies than the project prints fails and names the objects.
+PrusaSlicer gives the labels names of its own, so they are counted and never
+compared. An object of modifiers alone prints nothing and has
 no label.
 
 PrusaSlicer stops reading a project at a setting it does not know. So before

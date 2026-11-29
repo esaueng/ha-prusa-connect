@@ -9,6 +9,7 @@
 package gcodemeta
 
 import (
+	"bufio"
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
@@ -41,6 +42,10 @@ type Meta struct {
 	// ID is the number the G-code labels it with, M486 S<id>.
 	Objects    []threemf.LabelledObject `json:"objects"`
 	Thumbnails []Thumbnail              `json:"thumbnails"`
+	// Labels counts the object copies the file labels. It is the length of
+	// Objects when objects_info reads, the entries of objects_info when it
+	// does not, and the M486 S numbers of a text file without objects_info.
+	Labels int `json:"-"`
 }
 
 // Thumbnail is one picture the file carries.
@@ -89,7 +94,44 @@ func Read(name string) (Meta, error) {
 		return readBinary(file)
 	}
 
-	return readText(file)
+	meta, err := readText(file)
+	if err != nil || meta.Labels > 0 {
+		return meta, err
+	}
+
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return Meta{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
+
+	meta.Labels, err = labelNumbers(file)
+
+	return meta, err
+}
+
+// labelNumbers counts the object numbers a text file labels, M486 S<n> with
+// n of 0 or more. S-1 ends an object and numbers nothing.
+func labelNumbers(file io.Reader) (int, error) {
+	numbers := map[string]bool{}
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, textWindow), textWindow)
+
+	for scanner.Scan() {
+		rest, found := bytes.CutPrefix(bytes.TrimSpace(scanner.Bytes()), []byte("M486 S"))
+		if !found {
+			continue
+		}
+
+		number, _, _ := bytes.Cut(rest, []byte(" "))
+		if _, err := strconv.ParseUint(string(number), 10, 32); err == nil {
+			numbers[string(number)] = true
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
+
+	return len(numbers), nil
 }
 
 // The block types of a binary G-code file.
@@ -404,6 +446,14 @@ func fill(meta *Meta, values map[string]string) {
 	meta.FilamentG = sum(values["filament used [g]"])
 	meta.EstimatedSeconds = duration(values["estimated printing time (normal mode)"])
 	meta.Objects = objectsOf(values["objects_info"])
+	meta.Labels = len(meta.Objects)
+
+	// PrusaSlicer writes each name into objects_info unescaped, so a name
+	// with a backslash or a quote makes it no JSON. Each object still opens
+	// with {"name":, which is counted.
+	if meta.Labels == 0 {
+		meta.Labels = strings.Count(values["objects_info"], `{"name":`)
+	}
 
 	if meta.Thumbnails == nil {
 		meta.Thumbnails = []Thumbnail{}

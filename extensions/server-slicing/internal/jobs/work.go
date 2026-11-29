@@ -181,7 +181,7 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 	}
 
 	if job.Profile != "" && !job.stl() {
-		if err = everyObjectPrinted(meta.Objects, prepared, job.Profile, m.deps.STLProfiles[job.Profile]); err != nil {
+		if err = everyObjectPrinted(meta.Labels, prepared, job.Profile); err != nil {
 			return nil, err
 		}
 	}
@@ -357,26 +357,25 @@ func checkObject(object threemf.ObjectSettings) error {
 }
 
 // everyObjectPrinted refuses the G-code of a project sliced with a profile
-// when it leaves an object out. PrusaSlicer skips an object outside the
-// profile's print volume and still writes the rest, so a missing object is
-// found only by matching the G-code's labels to the project's objects, by
-// the names PrusaSlicer gives them.
-func everyObjectPrinted(
-	labels []threemf.LabelledObject, prepared project.Prepared, profile, config string,
-) error {
-	missing := prepared.Missing(labels, settings.Flavor(config) == "klipper")
-	if len(missing) == 0 {
+// when it labels fewer object copies than the project prints. PrusaSlicer
+// leaves out a copy that is not printable, such as one outside the
+// profile's print volume, and still writes the rest. It labels every copy of
+// an object with a model part, so the counts are compared; the names it
+// gives are its own and are not matched.
+func everyObjectPrinted(labels int, prepared project.Prepared, profile string) error {
+	want := prepared.Labelled()
+	if labels >= want {
 		return nil
 	}
 
 	code := CodeSelection
-	if len(labels) == 0 {
+	if labels == 0 {
 		code = CodeNothingToPrint
 	}
 
-	return fail(code, "the G-code labels %d of the project's %d objects, and not %s. An object it leaves out may "+
-		"stand outside the print volume of the profile %s", len(labels), prepared.Labelled(),
-		strings.Join(quoted(missing), ", "), profile)
+	return fail(code, "the G-code labels %d of the project's %d objects (%s). An object it leaves out may stand "+
+		"outside the print volume of the profile %s", labels, want,
+		strings.Join(quoted(prepared.Names()), ", "), profile)
 }
 
 func quoted(names []string) []string {

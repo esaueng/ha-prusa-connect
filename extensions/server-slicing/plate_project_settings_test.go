@@ -128,6 +128,9 @@ func TestTheRealSlicerSlicesWhatThePageMayWrite(t *testing.T) {
 				Volumes: []fixture.Volume{{Name: "Half", Type: "NegativeVolume",
 					Box: fixture.Box{Min: [3]float64{-1, -1, -1}, Max: [3]float64{10, 21, 11}}}}},
 			{Name: "Whole", Solid: []fixture.Box{cube}, At: [2]float64{100, 40}},
+			// PrusaSlicer labels these prepared_1 and Back\slash, unescaped.
+			{Name: "", Solid: []fixture.Box{cube}, At: [2]float64{40, 100}},
+			{Name: `Back\slash`, Solid: []fixture.Box{cube}, At: [2]float64{100, 100}},
 			{Name: "Region", At: [2]float64{150, 40}, Volumes: []fixture.Volume{{Name: "Only",
 				Type: "ParameterModifier", Box: fixture.Box{Max: [3]float64{10, 10, 10}},
 				Settings: map[string]string{"perimeters": "4"}}}},

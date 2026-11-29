@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/prusa3d/threemf/threemf"
 )
@@ -91,34 +89,18 @@ func (p Prepared) Labelled() int {
 	return count
 }
 
-// Missing names the placed copies of the objects of a prepared project
-// whose labels a sliced file lacks. A label is matched by the name
-// PrusaSlicer gives it (LabelObjects.cpp): the object's name cut to 60
-// bytes, with " (Instance n)" after it when the object has more than one
-// copy, and Klipper's banned characters replaced when klipper is set. The
-// names are counted, so two objects of one name need two labels.
-func (p Prepared) Missing(labels []threemf.LabelledObject, klipper bool) []string {
-	left := map[string]int{}
-	for _, label := range labels {
-		left[label.Name]++
-	}
-
-	var missing []string
+// Names names the placed copies of the objects a sliced file labels, one
+// name each, for a person to read.
+func (p Prepared) Names() []string {
+	var names []string
 
 	for _, object := range p.printedObjects() {
-		for i := range object.Instances {
-			name := labelName(object.Name, i+1, len(object.Instances) > 1, klipper)
-			if left[name] > 0 {
-				left[name]--
-
-				continue
-			}
-
-			missing = append(missing, name)
+		for range object.Instances {
+			names = append(names, object.Name)
 		}
 	}
 
-	return missing
+	return names
 }
 
 // printedObjects are the objects of a prepared project with a model part.
@@ -140,39 +122,4 @@ func (p Prepared) printedObjects() []threemf.Object {
 	}
 
 	return out
-}
-
-// labelNameBytes is where PrusaSlicer cuts an object's name in a label.
-const labelNameBytes = 60
-
-// klipperBanned are the characters PrusaSlicer replaces in a Klipper label.
-const klipperBanned = "\b\t\n\v\f\r \"#%&'*-./:;<>\\"
-
-// labelName is the name PrusaSlicer 2.9 gives one copy of an object in the
-// firmware label style.
-func labelName(name string, instance int, more, klipper bool) string {
-	if len(name) > labelNameBytes {
-		cut := labelNameBytes
-		for cut > 0 && !utf8.RuneStart(name[cut]) {
-			cut--
-		}
-
-		name = name[:cut] + "..."
-	}
-
-	if more {
-		name += fmt.Sprintf(" (Instance %d)", instance)
-	}
-
-	if klipper {
-		name = strings.Map(func(r rune) rune {
-			if r < utf8.RuneSelf && strings.ContainsRune(klipperBanned, r) {
-				return '_'
-			}
-
-			return r
-		}, name)
-	}
-
-	return name
 }
