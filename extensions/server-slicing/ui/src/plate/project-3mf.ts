@@ -211,6 +211,7 @@ const metadata = (
 /** The project file of the objects, as one 3MF archive. */
 export const writeProject = async (
   objects: readonly ProjectObject[],
+  extra: readonly ZipEntry[] = [],
 ): Promise<Blob> => {
   const model = new TextChunks();
   const config: string[] = [
@@ -310,6 +311,7 @@ export const writeProject = async (
       name: 'Metadata/Slic3r_PE_model.config',
       data: [encoder.encode(config.join(''))],
     },
+    ...extra,
   ];
   return writeZip(entries);
 };
@@ -373,5 +375,8 @@ const volumesOf = (part: Part): ProjectVolume[] => {
 };
 
 /** Writes the parts on the plate as one project. */
-export const makeProject = (parts: readonly Part[]): Promise<Blob> =>
-  writeProject(plateObjects(parts));
+/** The project of the plate, with the pictures of it as more entries. */
+export const makeProject = (
+  parts: readonly Part[],
+  pictures: readonly ZipEntry[] = [],
+): Promise<Blob> => writeProject(plateObjects(parts), pictures);

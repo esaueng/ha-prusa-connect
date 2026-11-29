@@ -28,6 +28,7 @@
   import type { STLBed, Translate } from '../../api';
   import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
   import { makeProject } from '../../plate/project-3mf';
+  import { drawPictures } from '../../plate/thumbnails';
   import { PaintBrush } from '../../plate/paint-brush.svelte';
   import {
     AUTOMATIC_THRESHOLD,
@@ -501,7 +502,12 @@
     meshKey: key,
     name: plate.parts[0]?.name ?? 'plate.stl',
     meshes,
-    project: () => makeProject(plate.parts),
+    // The pictures the printer shows of the file, drawn as the plate is now.
+    project: async () =>
+      makeProject(
+        plate.parts,
+        await drawPictures(meshes, printerDetails?.thumbnails ?? []),
+      ),
     storage,
     presets: selection,
     overrides,

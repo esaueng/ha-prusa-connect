@@ -132,7 +132,7 @@ export interface PlateScene {
 // three.js takes colours as numbers. These are the theme's orange and
 // destructive red, as the 3D view has drawn them since the first Prepare
 // panel.
-const PART = 0xff861f;
+export const PART = 0xff861f;
 const PART_SELECTED = 0xffb066;
 const PART_OUTSIDE = 0xf05454;
 const PART_OUTSIDE_SELECTED = 0xff8a8a;
