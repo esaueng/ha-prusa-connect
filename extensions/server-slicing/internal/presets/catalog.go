@@ -380,9 +380,9 @@ func (c *Catalog) fitsPrinter(kind Kind, id, printer string, vars Variables) boo
 	}
 
 	if len(names) == 0 && strings.TrimSpace(condition) != "" {
-		fits, err := evaluate(unquoteCondition(condition), vars)
+		fits, evalErr := evaluate(unquoteCondition(condition), vars)
 
-		return c.readable(id, condition, err) && fits
+		return c.readable(id, condition, evalErr) && fits
 	}
 
 	printerName := strings.TrimPrefix(strings.TrimPrefix(printer, vendorPrefix), profilePrefix)
@@ -409,11 +409,11 @@ func (c *Catalog) fitsPrint(id, quality, printer string) bool {
 	}
 
 	if len(names) == 0 && strings.TrimSpace(condition) != "" {
-		fits, err := evaluate(unquoteCondition(condition), func(key string) (string, bool) {
+		fits, evalErr := evaluate(unquoteCondition(condition), func(key string) (string, bool) {
 			return c.value(Print, quality, key)
 		})
 
-		return c.readable(id, condition, err) && fits
+		return c.readable(id, condition, evalErr) && fits
 	}
 
 	printName := strings.TrimPrefix(strings.TrimPrefix(quality, vendorPrefix), profilePrefix)
@@ -724,7 +724,15 @@ func (c *Catalog) Config(selection Selection, overrides map[string]string) (stri
 
 	// A post-processing script would run a program on this server.
 	delete(merged, "post_process")
-	maps.Copy(merged, overrides)
+	for key, value := range overrides {
+		canonical, err := options.CanonicalOverride(key, value)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", ErrPreset, err)
+		}
+
+		merged[key] = canonical
+	}
+
 	perExtruder(merged, c.printerPreset(selection.Printer).Extruders)
 
 	var out strings.Builder

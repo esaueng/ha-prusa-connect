@@ -112,6 +112,11 @@ func TestCheckOverrideHoldsAJobsSettingToItsDefinition(t *testing.T) {
 		{"a file name", "output_filename_format", "../x", "does not let a job change"},
 		{"a name PrusaSlicer has not", "layer_heigth", "0.2", "has no preset setting"},
 		{"a long value", "temperature", strings.Repeat("1,", 100), "longer than"},
+		{"a new line before a number", "perimeters", "\n3", "control character"},
+		{"a new line after a number", "perimeters", "3\nstart_gcode = M104", "control character"},
+		{"a carriage return", "perimeters", "3\r", "control character"},
+		{"a space", "temperature", "215, 220", "space"},
+		{"an equals sign", "fill_pattern", "gyroid=1", "="},
 	}
 
 	for _, c := range cases {
@@ -127,5 +132,29 @@ func TestCheckOverrideHoldsAJobsSettingToItsDefinition(t *testing.T) {
 				t.Fatalf("CheckOverride(%s=%s) = %v, and it refuses with %q", c.key, c.value, err, c.want)
 			}
 		})
+	}
+}
+
+func TestAnOverrideIsWrittenAsPrusaSlicerWritesIt(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct{ key, value, want string }{
+		{"layer_height", "0.20", "0.2"},
+		{"layer_height", ".2", "0.2"},
+		{"perimeters", "03", "3"},
+		{"fill_density", "40", "40%"},
+		{"fill_density", "40.0%", "40%"},
+		{"first_layer_height", "75%", "75%"},
+		{"first_layer_height", "0.30", "0.3"},
+		{"temperature", "215,0220", "215,220"},
+		{"filament_retract_length", "nil", "nil"},
+		{"fill_pattern", "gyroid", "gyroid"},
+	}
+
+	for _, c := range cases {
+		got, err := options.CanonicalOverride(c.key, c.value)
+		if err != nil || got != c.want {
+			t.Errorf("CanonicalOverride(%s=%q) = %q, %v, and PrusaSlicer writes %q", c.key, c.value, got, err, c.want)
+		}
 	}
 }

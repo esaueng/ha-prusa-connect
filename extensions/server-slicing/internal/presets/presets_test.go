@@ -259,6 +259,7 @@ func TestCheckRefusesWhatDoesNotFitAndWhatAJobMayNotChange(t *testing.T) {
 		{"a script", one, map[string]string{"post_process": "/bin/sh"}, "does not let a job change"},
 		{"a value out of bounds", one, map[string]string{"fill_density": "140%"}, "from 0 to 100"},
 		{"an extruder the printer lacks", one, map[string]string{"infill_extruder": "2"}, "printer has 1"},
+		{"a value that starts a new line", one, map[string]string{"perimeters": "\n3"}, "control character"},
 	}
 
 	for _, c := range cases {
@@ -292,12 +293,16 @@ func TestConfigWritesThePresetsAndTheOverrides(t *testing.T) {
 
 	text, err := catalog.Config(presets.Selection{
 		Printer: "vendor:Test One 0.4 nozzle", Print: "vendor:0.20mm NORMAL @ONE", Filament: "vendor:Test PLA @ONE",
-	}, map[string]string{"fill_density": "25%"})
+	}, map[string]string{"fill_density": "25.0%", "layer_height": "0.20"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	config := readConfigText(text)
+
+	if config["layer_height"] != "0.2" {
+		t.Errorf("layer_height = %q, and an override is written as PrusaSlicer writes it", config["layer_height"])
+	}
 
 	want := map[string]string{
 		"printer_settings_id":  "Test One 0.4 nozzle",
@@ -530,7 +535,11 @@ func appImage(t *testing.T, dir, version string, pause string) (string, string) 
 	count := filepath.Join(dir, "runs")
 	bundle := filepath.Join(dir, "bundle-"+version+".ini")
 
-	if err := os.WriteFile(bundle, []byte("[vendor]\nname = Test Vendor\nconfig_version = "+version+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(
+		bundle,
+		[]byte("[vendor]\nname = Test Vendor\nconfig_version = "+version+"\n"),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 

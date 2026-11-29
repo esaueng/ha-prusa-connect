@@ -291,36 +291,74 @@ func ExtruderIndex(key string) bool {
 // scripts and file names are, and never a printer setting, which is the
 // operator's.
 func CheckOverride(key, value string) error {
+	_, err := CanonicalOverride(key, value)
+
+	return err
+}
+
+// CanonicalOverride checks a setting as CheckOverride does and answers its
+// value as the config is written with it. A value holds no space, no control
+// character and no equals sign, so it cannot add a line or a key to the
+// config.
+func CanonicalOverride(key, value string) (string, error) {
 	option, found := table[key]
 
 	switch {
 	case !found || option.Section == 0:
-		return fmt.Errorf("%w: PrusaSlicer %s has no preset setting %q", ErrSetting, SourceVersion, key)
+		return "", fmt.Errorf("%w: PrusaSlicer %s has no preset setting %q", ErrSetting, SourceVersion, key)
 	case option.Section == SectionPrinter:
-		return fmt.Errorf("%w: %s is a setting of the printer preset, which only an operator changes",
+		return "", fmt.Errorf("%w: %s is a setting of the printer preset, which only an operator changes",
 			ErrSetting, key)
 	case !option.Safe:
-		return fmt.Errorf("%w: %s is a setting this module does not let a job change", ErrSetting, key)
+		return "", fmt.Errorf("%w: %s is a setting this module does not let a job change", ErrSetting, key)
 	case len(value) > maxOverrideBytes:
-		return fmt.Errorf("%w: the value of %s is longer than %d bytes", ErrSetting, key, maxOverrideBytes)
+		return "", fmt.Errorf("%w: the value of %s is longer than %d bytes", ErrSetting, key, maxOverrideBytes)
+	case strings.ContainsFunc(value, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '=' }):
+		return "", fmt.Errorf("%w: the value of %s holds a space, a control character or =", ErrSetting, key)
 	}
 
-	if !option.Vector {
-		return option.check(key, strings.TrimSpace(value))
+	items := []string{value}
+	if option.Vector {
+		items = strings.Split(value, ",")
 	}
 
-	for item := range strings.SplitSeq(value, ",") {
-		item = strings.TrimSpace(item)
+	for i, item := range items {
 		if option.Nullable && item == "nil" {
 			continue
 		}
 
 		if err := option.check(key, item); err != nil {
-			return err
+			return "", err
 		}
+
+		items[i] = option.canonical(item)
 	}
 
-	return nil
+	return strings.Join(items, ","), nil
+}
+
+// canonical writes a checked value the way PrusaSlicer writes it: a number
+// without its leading zeros or a trailing point, and a percent with its %.
+func (o Option) canonical(value string) string {
+	switch o.Kind {
+	case KindInt, KindFloat, KindPercent, KindFloatOrPercent:
+	case KindBool, KindEnum, KindString, KindPoint:
+		return value
+	}
+
+	percent := strings.HasSuffix(value, "%")
+
+	number, err := strconv.ParseFloat(strings.TrimSuffix(value, "%"), 64)
+	if err != nil {
+		return value
+	}
+
+	text := strconv.FormatFloat(number, 'f', -1, 64)
+	if o.Kind == KindPercent || (o.Kind == KindFloatOrPercent && percent) {
+		text += "%"
+	}
+
+	return text
 }
 
 // SafeKeys lists, sorted, the settings of a preset a person may change in a
