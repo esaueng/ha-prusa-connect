@@ -336,6 +336,7 @@
   "slicer.plate.notice.cutRefused.open": "Síť objektu není uzavřená, proto ji nelze rozříznout.",
   "slicer.plate.notice.cutRefused.missed": "Rovina objekt neprotíná, proto se nic nerozřízlo.",
   "slicer.plate.notice.cutRefused.uncapped": "Plochu řezu se nepodařilo uzavřít, proto se nic nerozřízlo.",
+  "slicer.plate.notice.cutRefused.unsound": "Řez by zanechal díl, který není čisté těleso, proto se nic nerozřízlo.",
   "slicer.plate.notice.cutRefused.noPart": "Vyberte jeden objekt, který chcete rozříznout.",
   "slicer.plate.notice.splitObjects": "{count, plural, one {Rozděleno na # objekt} few {Rozděleno na # objekty} many {Rozděleno na # objektu} other {Rozděleno na # objektů}}",
   "slicer.plate.notice.splitParts": "{count, plural, one {Rozděleno na # část} few {Rozděleno na # části} many {Rozděleno na # části} other {Rozděleno na # částí}}",

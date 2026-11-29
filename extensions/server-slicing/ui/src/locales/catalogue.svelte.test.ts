@@ -187,7 +187,7 @@ const transformKeys = (): string[] => [
     ),
   ),
   ...CUT_KEEPS.map((keep) => `slicer.cut.keeps.${keep}`),
-  ...(['open', 'missed', 'uncapped', 'noPart'] as const).map(
+  ...(['open', 'missed', 'uncapped', 'unsound', 'noPart'] as const).map(
     (reason) => `slicer.plate.notice.cutRefused.${reason}`,
   ),
 ];

@@ -343,6 +343,54 @@ describe('a split', () => {
     expect(plate.parts).toHaveLength(1);
   });
 
+  it.each([
+    [[5, 0, 0]],
+    [[-5, 0, 0]],
+    [[0, 5, 0]],
+    [[0, -5, 0]],
+    [[0, 0, 5]],
+    [[0, 0, -5]],
+  ] as const)(
+    'keeps a cavity flush with a side of its solid with that solid, moved %j',
+    (shift) => {
+      // The cavity reaches one side of the solid, so some of its triangles
+      // lie on the solid's own face.
+      const plate = new Plate(() => bed);
+      const outer = cornersOf(boxAt([20, 20, 20], [100, 100, 10]));
+      const cavity = cornersOf(
+        boxAt([10, 10, 10], [100 + shift[0], 100 + shift[1], 10 + shift[2]]),
+      );
+      for (let at = 0; at < cavity.length; at += 9)
+        for (let k = 0; k < 3; k += 1) {
+          const second = cavity[at + 3 + k] ?? 0;
+          cavity[at + 3 + k] = cavity[at + 6 + k] ?? 0;
+          cavity[at + 6 + k] = second;
+        }
+      // The cavity's triangles first, so its first triangle may be the
+      // flush one.
+      const apart = cornersOf(boxAt([10, 10, 10], [150, 100, 5]));
+      plate.add(
+        {
+          parts: [
+            {
+              geometry: geometryOf(
+                new Float32Array([...cavity, ...outer, ...apart]),
+              ),
+            },
+          ],
+          preservePlacement: true,
+        },
+        'flush.stl',
+      );
+      expect(plate.split(plate.parts[0]?.id ?? '', 'objects')).toBe(2);
+      expect(
+        plate.parts
+          .map((part) => Math.round(volume(part)))
+          .sort((a, b) => b - a),
+      ).toEqual([7000, 1000]);
+    },
+  );
+
   it('splits into parts of one object', () => {
     const { plate, id } = twoBoxes();
     expect(plate.split(id, 'parts')).toBe(2);

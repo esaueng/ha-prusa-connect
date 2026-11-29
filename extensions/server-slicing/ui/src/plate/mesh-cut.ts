@@ -43,7 +43,13 @@ export type CutRefusal =
   /** The plane misses the mesh, or leaves nothing on one side. */
   | 'missed'
   /** The outline the plane cuts could not be closed with a cap. */
-  | 'uncapped';
+  | 'uncapped'
+  /**
+   * The pieces would not be sound solids at the places written: an edge or
+   * a corner not met as a closed surface meets it, a flat or a repeated
+   * triangle, or volumes that do not add up to the whole.
+   */
+  | 'unsound';
 
 /** One side of a cut: its triangles, each volume's, in the order kept. */
 export interface CutPiece {
@@ -140,6 +146,73 @@ export const isClosed = (triangles: ArrayLike<number>): boolean => {
     const from = Math.floor(key / 0x100000000);
     const to = key - from * 0x100000000;
     if (!edges.has(edgeKey(to, from))) return false;
+  }
+  return true;
+};
+
+/** The smallest area a triangle may have, in square millimetres. */
+const FLAT = 1e-12;
+
+/**
+ * True when a mesh of nine numbers a triangle is a sound solid as written:
+ * no triangle is flat or comes twice, every edge is met by exactly two
+ * triangles going opposite ways, and the triangles round each corner form
+ * one fan, so no two surfaces touch at a point.
+ */
+export const isSoundSolid = (corners: Float32Array): boolean => {
+  const { positions, triangles } = weld(corners);
+  const seen = new Set<string>();
+  for (let at = 0; at + 2 < triangles.length; at += 3) {
+    const a = triangles[at] ?? 0;
+    const b = triangles[at + 1] ?? 0;
+    const c = triangles[at + 2] ?? 0;
+    if (a === b || b === c || a === c) return false;
+    const key = [a, b, c].sort((x, y) => x - y).join(',');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const ux = (positions[b * 3] ?? 0) - (positions[a * 3] ?? 0);
+    const uy = (positions[b * 3 + 1] ?? 0) - (positions[a * 3 + 1] ?? 0);
+    const uz = (positions[b * 3 + 2] ?? 0) - (positions[a * 3 + 2] ?? 0);
+    const vx = (positions[c * 3] ?? 0) - (positions[a * 3] ?? 0);
+    const vy = (positions[c * 3 + 1] ?? 0) - (positions[a * 3 + 1] ?? 0);
+    const vz = (positions[c * 3 + 2] ?? 0) - (positions[a * 3 + 2] ?? 0);
+    const area =
+      Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    if (area < FLAT) return false;
+  }
+  if (!isClosed(triangles)) return false;
+  // Round each corner, the triangles that meet it must follow each other
+  // across their shared edges in one ring.
+  const around = new Map<number, number[]>();
+  for (let triangle = 0; triangle * 3 < triangles.length; triangle += 1)
+    for (let side = 0; side < 3; side += 1) {
+      const corner = triangles[triangle * 3 + side] ?? 0;
+      const list = around.get(corner);
+      if (list) list.push(triangle);
+      else around.set(corner, [triangle]);
+    }
+  for (const [corner, faces] of around) {
+    // Each face round the corner leads, across the edge after the corner, to
+    // the face whose edge before the corner is that edge's other way.
+    const after = new Map<number, number>();
+    const before = new Map<number, number>();
+    for (const face of faces) {
+      const k = [0, 1, 2].find((side) => triangles[face * 3 + side] === corner);
+      if (k === undefined) return false;
+      const next = triangles[face * 3 + ((k + 1) % 3)] ?? 0;
+      const previous = triangles[face * 3 + ((k + 2) % 3)] ?? 0;
+      after.set(face, next);
+      before.set(previous, face);
+    }
+    let face = faces[0] ?? 0;
+    let walked = 0;
+    do {
+      const next = before.get(after.get(face) ?? -1);
+      if (next === undefined) return false;
+      face = next;
+      walked += 1;
+    } while (face !== faces[0] && walked <= faces.length);
+    if (walked !== faces.length) return false;
   }
   return true;
 };
@@ -246,6 +319,12 @@ const cutVolume = (
       nz * (mesh.positions[corner * 3 + 2] ?? 0) -
       plane.offset;
     distance[corner] = Math.abs(value) <= near ? 0 : value;
+    // A corner on the plane is put exactly on it, so both caps lie in one
+    // plane and meet whatever way each is cut into triangles.
+    if (distance[corner] === 0 && value !== 0)
+      for (const [axis, along] of [nx, ny, nz].entries())
+        positions[corner * 3 + axis] =
+          (positions[corner * 3 + axis] ?? 0) - value * along;
   }
   const sideOf = (corner: number): number => Math.sign(distance[corner] ?? 0);
 
@@ -261,8 +340,8 @@ const cutVolume = (
     const share = da / (da - db);
     const id = positions.length / 3;
     for (let axis = 0; axis < 3; axis += 1) {
-      const from = mesh.positions[a * 3 + axis] ?? 0;
-      const to = mesh.positions[b * 3 + axis] ?? 0;
+      const from = positions[a * 3 + axis] ?? 0;
+      const to = positions[b * 3 + axis] ?? 0;
       positions.push(from + (to - from) * share);
     }
     crossings.set(key, id);
@@ -336,7 +415,30 @@ const cutVolume = (
     nz * ux - nx * uz,
     nx * uy - ny * ux,
   ]);
+  // Where the two sides leave the same edges open, each the other way, the
+  // cap of the part above is the cap of the part below turned over, so the
+  // two meet triangle for triangle.
+  const openBelow = openEdgesOf(out.below);
+  const openAbove = openEdgesOf(out.above);
+  const mirrored =
+    openBelow.size === openAbove.size &&
+    [...openBelow].every((key) => {
+      const from = Math.floor(key / 0x100000000);
+      return openAbove.has(edgeKey(key - from * 0x100000000, from));
+    });
+  let belowCap: number[] = [];
   for (const up of [false, true]) {
+    if (up && mirrored) {
+      for (let at = 0; at + 2 < belowCap.length; at += 3)
+        put(
+          true,
+          -1,
+          belowCap[at] ?? 0,
+          belowCap[at + 2] ?? 0,
+          belowCap[at + 1] ?? 0,
+        );
+      continue;
+    }
     // Drawn from the side the cap looks out of: up from the part below,
     // down from the part above, so an outline turns left either way.
     const turn = up ? -1 : 1;
@@ -351,10 +453,30 @@ const cutVolume = (
     };
     const cap = capOf(up ? out.above : out.below, flat);
     if (cap === 'uncapped') return cap;
+    if (!up) belowCap = cap;
     for (let at = 0; at < cap.length; at += 3)
       put(up, -1, cap[at] ?? 0, cap[at + 1] ?? 0, cap[at + 2] ?? 0);
   }
   return out;
+};
+
+/** The edges, from corner to corner, that no other triangle meets the other way. */
+const openEdgesOf = (triangles: readonly number[]): Set<number> => {
+  const edges = new Set<number>();
+  for (let at = 0; at + 2 < triangles.length; at += 3)
+    for (let side = 0; side < 3; side += 1)
+      edges.add(
+        edgeKey(
+          triangles[at + side] ?? 0,
+          triangles[at + ((side + 1) % 3)] ?? 0,
+        ),
+      );
+  const open = new Set<number>();
+  for (const key of edges) {
+    const from = Math.floor(key / 0x100000000);
+    if (!edges.has(edgeKey(key - from * 0x100000000, from))) open.add(key);
+  }
+  return open;
 };
 
 /** The sign of the way a triangle's face looks along a direction. */
@@ -491,13 +613,20 @@ const capOf = (
     let sum = 0;
     for (const [a = 0, b = 0, c = 0] of faces)
       sum += areaOf([points[a], points[b], points[c]].filter(isPoint));
+    const group: number[] = [];
     for (const [a = 0, b = 0, c = 0] of faces) {
       const [first, second, third] = [corners[a], corners[b], corners[c]];
       if (first === undefined || second === undefined || third === undefined)
         return 'uncapped';
-      if (sum < 0) cap.push(first, third, second);
-      else cap.push(first, second, third);
+      if (sum < 0) group.push(first, third, second);
+      else group.push(first, second, third);
     }
+    const placeOf = new Map<number, Vector2>();
+    corners.forEach((corner, at) => {
+      const point = points[at];
+      if (point) placeOf.set(corner, point);
+    });
+    cap.push(...keepEveryCorner(group, placeOf));
     // The cap covers the outline less its holes, or it is not a cap of it.
     const expected =
       outer.area + its.reduce((total, hole) => total + hole.area, 0);
@@ -505,6 +634,73 @@ const capOf = (
       return 'uncapped';
   }
   return cap;
+};
+
+/**
+ * Earcut leaves out a corner of a loop that lies on the line between its
+ * neighbours, and may cut a flat triangle along such a line where it joins a
+ * hole to its outline. Either would leave edges no cap triangle meets. So a
+ * flat triangle is dropped, and a triangle with a corner of the loops on one
+ * of its sides is split there in two, until no corner lies on a side. The
+ * triangles keep their way round. `placeOf` draws each corner on the plane.
+ */
+const keepEveryCorner = (
+  cap: readonly number[],
+  placeOf: ReadonlyMap<number, Vector2>,
+): number[] => {
+  const at = (corner: number): Vector2 => placeOf.get(corner) ?? new Vector2();
+  let span = 0;
+  for (const point of placeOf.values())
+    span = Math.max(span, Math.abs(point.x), Math.abs(point.y));
+  const hair = 1e-9 * Math.max(span, 1);
+  const twice = (a: number, b: number, c: number): number => {
+    const p = at(a);
+    const q = at(b);
+    const r = at(c);
+    return (q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y);
+  };
+  let out: number[] = [];
+  for (let k = 0; k + 2 < cap.length; k += 3) {
+    const [a = 0, b = 0, c = 0] = [cap[k], cap[k + 1], cap[k + 2]];
+    if (Math.abs(twice(a, b, c)) > hair * hair) out.push(a, b, c);
+  }
+  /** True when a corner lies on the side from `a` to `b`, between them. */
+  const onSide = (corner: number, a: number, b: number): boolean => {
+    if (corner === a || corner === b) return false;
+    const p = at(a);
+    const q = at(b);
+    const v = at(corner);
+    const length = Math.hypot(q.x - p.x, q.y - p.y);
+    if (length === 0) return false;
+    const off =
+      Math.abs((q.x - p.x) * (v.y - p.y) - (v.x - p.x) * (q.y - p.y)) / length;
+    const along =
+      ((v.x - p.x) * (q.x - p.x) + (v.y - p.y) * (q.y - p.y)) / length;
+    return off <= hair && along > hair && along < length - hair;
+  };
+  const corners = [...placeOf.keys()];
+  for (let pass = 0; pass <= corners.length; pass += 1) {
+    let changed = false;
+    const next: number[] = [];
+    for (let k = 0; k + 2 < out.length; k += 3) {
+      const tri = [out[k] ?? 0, out[k + 1] ?? 0, out[k + 2] ?? 0];
+      let done = false;
+      for (let side = 0; side < 3 && !done; side += 1) {
+        const a = tri[side] ?? 0;
+        const b = tri[(side + 1) % 3] ?? 0;
+        const c = tri[(side + 2) % 3] ?? 0;
+        const corner = corners.find((one) => onSide(one, a, b));
+        if (corner === undefined) continue;
+        next.push(a, corner, c, corner, b, c);
+        done = true;
+        changed = true;
+      }
+      if (!done) next.push(...tri);
+    }
+    out = next;
+    if (!changed) break;
+  }
+  return out;
 };
 
 const isPoint = (point: Vector2 | undefined): point is Vector2 =>
@@ -589,10 +785,20 @@ const pieceOf = (
   return { corners, sources, volumes: ranges, volume: volumeOf(corners) };
 };
 
+/** How far the two pieces' volumes may be from the whole, as a share of it. */
+export const CUT_VOLUME_TOLERANCE = 1e-6;
+
 /**
  * Cuts a mesh by a plane. Each volume, a run of the mesh's triangles, is cut
  * on its own and must be closed. `volumes` lists the runs; none is the whole
  * mesh as one volume.
+ *
+ * Every cut passes a last gate before it is answered: both pieces are sound
+ * solids at the places written (isSoundSolid), and their volumes add up to
+ * the whole within CUT_VOLUME_TOLERANCE. Where a plane through a corner
+ * meets two surfaces that touch only there, as at the middle of a saddle,
+ * the pieces would touch at that corner too; the cut is then made again with
+ * the plane moved a hair off it. A cut no try gets through is refused.
  */
 export const cutMesh = (
   corners: Float32Array,
@@ -601,6 +807,36 @@ export const cutMesh = (
 ): CutResult | CutRefusal => {
   const runs: readonly (readonly [number, number])[] =
     volumes.length > 0 ? volumes : [[0, corners.length / 9 - 1]];
+  const whole = volumeOf(corners);
+  const sound = (cut: CutResult): boolean =>
+    isSoundSolid(cut.above.corners) &&
+    isSoundSolid(cut.below.corners) &&
+    Math.abs(cut.above.volume + cut.below.volume - whole) <=
+      CUT_VOLUME_TOLERANCE * Math.abs(whole);
+  const first = cutAt(corners, plane, runs);
+  if (first === 'open' || first === 'missed') return first;
+  if (typeof first !== 'string' && sound(first)) return first;
+  let size = 0;
+  for (const value of corners) size = Math.max(size, Math.abs(value));
+  const step = Math.max(1e-4, 4 * onPlaneTolerance(size));
+  for (let tries = 1; tries <= 4; tries += 1)
+    for (const way of [1, -1]) {
+      const moved = cutAt(
+        corners,
+        { normal: plane.normal, offset: plane.offset + way * tries * step },
+        runs,
+      );
+      if (typeof moved !== 'string' && sound(moved)) return moved;
+    }
+  return first === 'uncapped' ? first : 'unsound';
+};
+
+/** One try of a cut, before the last gate. */
+const cutAt = (
+  corners: Float32Array,
+  plane: MeshPlane,
+  runs: readonly (readonly [number, number])[],
+): CutResult | CutRefusal => {
   const above: { triangles: number[]; sources: number[] }[] = [];
   const below: { triangles: number[]; sources: number[] }[] = [];
   const split = new Set<number>();
@@ -752,6 +988,34 @@ const windingAt = (
 };
 
 /**
+ * A point a hair off the middle of a triangle, the way its face looks, or
+ * none for a flat triangle.
+ */
+const probeOf = (
+  corners: Float32Array,
+  triangle: number,
+): [number, number, number] | undefined => {
+  const at = triangle * 9;
+  const a = [corners[at] ?? 0, corners[at + 1] ?? 0, corners[at + 2] ?? 0];
+  const b = [corners[at + 3] ?? 0, corners[at + 4] ?? 0, corners[at + 5] ?? 0];
+  const c = [corners[at + 6] ?? 0, corners[at + 7] ?? 0, corners[at + 8] ?? 0];
+  const u = [0, 1, 2].map((k) => (b[k] ?? 0) - (a[k] ?? 0));
+  const v = [0, 1, 2].map((k) => (c[k] ?? 0) - (a[k] ?? 0));
+  const [ux = 0, uy = 0, uz = 0] = u;
+  const [vx = 0, vy = 0, vz = 0] = v;
+  const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  const length = Math.hypot(...normal);
+  if (length === 0) return undefined;
+  // A thousandth of the triangle's own size off its face.
+  const hair = 1e-3 * Math.sqrt(length);
+  return [0, 1, 2].map(
+    (k) =>
+      ((a[k] ?? 0) + (b[k] ?? 0) + (c[k] ?? 0)) / 3 +
+      ((normal[k] ?? 0) / length) * hair,
+  ) as [number, number, number];
+};
+
+/**
  * The shells of a mesh, as split keeps them: the pieces that share no edge,
  * except that a piece facing in, the inside wall of a sealed cavity, stays
  * with the smallest piece facing out that holds it, as PrusaSlicer keeps a
@@ -768,22 +1032,29 @@ export const shellsOf = (
   const into = pieces.map((_, at) => at);
   pieces.forEach((piece, at) => {
     if ((volumes[at] ?? 0) >= 0) return;
-    const triangle = piece[0] ?? 0;
-    const inside: [number, number, number] = [0, 1, 2].map(
-      (axis) =>
-        ((corners[triangle * 9 + axis] ?? 0) +
-          (corners[triangle * 9 + 3 + axis] ?? 0) +
-          (corners[triangle * 9 + 6 + axis] ?? 0)) /
-        3,
-    ) as [number, number, number];
+    // A point a hair into the cavity from one of its faces, along the way
+    // the face looks: a point on the face itself may lie on a face of the
+    // solid too, where the winding is a half and says nothing. A face whose
+    // point is still a near half gives way to the next.
     let holder: number | undefined;
-    pieces.forEach((other, index) => {
-      const volume = volumes[index] ?? 0;
-      if (index === at || volume <= 0) return;
-      if (windingAt(corners, other, inside) < 0.5) return;
-      if (holder === undefined || volume < (volumes[holder] ?? 0))
-        holder = index;
-    });
+    for (const triangle of piece.slice(0, 8)) {
+      const probe = probeOf(corners, triangle);
+      if (!probe) continue;
+      let ambiguous = false;
+      let found: number | undefined;
+      for (const [index, other] of pieces.entries()) {
+        const volume = volumes[index] ?? 0;
+        if (index === at || volume <= 0) continue;
+        const winding = windingAt(corners, other, probe);
+        if (Math.abs(winding - Math.round(winding)) > 0.25) ambiguous = true;
+        if (winding < 0.5) continue;
+        if (found === undefined || volume < (volumes[found] ?? 0))
+          found = index;
+      }
+      if (ambiguous) continue;
+      holder = found;
+      break;
+    }
     if (holder !== undefined) into[at] = holder;
   });
   const shells = new Map<number, number[]>();
