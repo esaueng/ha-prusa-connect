@@ -20,6 +20,10 @@ const apiWith = (overrides: Partial<SlicerApi> = {}): SlicerApi => ({
   listPresets: vi.fn(() => Promise.reject(new Error('unused'))),
   listCompatiblePresets: vi.fn(() => Promise.reject(new Error('unused'))),
   readPresetValues: vi.fn(() => Promise.reject(new Error('unused'))),
+  listUserPresets: vi.fn(() => Promise.reject(new Error('unused'))),
+  createUserPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+  updateUserPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+  deleteUserPreset: vi.fn(() => Promise.reject(new Error('unused'))),
   ...overrides,
 });
 

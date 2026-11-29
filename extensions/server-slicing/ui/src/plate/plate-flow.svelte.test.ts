@@ -15,6 +15,7 @@ import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { PlateFlow, type PlateInput, signatureOf } from './plate-flow.svelte';
 import { writeProject } from './project-3mf';
 import { type SendSnapshot } from './sendable';
+import { noOwnPresets, OwnPresetServer } from '../test/presets';
 
 const geometry = new BoxGeometry(10, 20, 30);
 
@@ -89,6 +90,7 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   presets: vi.fn(more.presets ?? testPrepare.presets),
   compatible: vi.fn(more.compatible ?? testPrepare.compatible),
   values: vi.fn(more.values ?? testPrepare.values),
+  ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),
@@ -419,6 +421,7 @@ describe('a print that goes stale before the slice is done', () => {
         listCompatiblePresets: () =>
           Promise.reject(new Error('no presets here')),
         readPresetValues: () => Promise.reject(new Error('no presets here')),
+        ...noOwnPresets,
       }).save,
     };
     const flow = new PlateFlow(api, new AbortController().signal, 1);
@@ -450,6 +453,7 @@ describe('a print that goes stale before the slice is done', () => {
         listCompatiblePresets: () =>
           Promise.reject(new Error('no presets here')),
         readPresetValues: () => Promise.reject(new Error('no presets here')),
+        ...noOwnPresets,
       }).print,
     };
     const flow = new PlateFlow(api, new AbortController().signal, 1);

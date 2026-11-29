@@ -499,7 +499,6 @@
   "slicer.presets.name": "Název",
   "slicer.presets.refused.full": "Můžete mít nejvýše 32 předvoleb. Nejprve jednu smažte.",
   "slicer.presets.refused.name": "Pojmenujte předvolbu 1 až 60 znaky.",
-  "slicer.presets.unsavedDetail": "Server nezachoval poslední změnu vašich předvoleb. Při dalším otevření stránky bude pryč.",
   "slicer.presets.unsaved": "Vaše předvolba nebyla uložena",
   "slicer.presets.refused.reading": "Vaše předvolby se ještě načítají. Zkuste to za chvíli.",
   "slicer.presets.refused.large": "Předvolba mění příliš mnoho nastavení, aby se dala uložit. Změňte méně nastavení.",
@@ -1325,5 +1324,7 @@
   "slicer.ps.setting.wipe_tower_width.unit": "mm",
   "slicer.ps.setting.xy_size_compensation.label": "Kompenzace XY rozměrů",
   "slicer.ps.setting.xy_size_compensation.tooltip": "Objekt bude roztažen / smrštěn v rovině XY nastavenou hodnotou (negativní = směrem dovnitř, pozitivní = směrem ven). To může být užitečné pro jemné doladění otvorů.",
-  "slicer.ps.setting.xy_size_compensation.unit": "mm"
+  "slicer.ps.setting.xy_size_compensation.unit": "mm",
+  "slicer.presets.refused.invalid": "Server nepřijal nastavení této předvolby.",
+  "slicer.presets.refused.failed": "Server není dostupný. Zkuste to znovu."
 }

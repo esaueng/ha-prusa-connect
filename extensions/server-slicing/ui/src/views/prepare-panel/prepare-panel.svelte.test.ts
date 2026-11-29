@@ -37,7 +37,13 @@ import {
 } from '../../plate/print-settings';
 import { storeKey } from '../../remembered.svelte';
 import { StateBackend } from '../../test/module-state';
-import { CORE_ONE, MK4S, presetOperations, XL } from '../../test/presets';
+import {
+  CORE_ONE,
+  MK4S,
+  OwnPresetServer,
+  presetOperations,
+  XL,
+} from '../../test/presets';
 import { readMeshFile } from './mesh-import';
 import PreparePanel from './prepare-panel.svelte';
 
@@ -50,6 +56,7 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   presets: vi.fn(more.presets ?? testPrepare.presets),
   compatible: vi.fn(more.compatible ?? testPrepare.compatible),
   values: vi.fn(more.values ?? testPrepare.values),
+  ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),

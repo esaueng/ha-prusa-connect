@@ -2,7 +2,10 @@
   What a person does with the print or the filament preset: save the changes
   as a preset of their own, save them into the preset of their own that is
   chosen, rename or delete that preset, or go back to the vendor's preset the
-  person's own is made over. A name is asked for in a dialog.
+  person's own is made over. A name is asked for in a dialog, which stays
+  open while the server answers and shows why a name was not taken. When the
+  server could not be reached, the dialog says so and the same name may be
+  sent again.
 -->
 <script lang="ts">
   import { Ellipsis } from '@lucide/svelte';
@@ -39,9 +42,9 @@
     changed: number;
     t: Translate;
     /** Saves a new preset; answers why it was not saved. */
-    onSaveAs: (name: string) => PresetRefusal | undefined;
+    onSaveAs: (name: string) => Promise<PresetRefusal | undefined>;
     onSave: () => void;
-    onRename: (name: string) => PresetRefusal | undefined;
+    onRename: (name: string) => Promise<PresetRefusal | undefined>;
     onDelete: () => void;
     onReset: () => void;
   } = $props();
@@ -49,6 +52,7 @@
   let asking = $state<'saveAs' | 'rename'>();
   let name = $state('');
   let refusal = $state<PresetRefusal>();
+  let pending = $state(false);
   let deleting = $state(false);
 
   const ask = (what: 'saveAs' | 'rename'): void => {
@@ -57,10 +61,17 @@
     refusal = undefined;
   };
 
-  const confirm = (): void => {
-    const refused = asking === 'rename' ? onRename(name) : onSaveAs(name);
-    refusal = refused;
-    if (!refused) asking = undefined;
+  const confirm = async (): Promise<void> => {
+    pending = true;
+    try {
+      const refused = await (asking === 'rename'
+        ? onRename(name)
+        : onSaveAs(name));
+      refusal = refused;
+      if (!refused) asking = undefined;
+    } finally {
+      pending = false;
+    }
   };
 </script>
 
@@ -121,11 +132,19 @@
     name = value;
     refusal = undefined;
   }}
-  error={refusal ? t(`slicer.presets.refused.${refusal}`) : undefined}
+  description={refusal === 'failed'
+    ? t('slicer.presets.refused.failed')
+    : undefined}
+  error={refusal && refusal !== 'failed'
+    ? t(`slicer.presets.refused.${refusal}`)
+    : undefined}
+  {pending}
   confirmLabel={t(
     asking === 'rename' ? 'slicer.presets.rename' : 'slicer.presets.saveAs',
   )}
-  onConfirm={confirm}
+  onConfirm={() => {
+    void confirm();
+  }}
 />
 
 <ConfirmDialog

@@ -20,6 +20,10 @@ export type SlicerApi = Pick<
   | 'listPresets'
   | 'listCompatiblePresets'
   | 'readPresetValues'
+  | 'listUserPresets'
+  | 'createUserPreset'
+  | 'updateUserPreset'
+  | 'deleteUserPreset'
 >;
 export type Slicers = components['schemas']['Slicers'];
 export type Offer = components['schemas']['Offer'];
@@ -39,6 +43,9 @@ export type FilamentPreset = components['schemas']['FilamentPreset'];
 export type CompatiblePresets = components['schemas']['CompatiblePresets'];
 export type PresetValues = components['schemas']['PresetValues'];
 export type PresetSelection = components['schemas']['PresetSelection'];
+export type ServerUserPreset = components['schemas']['UserPreset'];
+export type UserPresetDraft = components['schemas']['UserPresetDraft'];
+export type UserPresetList = components['schemas']['UserPresetList'];
 
 /** The module's routes, on the host's client. */
 export const apiOn = (host: Pick<ModuleHost, 'client'>): SlicerApi =>

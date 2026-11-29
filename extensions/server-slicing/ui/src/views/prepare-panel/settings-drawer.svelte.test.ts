@@ -6,10 +6,8 @@ import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
 import { StateBackend } from '../../test/module-state';
-import { CORE_ONE } from '../../test/presets';
+import { CORE_ONE, OwnPresetServer } from '../../test/presets';
 import { readChoices, choicesKey } from '../../plate/print-settings';
-import { INDEX_KEY } from '../../plate/user-presets.svelte';
-import { storeKey } from '../../remembered.svelte';
 import type { PrepareApi } from './prepare-api';
 import {
   charlie,
@@ -21,8 +19,9 @@ import {
 } from './prepare-fixtures';
 import PreparePanel from './prepare-panel.svelte';
 
-const recording = () => ({
+const recording = (presets = new OwnPresetServer()) => ({
   ...testPrepare,
+  ownPresets: presets,
   submit: vi.fn(testPrepare.submit),
   compatible: vi.fn(testPrepare.compatible),
   values: vi.fn(testPrepare.values),
@@ -159,7 +158,8 @@ describe('the settings drawer', () => {
     const core = new StateBackend();
     const first = await core.open();
     first.remembered.write('plate.settingsMode', 'advanced');
-    const api = recording();
+    const server = new OwnPresetServer();
+    const api = recording(server);
     await page.viewport(1440, 900);
     const shown = await render(PreparePanel, {
       props: props(api, { remember: first.remembered }),
@@ -196,20 +196,21 @@ describe('the settings drawer', () => {
     });
     await core.settled();
     expect(core.refused).toEqual([]);
+    // The preset is the server's, and the module store holds none.
+    expect(server.presets).toMatchObject([
+      { name: 'Strong walls', values: { perimeters: '5' } },
+    ]);
     expect(
       [...core.records.values()].some((value) =>
         String(value).includes('Strong walls'),
       ),
-    ).toBe(true);
-    expect(String(core.records.get(storeKey(INDEX_KEY)))).toMatch(
-      /^\["[0-9a-f]{12}"\]$/u,
-    );
+    ).toBe(false);
     await shown.unmount();
 
     // The preset is there the next time the page opens.
     const again = await core.open();
     await render(PreparePanel, {
-      props: props(recording(), { remember: again.remembered }),
+      props: props(recording(server), { remember: again.remembered }),
     });
     await expect
       .element(page.getByRole('combobox', { name: 'Print preset' }))
@@ -225,6 +226,7 @@ describe('the settings drawer', () => {
     await expect
       .element(page.getByRole('combobox', { name: 'Print preset' }))
       .toHaveValue('Five walls (yours)');
+    expect(server.presets.map((one) => one.name)).toEqual(['Five walls']);
 
     await page.getByRole('button', { name: 'Print preset actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
@@ -235,6 +237,7 @@ describe('the settings drawer', () => {
     await expect
       .element(page.getByRole('combobox', { name: 'Print preset' }))
       .toHaveValue('0.20mm SPEED @COREONE');
+    expect(server.presets).toEqual([]);
     await page.getByRole('button', { name: 'Layers and perimeters' }).click();
     await expect
       .element((await field('perimeters')).getByRole('textbox'))

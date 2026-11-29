@@ -1,41 +1,65 @@
-// A person's own print and filament presets, kept in that person's module
-// store. Each is a vendor or saved preset and the values changed over it, so
-// the server never reads one: a job names the base preset and sends the values
-// as overrides. Nobody else sees or changes them (ADR-20261129-qy3 rule 8).
+// A person's own print and filament presets, which the server keeps for that
+// person alone (ADR-20261129-qy3 rule 8). Each is a vendor or saved preset and
+// the values changed over it, so a job never names one: it sends the base
+// preset and the values as overrides.
 //
-// The core keeps at most 4 kB in one record. So each preset is a record of its
-// own, and the index lists the presets by id alone. A preset is one whose id
-// the index holds and whose record is there, both as the store holds them:
-// the store takes back a write the core refused, so neither the list nor the
-// count of 32 rests on a write the core did not keep.
+// The server makes a preset and counts the person's presets in one step, and
+// a create carries a key of the page's own. A create the server may have made
+// without the page hearing back is sent again under the same key, so a retry
+// answers the preset the first one made and never makes a second.
 //
-// A save writes the record, then the index. When the core refuses either, the
-// next save reuses the same id, so a retry writes over what the first attempt
-// left and adds no second preset. A record whose index write was refused and
-// never retried stays in the store, unlisted: at most one per failed index
-// write, within 4 kB. The store can list its keys, but nothing removes such a
-// record, because another tab writes a new preset's record before its index,
-// and removing it then would lose that save.
+// The presets were once kept in the person's module store, one record each
+// beside an index of their ids. The first time the page reads the presets, it
+// creates each one found there on the server under a key made from its old
+// id, so a run cut short and run again makes none twice. Once every one is on
+// the server or was refused for good, the old records are emptied and a mark
+// says they are never read again.
+import { describeFault, type FaultText } from '@prusa/connect-ui/i18n';
+
+import type { ServerUserPreset, UserPresetDraft } from '../api';
 import type { Remembered } from '../remembered.svelte';
 import type { SettingSection } from '../settings/types';
+import type { PrepareApi } from '../views/prepare-panel/prepare-api';
 import { checkedValues, type UserPreset, type Values } from './presets';
 
-/** The record that lists the presets, by id. */
-export const INDEX_KEY = 'presets.user';
+/** The record that listed the presets kept in the module store, by id. */
+export const OLD_INDEX_KEY = 'presets.user';
 
-/** The record that holds one preset. */
-export const presetKey = (id: string): string => `presets.user.${id}`;
+/** The record that held one preset kept in the module store. */
+export const oldPresetKey = (id: string): string => `presets.user.${id}`;
 
-/** How many presets one person keeps. */
+/** The record that says the old presets were moved to the server. */
+export const MOVED_KEY = 'presets.user.moved';
+
+/** How many presets one person keeps, until the server says. */
 export const MAX_PRESETS = 32;
 
 /** The longest name of a preset. */
 export const MAX_NAME = 60;
 
-/** The most bytes the core keeps in one record. */
-export const MAX_RECORD_BYTES = 4096;
+/** The key a preset moved from the module store is created under. */
+export const movedKey = (id: string): string => `moved-${id}`;
 
-const encoder = new TextEncoder();
+/**
+ * Why a change of the presets was not made, as a key under
+ * `slicer.presets.refused`: the person keeps as many as there may be, the
+ * name is empty or too long, the preset is larger than the server keeps, the
+ * presets are still being read, the server did not take its settings, or the
+ * server could not be reached or failed.
+ */
+export type PresetRefusal =
+  'full' | 'name' | 'large' | 'reading' | 'invalid' | 'failed';
+
+/** The module's codes a change of the presets is refused with for good. */
+const REFUSALS: Readonly<Record<string, PresetRefusal>> = {
+  'server-slicing/PRESETS_FULL': 'full',
+  'server-slicing/PRESET_TOO_LARGE': 'large',
+  'server-slicing/INVALID': 'invalid',
+  'server-slicing/IDEMPOTENCY_KEY_REUSED': 'invalid',
+};
+
+const refusalOf = (error: unknown): PresetRefusal =>
+  REFUSALS[describeFault(error).code ?? ''] ?? 'failed';
 
 const idsOf = (text: string | null): string[] => {
   if (!text) return [];
@@ -50,7 +74,8 @@ const idsOf = (text: string | null): string[] => {
     : [];
 };
 
-const presetOf = (id: string, text: string | null): UserPreset | undefined => {
+/** A preset as a record of the module store held it. */
+const oldDraftOf = (text: string | null): UserPresetDraft | undefined => {
   if (!text) return undefined;
   let value: unknown;
   try {
@@ -63,132 +88,212 @@ const presetOf = (id: string, text: string | null): UserPreset | undefined => {
   return (kind === 'print' || kind === 'filament') &&
     typeof name === 'string' &&
     typeof base === 'string'
-    ? { id, kind, name, base, values: checkedValues(values) }
+    ? { kind, name, base, values: checkedValues(values) }
     : undefined;
 };
 
-const newId = (): string =>
-  Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) =>
+const presetOf = (served: ServerUserPreset): UserPreset => ({
+  id: served.id,
+  kind: served.kind,
+  name: served.name,
+  base: served.base,
+  values: checkedValues(served.values),
+});
+
+const newKey = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
 
-/**
- * Why a preset was not saved, as a key under `slicer.presets.refused`: the
- * person keeps as many as there may be, the name is empty or too long, the
- * preset is larger than one record, or the person's presets are still being
- * read.
- */
-export type PresetRefusal = 'full' | 'name' | 'large' | 'reading';
+const nameOf = (name: string): string | undefined => {
+  const trimmed = name.trim();
+  return trimmed === '' || trimmed.length > MAX_NAME ? undefined : trimmed;
+};
+
+/** A create sent under a key, and the preset it sent. */
+interface Attempt {
+  readonly key: string;
+  readonly draft: string;
+}
 
 /**
- * The presets of the person on the page. A shared store of this page: the
- * presets are read from the person's records whenever they are drawn, so a
- * change from another tab shows once the store has it.
+ * The presets of the person on the page, as the server last answered them.
+ * The list is replaced whole when the server answers, so it is read-only by
+ * design.
  */
 export class UserPresets {
+  readonly #api: PrepareApi['ownPresets'];
   readonly #remember: Remembered;
-  /** The id of the last save, which the next one reuses until it is kept. */
-  #attempt = $state<string>();
+  #list = $state.raw<readonly UserPreset[]>([]);
+  #max = $state(MAX_PRESETS);
+  #loaded = $state(false);
+  #fault = $state.raw<FaultText>();
+  /** The last create the server did not answer, which a retry sends again. */
+  #attempt: Attempt | undefined;
 
-  constructor(remember: Remembered) {
+  constructor(api: PrepareApi['ownPresets'], remember: Remembered) {
+    this.#api = api;
     this.#remember = remember;
   }
 
-  /** Every preset, in the order they were saved. Read-only by design. */
+  /** Every preset, in the order they were made. */
   get list(): readonly UserPreset[] {
-    const ids = idsOf(this.#stored(INDEX_KEY));
-    return ids.flatMap((id, at) => {
-      if (ids.indexOf(id) !== at) return [];
-      const preset = presetOf(id, this.#stored(presetKey(id)));
-      return preset ? [preset] : [];
-    });
+    return this.#list;
+  }
+
+  /** True once the presets were read from the server. */
+  get loaded(): boolean {
+    return this.#loaded;
+  }
+
+  /** Why the presets could not be read. */
+  get fault(): FaultText | undefined {
+    return this.#fault;
   }
 
   get(id: string): UserPreset | undefined {
-    return this.list.find((one) => one.id === id);
+    return this.#list.find((one) => one.id === id);
   }
 
   /**
-   * True when the store did not keep the last change of the presets, or of
-   * one of them: the core refused it.
+   * Reads the presets, after moving any the module store holds to the
+   * server.
    */
-  unsaved(id?: string): boolean {
-    const unsaved = (name: string): boolean =>
-      this.#remember.unsaved?.(name) ?? false;
-    if (id !== undefined) return unsaved(INDEX_KEY) || unsaved(presetKey(id));
-    const ids = idsOf(this.#remember.read(INDEX_KEY));
-    if (this.#attempt !== undefined) ids.push(this.#attempt);
-    return unsaved(INDEX_KEY) || ids.some((one) => unsaved(presetKey(one)));
+  async load(signal: AbortSignal): Promise<void> {
+    try {
+      await this.#move(signal);
+      const served = await this.#api.list(signal);
+      this.#list = served.items.map(presetOf);
+      this.#max = served.max;
+      this.#loaded = true;
+      this.#fault = undefined;
+    } catch (error) {
+      if (!signal.aborted) this.#fault = describeFault(error);
+    }
   }
 
   /** Saves a new preset and answers its id, or why it was not saved. */
-  save(
+  async save(
     kind: SettingSection,
     name: string,
     base: string,
     values: Values,
-  ): { id: string } | { refused: PresetRefusal } {
-    // The count is only known once the person's records are read.
-    if (this.#remember.reading) return { refused: 'reading' };
-    const trimmed = name.trim();
-    if (trimmed === '' || trimmed.length > MAX_NAME) return { refused: 'name' };
-    const kept = this.list.map((one) => one.id);
-    // The last save's id, while the core has not kept it: a retry.
-    const id =
-      this.#attempt !== undefined && !kept.includes(this.#attempt)
-        ? this.#attempt
-        : newId();
-    if (kept.length >= MAX_PRESETS) return { refused: 'full' };
-    const refused = this.#put({ id, kind, name: trimmed, base, values });
-    if (refused) return { refused };
-    this.#attempt = id;
-    // The record first, then the index, so the index never names a record
-    // that was not written. A write the core refuses shows in unsaved.
-    this.#remember.write(INDEX_KEY, JSON.stringify([...kept, id]));
-    return { id };
+    signal: AbortSignal,
+  ): Promise<{ id: string } | { refused: PresetRefusal }> {
+    if (!this.#loaded) return { refused: 'reading' };
+    const trimmed = nameOf(name);
+    if (trimmed === undefined) return { refused: 'name' };
+    if (this.#list.length >= this.#max) return { refused: 'full' };
+    const draft: UserPresetDraft = {
+      kind,
+      name: trimmed,
+      base,
+      values: checkedValues(values),
+    };
+    const text = JSON.stringify(draft);
+    // The same preset sent again after no answer is the same create.
+    const key = this.#attempt?.draft === text ? this.#attempt.key : newKey();
+    this.#attempt = { key, draft: text };
+    try {
+      const made = presetOf(await this.#api.create(key, draft, signal));
+      this.#attempt = undefined;
+      this.#list = [...this.#list.filter((one) => one.id !== made.id), made];
+      return { id: made.id };
+    } catch (error) {
+      return { refused: refusalOf(error) };
+    }
   }
 
   /** Writes new values over a preset, or answers why it cannot. */
-  update(id: string, values: Values): PresetRefusal | undefined {
+  update(
+    id: string,
+    values: Values,
+    signal: AbortSignal,
+  ): Promise<PresetRefusal | undefined> {
     const preset = this.get(id);
-    return preset ? this.#put({ ...preset, values }) : 'name';
+    return preset
+      ? this.#put({ ...preset, values }, signal)
+      : Promise.resolve('name');
   }
 
-  rename(id: string, name: string): PresetRefusal | undefined {
-    const trimmed = name.trim();
-    if (trimmed === '' || trimmed.length > MAX_NAME) return 'name';
+  rename(
+    id: string,
+    name: string,
+    signal: AbortSignal,
+  ): Promise<PresetRefusal | undefined> {
+    const trimmed = nameOf(name);
     const preset = this.get(id);
-    return preset ? this.#put({ ...preset, name: trimmed }) : 'name';
+    return trimmed === undefined || !preset
+      ? Promise.resolve('name')
+      : this.#put({ ...preset, name: trimmed }, signal);
   }
 
-  /** Removes a preset. Its record is left empty. */
-  remove(id: string): void {
-    if (this.#attempt === id) this.#attempt = undefined;
-    this.#remember.update(INDEX_KEY, (stored) =>
-      JSON.stringify(idsOf(stored).filter((one) => one !== id)),
-    );
-    this.#remember.write(presetKey(id), '');
-  }
-
-  /** What the store holds under a name. */
-  #stored(name: string): string | null {
-    return this.#remember.stored
-      ? this.#remember.stored(name)
-      : this.#remember.read(name);
-  }
-
-  /** Writes one preset's record, when it fits one record. */
-  #put(preset: UserPreset): PresetRefusal | undefined {
-    const text = JSON.stringify({
-      kind: preset.kind,
-      name: preset.name,
-      base: preset.base,
-      values: checkedValues(preset.values),
-    });
-    // The core counts the record as the JSON string it is sent as.
-    if (encoder.encode(JSON.stringify(text)).length > MAX_RECORD_BYTES)
-      return 'large';
-    this.#remember.write(presetKey(preset.id), text);
+  /** Deletes a preset. One the server has no longer is deleted already. */
+  async remove(
+    id: string,
+    signal: AbortSignal,
+  ): Promise<PresetRefusal | undefined> {
+    try {
+      await this.#api.remove(id, signal);
+    } catch (error) {
+      if (describeFault(error).code !== 'server-slicing/PRESET_NOT_FOUND')
+        return refusalOf(error);
+    }
+    this.#list = this.#list.filter((one) => one.id !== id);
     return undefined;
+  }
+
+  async #put(
+    preset: UserPreset,
+    signal: AbortSignal,
+  ): Promise<PresetRefusal | undefined> {
+    try {
+      const written = presetOf(
+        await this.#api.update(
+          preset.id,
+          {
+            kind: preset.kind,
+            name: preset.name,
+            base: preset.base,
+            values: checkedValues(preset.values),
+          },
+          signal,
+        ),
+      );
+      this.#list = this.#list.map((one) =>
+        one.id === written.id ? written : one,
+      );
+      return undefined;
+    } catch (error) {
+      return refusalOf(error);
+    }
+  }
+
+  /**
+   * Creates on the server each preset the module store holds, and empties
+   * the old records once every one is there or was refused for good. A
+   * failure that may pass leaves them for the next time the page opens.
+   */
+  async #move(signal: AbortSignal): Promise<void> {
+    const remember = this.#remember;
+    if (!((await remember.ready?.()) ?? true)) return;
+    if (remember.read(MOVED_KEY) === '1') return;
+    const ids = idsOf(remember.read(OLD_INDEX_KEY));
+    let done = true;
+    for (const id of ids) {
+      const draft = oldDraftOf(remember.read(oldPresetKey(id)));
+      if (!draft) continue;
+      try {
+        await this.#api.create(movedKey(id), draft, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // A preset the server will never take is left behind.
+        if (refusalOf(error) === 'failed') done = false;
+      }
+    }
+    if (!done || ids.length === 0) return;
+    remember.write(MOVED_KEY, '1');
+    remember.write(OLD_INDEX_KEY, '');
+    for (const id of ids) remember.write(oldPresetKey(id), '');
   }
 }

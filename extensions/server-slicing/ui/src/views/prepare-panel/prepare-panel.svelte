@@ -204,7 +204,10 @@
   );
   const choices = $derived(readChoices(remember.read(choicesKey(printer?.id))));
   const presetStore = new PresetStore(untrack(() => api));
-  const own = new UserPresets(untrack(() => remember));
+  const own = new UserPresets(
+    untrack(() => api.ownPresets),
+    untrack(() => remember),
+  );
   const printerPresets = $derived(presetStore.list?.printers ?? []);
   const autoPrinter = $derived(autoPrinterPreset(printer, printerPresets));
   // A printer preset chosen by hand, else the one the printer maps to.
@@ -435,16 +438,22 @@
     keep({ ...choices, [section]: id });
   };
 
-  const saveAs = (
+  const saveAs = async (
     section: SettingSection,
     name: string,
-  ): PresetRefusal | undefined => {
+  ): Promise<PresetRefusal | undefined> => {
     const chosen = chosenOf(section);
     if (!chosen.base) return 'name';
-    const saved = own.save(section, name, chosen.base, {
-      ...sectionOf(chosen.own?.values ?? {}, section),
-      ...sectionOf(choices.changes, section),
-    });
+    const saved = await own.save(
+      section,
+      name,
+      chosen.base,
+      {
+        ...sectionOf(chosen.own?.values ?? {}, section),
+        ...sectionOf(choices.changes, section),
+      },
+      controller.signal,
+    );
     if ('refused' in saved) return saved.refused;
     keep({
       ...choices,
@@ -457,18 +466,18 @@
   /** Why the last change of the person's own presets was not made. */
   let ownRefusal = $state<PresetRefusal>();
 
-  const saveInto = (section: SettingSection): void => {
+  const saveInto = async (section: SettingSection): Promise<void> => {
     const chosen = chosenOf(section);
     if (!chosen.own) return;
-    ownRefusal = own.update(chosen.own.id, {
-      ...chosen.own.values,
-      ...sectionOf(choices.changes, section),
-    });
+    ownRefusal = await own.update(
+      chosen.own.id,
+      { ...chosen.own.values, ...sectionOf(choices.changes, section) },
+      controller.signal,
+    );
     // The changes stay on the plate when the preset did not take them.
     if (!ownRefusal) keep({ ...choices, changes: withoutSection(section) });
   };
 
-  // A preset the core did not keep is gone the next time the page opens.
   const ownFault = $derived.by(() => {
     if (ownRefusal)
       return {
@@ -476,20 +485,14 @@
         title: t('slicer.presets.unsaved'),
         detail: t(`slicer.presets.refused.${ownRefusal}`),
       };
-    return own.unsaved()
-      ? {
-          code: undefined,
-          title: t('slicer.presets.unsaved'),
-          detail: t('slicer.presets.unsavedDetail'),
-        }
-      : undefined;
+    return own.fault;
   });
 
-  const removeOwn = (section: SettingSection): void => {
+  const removeOwn = async (section: SettingSection): Promise<void> => {
     const chosen = chosenOf(section);
     if (!chosen.own) return;
-    own.remove(chosen.own.id);
-    keep({ ...choices, [section]: chosen.base });
+    ownRefusal = await own.remove(chosen.own.id, controller.signal);
+    if (!ownRefusal) keep({ ...choices, [section]: chosen.base });
   };
 
   const backToVendor = (section: SettingSection): void => {
@@ -868,6 +871,7 @@
   onMount(() => {
     const { signal } = controller;
     void presetStore.load(signal);
+    void own.load(signal);
     // The list opens where it leaves the plate room: the workspace is at
     // least as wide as the container size its layout switches at (@4xl).
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -1259,12 +1263,14 @@
                 {t}
                 onSaveAs={(name: string) => saveAs(section, name)}
                 onSave={() => {
-                  saveInto(section);
+                  void saveInto(section);
                 }}
                 onRename={(name: string) =>
-                  chosen.own ? own.rename(chosen.own.id, name) : 'name'}
+                  chosen.own
+                    ? own.rename(chosen.own.id, name, controller.signal)
+                    : Promise.resolve('name' as const)}
                 onDelete={() => {
-                  removeOwn(section);
+                  void removeOwn(section);
                 }}
                 onReset={() => {
                   backToVendor(section);

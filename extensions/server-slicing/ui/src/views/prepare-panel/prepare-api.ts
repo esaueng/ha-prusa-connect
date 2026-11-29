@@ -14,7 +14,10 @@ import type {
   PresetList,
   PresetSelection,
   PresetValues,
+  ServerUserPreset,
   SlicerApi,
+  UserPresetDraft,
+  UserPresetList,
 } from '../../api';
 import type { Values } from '../../plate/presets';
 import type { QueueBlock } from '../../plate/printers';
@@ -96,6 +99,25 @@ export interface PrepareApi {
     selection: PresetSelection,
     signal: AbortSignal,
   ) => Promise<PresetValues>;
+  /**
+   * The person's own presets, which only that person reads or changes. A
+   * create carries a key of the client's: sent again with the same key, it
+   * answers the preset the first one made.
+   */
+  readonly ownPresets: {
+    readonly list: (signal: AbortSignal) => Promise<UserPresetList>;
+    readonly create: (
+      key: string,
+      draft: UserPresetDraft,
+      signal: AbortSignal,
+    ) => Promise<ServerUserPreset>;
+    readonly update: (
+      id: string,
+      draft: UserPresetDraft,
+      signal: AbortSignal,
+    ) => Promise<ServerUserPreset>;
+    readonly remove: (id: string, signal: AbortSignal) => Promise<void>;
+  };
   /** One job as it is now. */
   readonly job: (id: string, signal: AbortSignal) => Promise<Job>;
   /** A file from a storage, such as the G-code a job wrote. */
@@ -189,6 +211,10 @@ export const prepareOn = (
     | 'listPresets'
     | 'listCompatiblePresets'
     | 'readPresetValues'
+    | 'listUserPresets'
+    | 'createUserPreset'
+    | 'updateUserPreset'
+    | 'deleteUserPreset'
   >,
 ): PrepareApi => ({
   async destinations(signal) {
@@ -254,6 +280,17 @@ export const prepareOn = (
   },
   values(selection, signal) {
     return api.readPresetValues({ query: { ...selection } }, signal);
+  },
+  ownPresets: {
+    list: (signal) => api.listUserPresets({}, signal),
+    create: (key, draft, signal) =>
+      api.createUserPreset(
+        { header: { 'Idempotency-Key': key }, body: draft },
+        signal,
+      ),
+    update: (id, draft, signal) =>
+      api.updateUserPreset({ path: { id }, body: draft }, signal),
+    remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
   },
   job(id, signal) {
     return api.readJob({ path: { id } }, signal);

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PageClosed, PlateChanged } from '../../plate/sendable';
 import { prepareOn } from './prepare-api';
+import { noOwnPresets } from '../../test/presets';
 
 type Storages = Awaited<ReturnType<ModuleHost['client']['listDeviceStorages']>>;
 
@@ -56,6 +57,7 @@ const unused = {
     Promise.reject(new Error('printing reads no presets')),
   readPresetValues: () =>
     Promise.reject(new Error('printing reads no presets')),
+  ...noOwnPresets,
 };
 
 const request = {

@@ -499,7 +499,6 @@
   "slicer.presets.name": "Name",
   "slicer.presets.refused.full": "You keep 32 presets at most. Delete one first.",
   "slicer.presets.refused.name": "Give the preset a name of 1 to 60 characters.",
-  "slicer.presets.unsavedDetail": "The server did not keep the last change of your presets. It is gone when the page opens again.",
   "slicer.presets.unsaved": "Your preset was not saved",
   "slicer.presets.refused.reading": "Your presets are still being read. Try again in a moment.",
   "slicer.presets.refused.large": "The preset changes too many settings to be kept. Change fewer settings.",
@@ -1325,5 +1324,7 @@
   "slicer.ps.setting.wipe_tower_width.unit": "mm",
   "slicer.ps.setting.xy_size_compensation.label": "XY Size Compensation",
   "slicer.ps.setting.xy_size_compensation.tooltip": "The object will be grown/shrunk in the XY plane by the configured value (negative = inwards, positive = outwards). This might be useful for fine-tuning hole sizes.",
-  "slicer.ps.setting.xy_size_compensation.unit": "mm"
+  "slicer.ps.setting.xy_size_compensation.unit": "mm",
+  "slicer.presets.refused.invalid": "The server did not take the settings of this preset.",
+  "slicer.presets.refused.failed": "The server could not be reached. Try again."
 }
