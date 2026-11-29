@@ -133,9 +133,10 @@ copy, as PrusaSlicer writes it in `slic3rpe:custom_supports` and
 it, so the module checks it first. A job fails with
 `server-slicing/NOT_A_PROJECT` when the painting of a triangle does not read
 as PrusaSlicer 2.9 writes it. It fails the same way when the painting of one
-triangle is longer than 1 MiB or splits it more than 64 times. A painted
-modifier, negative volume or support volume fails the job too. The message
-names the object and the triangle.
+triangle is longer than 16 Mi digits, a safety cap far above any project's.
+The message names
+the object and the triangle. The painting of a modifier, a negative volume or
+a support volume is left out of the copy, as PrusaSlicer never slices with it.
 
 Every object of such a project is printed. A project that marks an object as
 not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer

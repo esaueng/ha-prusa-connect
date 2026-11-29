@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // PaintError reports support or seam painting that PrusaSlicer would
-// misread: an encoding TriangleSelector::deserialize does not read, or paint
-// on a triangle of a volume that is not a model part.
+// misread: an encoding TriangleSelector::deserialize does not read.
 type PaintError struct {
 	// Object is the id of the object in its model file, and Name its name
 	// from the model config, which may be empty.
@@ -58,12 +59,24 @@ type volumeKinds map[int][]volumeKind
 type volumeKind struct {
 	first, last int
 	part        bool
-	name        string
+}
+
+// partType reports whether ModelVolume::type_from_string of PrusaSlicer 2.9
+// (Model.cpp) reads a volume_type value as a model part. It reads "1" as a
+// modifier, as legacy projects wrote one, and any value it does not know,
+// "0" among them, as a model part.
+func partType(value string) bool {
+	switch value {
+	case "1", "NegativeVolume", "ParameterModifier", "SupportEnforcer", "SupportBlocker":
+		return false
+	}
+
+	return true
 }
 
 // kindsOf reads the type of every volume the way 3mf.cpp applies the
-// metadata: "modifier" set to 1 makes a modifier, and "volume_type" names
-// the type, the later entry winning.
+// metadata, in order: "modifier" set to 1 makes a modifier, and
+// "volume_type" sets the type type_from_string reads.
 func kindsOf(objects []configObject) (volumeKinds, map[int]string) {
 	kinds := volumeKinds{}
 	names := map[int]string{}
@@ -85,9 +98,7 @@ func kindsOf(objects []configObject) (volumeKinds, map[int]string) {
 						kind.part = false
 					}
 				case "volume_type":
-					kind.part = entry.Value == "ModelPart"
-				case "name":
-					kind.name = entry.Value
+					kind.part = partType(entry.Value)
 				}
 			}
 
@@ -100,6 +111,7 @@ func kindsOf(objects []configObject) (volumeKinds, map[int]string) {
 
 // partAt reports whether triangle index of the object is in a model part.
 // An object the model config does not divide into volumes is one model part.
+// A triangle no volume takes is no part: PrusaSlicer leaves it out.
 func (k volumeKinds) partAt(object, index int) bool {
 	volumes, ok := k[object]
 	if !ok || len(volumes) == 0 {
@@ -115,55 +127,65 @@ func (k volumeKinds) partAt(object, index int) bool {
 	return false
 }
 
-// checkModelPaint reads the triangles of every model file and refuses
-// support or seam painting PrusaSlicer would misread. The model config
-// divides the objects of the root model into volumes; an object of another
-// model file is one model part.
-func checkModelPaint(ctx context.Context, models []keptEntry, root string, objects []configObject) error {
+// paintAttribute is one support or seam painting attribute in a triangle's
+// tag as written, with the space before it.
+var paintAttribute = regexp.MustCompile(`\s+slic3rpe:custom_(?:supports|seam)\s*=\s*(?:"[^"]*"|'[^']*')`)
+
+// keepPartPaint checks the painting of every model file and takes it off the
+// triangles of a volume that is not a model part. PrusaSlicer reads paint on
+// a modifier or a support volume and never slices with it, and it saves a
+// project whose painted part became a modifier with its paint kept. The copy
+// leaves that paint out, so nothing but a model part's painting reaches the
+// slicer. The model config divides the objects of the root model into
+// volumes; an object of another model file is one model part.
+func keepPartPaint(ctx context.Context, models []keptEntry, root string, objects []configObject) error {
 	kinds, names := kindsOf(objects)
 
-	for _, model := range models {
-		var err error
+	for at, model := range models {
+		scan := paintScan{kinds: volumeKinds{}, names: map[int]string{}, strip: true}
 		if "/"+model.name == root {
-			err = scanPaint(ctx, bytes.NewReader(model.data), kinds, names)
-		} else {
-			err = scanPaint(ctx, bytes.NewReader(model.data), volumeKinds{}, map[int]string{})
+			scan.kinds, scan.names = kinds, names
 		}
 
-		if err != nil {
+		if err := scan.run(ctx, bytes.NewReader(model.data)); err != nil {
 			return err
+		}
+
+		if len(scan.cuts) > 0 {
+			models[at].data = cut(model.data, scan.cuts)
 		}
 	}
 
 	return nil
 }
 
-// checkArchivePaint is checkModelPaint over the entries of an archive, read
-// as they stream. A model config that does not read divides no object.
-func checkArchivePaint(ctx context.Context, a *archive, root string) error {
-	var objects []configObject
+// cut writes data again with the painting taken out of each tag named.
+func cut(data []byte, tags [][2]int64) []byte {
+	var out bytes.Buffer
 
-	for _, f := range a.zip.File {
-		if settingsKind(f.Name) != ps2ModelConfig {
-			continue
-		}
+	out.Grow(len(data))
 
-		data, err := readAll(ctx, f, a.limits.MaxMetadataBytes, "MaxMetadataBytes")
-		if err != nil {
-			return err
-		}
-
-		if objects, err = parsePrusaModelConfig(data); err != nil {
-			objects = nil
-		}
+	last := int64(0)
+	for _, tag := range tags {
+		out.Write(data[last:tag[0]])
+		out.Write(paintAttribute.ReplaceAll(data[tag[0]:tag[1]], nil))
+		last = tag[1]
 	}
 
-	kinds, names := kindsOf(objects)
+	out.Write(data[last:])
+
+	return out.Bytes()
+}
+
+// checkArchivePaint checks the painting of every model file of an archive,
+// read as it streams, on every triangle: PrusaSlicer reads the painting of
+// every volume as it loads the project.
+func checkArchivePaint(ctx context.Context, a *archive) error {
 	budget := a.limits.MaxModelBytes
 
 	for _, f := range a.zip.File {
-		name := strings.TrimPrefix(strings.ReplaceAll(f.Name, "\\", "/"), "/")
-		if !strings.HasSuffix(strings.ToLower(name), ".model") {
+		name := strings.ToLower(strings.ReplaceAll(f.Name, "\\", "/"))
+		if !strings.HasSuffix(name, ".model") {
 			continue
 		}
 
@@ -173,11 +195,8 @@ func checkArchivePaint(ctx context.Context, a *archive, root string) error {
 		}
 
 		limited := &io.LimitedReader{R: body, N: budget}
-		if name == strings.TrimPrefix(root, "/") {
-			err = scanPaint(ctx, limited, kinds, names)
-		} else {
-			err = scanPaint(ctx, limited, volumeKinds{}, map[int]string{})
-		}
+		scan := paintScan{kinds: volumeKinds{}, names: map[int]string{}}
+		err = scan.run(ctx, limited)
 
 		_ = body.Close() // a reader's Close reports nothing a read did not.
 
@@ -190,9 +209,18 @@ func checkArchivePaint(ctx context.Context, a *archive, root string) error {
 	return nil
 }
 
-// scanPaint checks the painted triangles of one model file. The names are
-// compared as PrusaSlicer's expat reader compares them, as written.
-func scanPaint(ctx context.Context, r io.Reader, kinds volumeKinds, names map[int]string) error {
+// paintScan reads the triangles of one model file. The names are compared
+// as PrusaSlicer's expat reader compares them, as written. With strip, the
+// painting of a triangle that is no model part is not checked; its tag goes
+// in cuts, by its place in the file.
+type paintScan struct {
+	kinds volumeKinds
+	names map[int]string
+	strip bool
+	cuts  [][2]int64
+}
+
+func (s *paintScan) run(ctx context.Context, r io.Reader) error {
 	dec := xml.NewDecoder(r)
 
 	object, index, tokens := 0, 0, 0
@@ -203,6 +231,8 @@ func scanPaint(ctx context.Context, r io.Reader, kinds volumeKinds, names map[in
 				return err //nolint:wrapcheck // the caller's own cancellation.
 			}
 		}
+
+		from := dec.InputOffset()
 
 		tok, err := dec.RawToken()
 		if errors.Is(err, io.EOF) {
@@ -223,13 +253,27 @@ func scanPaint(ctx context.Context, r io.Reader, kinds volumeKinds, names map[in
 			object = atoi(rawAttr(start, "", "id"))
 			index = 0
 		case "triangle":
-			if err = checkTriangle(start, object, index, kinds, names); err != nil {
+			if err = s.triangle(start, object, index, [2]int64{from, dec.InputOffset()}); err != nil {
 				return err
 			}
 
 			index++
 		}
 	}
+}
+
+// triangle checks one triangle, or with strip, notes the tag of a painted
+// one that is no model part.
+func (s *paintScan) triangle(start xml.StartElement, object, index int, tag [2]int64) error {
+	if !s.strip || s.kinds.partAt(object, index) {
+		return checkTriangle(start, object, index, s.names)
+	}
+
+	if slices.ContainsFunc(start.Attr, isPaint) {
+		s.cuts = append(s.cuts, tag)
+	}
+
+	return nil
 }
 
 func rawAttr(start xml.StartElement, prefix, local string) string {
@@ -242,11 +286,15 @@ func rawAttr(start xml.StartElement, prefix, local string) string {
 	return ""
 }
 
-func checkTriangle(start xml.StartElement, object, index int, kinds volumeKinds, names map[int]string) error {
+func isPaint(a xml.Attr) bool {
+	return a.Name.Space == paintPrefix && (a.Name.Local == "custom_supports" || a.Name.Local == "custom_seam")
+}
+
+func checkTriangle(start xml.StartElement, object, index int, names map[int]string) error {
 	seen := map[string]bool{}
 
 	for _, a := range start.Attr {
-		if a.Name.Space != paintPrefix || a.Name.Local != "custom_supports" && a.Name.Local != "custom_seam" {
+		if !isPaint(a) {
 			continue
 		}
 
@@ -269,11 +317,6 @@ func checkTriangle(start xml.StartElement, object, index int, kinds volumeKinds,
 
 		if err := checkPaintText(a.Value); err != nil {
 			return fail(err.Error())
-		}
-
-		if !kinds.partAt(object, index) {
-			return fail("the triangle belongs to a modifier, a negative volume or a support volume, " +
-				"and only a model part is painted")
 		}
 	}
 

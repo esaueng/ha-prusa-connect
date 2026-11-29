@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -122,8 +123,6 @@ func TestPaintOfPrusaSlicerReadsAndWritesBackTheSame(t *testing.T) {
 func TestPaintTextRefusesWhatPrusaSlicerMisreads(t *testing.T) {
 	t.Parallel()
 
-	deep := strings.Repeat("0", maxPaintDepth+1) + strings.Repeat("1", maxPaintDepth+1)
-
 	cases := []struct {
 		name, text string
 		want       error
@@ -136,7 +135,6 @@ func TestPaintTextRefusesWhatPrusaSlicerMisreads(t *testing.T) {
 		{"a split with no children", "1", errPaintShort},
 		{"a split with one child of two", "41", errPaintShort},
 		{"a digit after the last triangle", "44", errPaintTrailing},
-		{"deeper than the limit", deep, errPaintDeep},
 		{"longer than the limit", strings.Repeat("0", maxPaintText) + "1", errPaintLong},
 	}
 
@@ -159,7 +157,9 @@ func TestPaintTextTakesEachShapeOfSplit(t *testing.T) {
 		"481", "405", // one side split, on side 0 and on side 1
 		"4086", "480A", // two sides split, keeping side 1 and side 2
 		"84483", // three sides split
-		strings.Repeat("0", maxPaintDepth+1) + strings.Repeat("1", maxPaintDepth),
+		// 65 splits inside each other, which PrusaSlicer 2.9.6 saves again
+		// as it read them.
+		strings.Repeat("0", 66) + strings.Repeat("1", 65),
 	} {
 		if err := checkPaintText(text); err != nil {
 			t.Errorf("checkPaintText(%.20q) = %v", text, err)
@@ -173,5 +173,58 @@ func TestPaintTextTakesEachShapeOfSplit(t *testing.T) {
 		if back := encodePaintTree(tree); back != text {
 			t.Errorf("%.20q writes back as %.20q", text, back)
 		}
+	}
+}
+
+// fullSplit is a triangle split on three sides at every level down to depth,
+// with every leaf enforcing support, as get_triangle_as_string writes it.
+func fullSplit(depth int) string {
+	var nibbles []byte
+
+	var write func(int)
+
+	write = func(level int) {
+		if level == depth {
+			nibbles = append(nibbles, '4')
+
+			return
+		}
+
+		nibbles = append(nibbles, '3')
+		for range 4 {
+			write(level + 1)
+		}
+	}
+
+	write(0)
+	slices.Reverse(nibbles)
+
+	return string(nibbles)
+}
+
+// PrusaSlicer bounds neither the depth nor the length of a painting. It saves
+// again a triangle split 65 times inside itself, and one of 1,398,101
+// digits, as it read them. The check takes both, and a length only far above
+// any project's.
+func TestPaintTextTakesWhatPrusaSlicerSavesAgain(t *testing.T) {
+	t.Parallel()
+
+	long := fullSplit(10)
+	if len(long) != 1_398_101 {
+		t.Fatalf("the full split of depth 10 has %d digits", len(long))
+	}
+
+	for name, text := range map[string]string{
+		"65 splits deep":   strings.Repeat("0", 66) + strings.Repeat("1", 65),
+		"1,398,101 digits": long,
+		"200 splits deep":  strings.Repeat("0", 201) + strings.Repeat("1", 200),
+	} {
+		if err := checkPaintText(text); err != nil {
+			t.Errorf("%s: checkPaintText = %v", name, err)
+		}
+	}
+
+	if err := checkPaintText(strings.Repeat("0", maxPaintText) + "1"); !errors.Is(err, errPaintLong) {
+		t.Errorf("a painting of %d digits reads, and the cap is %d: %v", maxPaintText+1, maxPaintText, err)
 	}
 }
