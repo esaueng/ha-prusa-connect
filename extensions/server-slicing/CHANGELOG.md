@@ -8,7 +8,7 @@ What changed in this module, newest first. The top heading is the version
 
 ### Added
 
-- The Measure tool of the Slicing page measures between two picks on the objects: the distance, the angle between faces or edges, and the distance between parallel faces, from a corner to a face's plane or to an edge's line. A press near a corner or an edge snaps to it.
+- The Measure tool of the Slicing page measures between two picks on the objects: the distance, and the angle between faces or edges. It also gives the distance between parallel faces, and from a corner to a face's plane or an edge's line. A press near a corner or an edge snaps to it.
 - Arrange can turn parts in steps of 45° to fit more on the bed, with Turn parts to fit in the Arrange menu.
 
 ### Changed
