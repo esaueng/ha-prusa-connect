@@ -181,6 +181,12 @@ func Run(ctx context.Context, spec Spec, progress Progress) (Result, error) {
 	watched := watch(command, spec.MemoryBytes)
 	waitErr := command.Wait()
 	peak, overMemory := watched()
+
+	// The slicer is reaped, and a process it started that lived through the
+	// stop still holds its group. Signalling the group again ends it.
+	if overMemory || ctx.Err() != nil {
+		_ = sandbox.Stop(command) // a group that is gone already answers ESRCH
+	}
 	peak = max(peak, maxRSS(command.ProcessState))
 
 	stdout.flush()

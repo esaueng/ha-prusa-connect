@@ -9,7 +9,7 @@
 #   text     write a text G-code file
 #   nothing  print what PrusaSlicer prints for an empty bed, write nothing
 #   fail     print an error and stop with status 1
-#   hang     wait until it is stopped
+#   hang     print its process id, then wait until it is stopped
 #   empty    write an empty file
 #   args     write its own arguments into the output, one per line
 out=""
@@ -45,6 +45,7 @@ fail)
 	exit 1
 	;;
 hang)
+	echo "pid $$"
 	sleep 60
 	;;
 empty)

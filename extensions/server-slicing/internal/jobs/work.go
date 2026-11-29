@@ -58,12 +58,12 @@ func (m *Manager) work(parent context.Context, id string) {
 
 	dir := filepath.Join(m.dir, workDir, id)
 
-	defer func() {
-		_ = os.RemoveAll(dir)         // the job's scratch files; the result is in the storage
-		_ = os.Remove(m.uploadOf(id)) // an uploaded project is kept only until its job ends
-	}()
-
 	result, err := m.slice(ctx, held, dir)
+
+	// The job's files go before it reads as ended, so a page that sees it end
+	// finds nothing of it left on disk. The result is in the storage.
+	_ = os.RemoveAll(dir)         // scratch files; nothing reads them again
+	_ = os.Remove(m.uploadOf(id)) // an uploaded project is kept only until its job ends
 
 	m.mu.Lock()
 	delete(m.cancels, id)

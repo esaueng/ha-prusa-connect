@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.19.0 - 2026-11-29
+
+### Fixed
+
+- A canceled job stopped the slicer, but a process the slicer was starting at that moment could keep running. The job then took five more seconds to end. A cancel now stops every process of the slicer, and the job reads as ended only once its files are removed.
+
 ## 0.18.0 - 2026-11-29
 
 ### Added
