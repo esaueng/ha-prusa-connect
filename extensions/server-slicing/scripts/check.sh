@@ -270,7 +270,10 @@ step "the core and the demo build" sh -c \
 # writes a small binary G-code file, so the run needs no download. The path is
 # absolute, as the setting takes one.
 STAND_IN=$ROOT/$MODULE_DIR/testdata/fake-slicer.sh
-printf '{"local_binaries":["%s"],"github_releases":false}\n' "$STAND_IN" > "$WORK/settings.json"
+# The saved profile gives a person's own preset a base to be made over.
+printf '{"local_binaries":["%s"],"github_releases":false,"stl_profiles":{"gate":"%s"}}\n' "$STAND_IN" \
+	'printer_technology = FFF\nbed_shape = 0x0,200x0,200x200,0x200\nmax_print_height = 200\nnozzle_diameter = 0.4\ngcode_flavor = marlin2\nfilament_type = PLA\nlayer_height = 0.2\n' \
+	> "$WORK/settings.json"
 
 # -approve grants the data directory and the permissions module.yaml lists:
 # the viewer role, which reaches read_storage, and write_storage on the
@@ -502,6 +505,31 @@ scopes() {
 		{ echo "an operate token installing answered $status" >&2; cat "$WORK/scoped.json" >&2; return 1; }
 }
 
+
+# own_preset saves a preset of the person's own through the host, as the
+# Slicing page does: a put of an id it chose makes it, the same put again
+# makes nothing more, and a put after the delete makes nothing.
+own_preset() {
+	preset='{"kind":"print","name":"Gate","base":"profile:gate","values":{"perimeters":"4"}}'
+	put() {
+		curl -sS -o "$WORK/preset.json" -w '%{http_code}' -b "$WORK/cookies" -X PUT \
+			"$BASE_URL$MOUNT/user-presets/gate-preset" -H 'content-type: application/json' -d "$preset"
+	}
+
+	status=$(put)
+	[ "$status" = 201 ] || { echo "the first put answered $status" >&2; cat "$WORK/preset.json" >&2; return 1; }
+	status=$(put)
+	[ "$status" = 200 ] || { echo "the same put again answered $status" >&2; cat "$WORK/preset.json" >&2; return 1; }
+	curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/user-presets" > "$WORK/presets.json" || return 1
+	[ "$(grep -o '"id":"gate-preset"' "$WORK/presets.json" | wc -l | tr -d ' ')" = 1 ] ||
+		{ cat "$WORK/presets.json" >&2; return 1; }
+	status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$WORK/cookies" -X DELETE \
+		"$BASE_URL$MOUNT/user-presets/gate-preset")
+	[ "$status" = 204 ] || { echo "the delete answered $status" >&2; return 1; }
+	status=$(put)
+	[ "$status" = 410 ] || { echo "a put after the delete answered $status" >&2; cat "$WORK/preset.json" >&2; return 1; }
+}
+
 start_demo
 step "the demo serves" ready
 step "the demo prints an account to sign in with" read_password
@@ -521,6 +549,7 @@ step "the module slices the project's second bed into the storage" slice
 step "the G-code is read back from the storage" read_back
 step "a version no manifest offers is refused" not_offered
 step "a read token reads, and an operate token installs nothing" scopes
+step "a preset of the person's own is saved through the host by its id" own_preset
 
 stop_demo
 

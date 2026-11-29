@@ -18,7 +18,6 @@ import type { Job } from '../../api';
 import { type PrepareApi, prepareOn } from './prepare-api';
 import {
   assembledFile,
-  bed,
   charlie,
   failingBatch,
   failingFiles as failing,
@@ -27,7 +26,6 @@ import {
   memory,
   modelFile,
   placedJob,
-  profileSettings,
   slicedJob,
   testPrepare,
   xl,
@@ -39,6 +37,13 @@ import {
 } from '../../plate/print-settings';
 import { storeKey } from '../../remembered.svelte';
 import { StateBackend } from '../../test/module-state';
+import {
+  CORE_ONE,
+  MK4S,
+  OwnPresetServer,
+  presetOperations,
+  XL,
+} from '../../test/presets';
 import { readMeshFile } from './mesh-import';
 import PreparePanel from './prepare-panel.svelte';
 
@@ -48,6 +53,10 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   read: vi.fn(more.read ?? testPrepare.read),
   save: vi.fn(more.save ?? testPrepare.save),
   submit: vi.fn(more.submit ?? testPrepare.submit),
+  presets: vi.fn(more.presets ?? testPrepare.presets),
+  compatible: vi.fn(more.compatible ?? testPrepare.compatible),
+  values: vi.fn(more.values ?? testPrepare.values),
+  ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),
@@ -55,15 +64,8 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   enqueue: vi.fn(more.enqueue ?? testPrepare.enqueue),
 });
 
-const xlBed = { min_x: 0, min_y: 0, max_x: 360, max_y: 360, height: 360 };
-
 const props = (api: PrepareApi, more: Record<string, unknown> = {}) => ({
   api,
-  beds: { 'core-one-petg': bed, 'xl-pla': xlBed },
-  profileSettings: {
-    ...profileSettings,
-    'xl-pla': { filament_type: 'PLA', layer_height_mm: 0.2 },
-  },
   hasSlicer: true,
   devices: [henry, charlie, xl],
   remember: memory(),
@@ -97,8 +99,12 @@ describe('the build-plate workspace', () => {
     await expect.element(page.getByText('Printing on Henry')).toBeVisible();
     expect(api.submit).toHaveBeenCalledWith(
       expect.objectContaining({
-        profile: 'core-one-petg',
-        settings: undefined,
+        presets: {
+          printer: CORE_ONE,
+          print: 'vendor:0.20mm SPEED @COREONE',
+          filament: 'vendor:Prusament PLA @COREONE',
+        },
+        overrides: {},
       }),
       expect.any(AbortSignal),
     );
@@ -360,22 +366,21 @@ describe('the build-plate workspace', () => {
     await render(PreparePanel, { props: props(api, { remember }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('print-settings').click();
+    await page.getByTestId('settings-toggle').click();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
     await page.getByRole('button', { name: 'One wall more' }).click();
-    await userEvent.keyboard('{Escape}');
 
     await page
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({
-      supports: 'everywhere',
-      walls: 3,
+    expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
+      support_material: '1',
+      perimeters: '3',
     });
     expect(api.print).not.toHaveBeenCalled();
-    expect(remember.read('plate.choices.henry')).toContain('"walls":3');
+    expect(remember.read('plate.choices.henry')).toContain('"perimeters":"3"');
   });
 
   it('opens again with the printer and the settings it was left with', async () => {
@@ -390,13 +395,12 @@ describe('the build-plate workspace', () => {
 
     await page.getByTestId('printer-picker').click();
     await page.getByRole('menuitemradio', { name: /Charlie/u }).click();
-    await page.getByTestId('print-settings').click();
+    await page.getByTestId('settings-toggle').click();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
     await page.getByRole('button', { name: 'One wall more' }).click();
-    await userEvent.keyboard('{Escape}');
     await expect
       .poll(() => core.records.get(storeKey(choicesKey('charlie'))))
-      .toMatch(/"walls":3/u);
+      .toMatch(/"perimeters":"3"/u);
     await core.settled();
     expect(core.records.get(storeKey(PRINTER_KEY))).toBe('charlie');
     expect(core.refused).toEqual([]);
@@ -416,9 +420,9 @@ describe('the build-plate workspace', () => {
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({
-      supports: 'everywhere',
-      walls: 3,
+    expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
+      support_material: '1',
+      perimeters: '3',
     });
   });
 
@@ -445,13 +449,15 @@ describe('the build-plate workspace', () => {
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({ walls: 5 });
+    expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
+      perimeters: '5',
+    });
     await core.settled();
     for (const printer of ['charlie', 'henry'])
       expect(
         readChoices(String(core.records.get(storeKey(choicesKey(printer)))))
-          .settings,
-      ).toEqual({ walls: 5 });
+          .changes,
+      ).toEqual({ perimeters: '5' });
   });
 
   it('keeps an edit made before the stored settings arrive, and the stored ones it left alone', async () => {
@@ -467,9 +473,8 @@ describe('the build-plate workspace', () => {
     await render(PreparePanel, { props: props(api, { remember: remembered }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('print-settings').click();
+    await page.getByTestId('settings-toggle').click();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
-    await userEvent.keyboard('{Escape}');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(core.writes).toEqual([]);
 
@@ -478,17 +483,17 @@ describe('the build-plate workspace', () => {
       .poll(
         () =>
           readChoices(String(core.records.get(storeKey(choicesKey('henry')))))
-            .settings,
+            .changes,
       )
-      .toEqual({ supports: 'everywhere', walls: 5 });
+      .toEqual({ support_material: '1', perimeters: '5' });
     await page
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].settings).toEqual({
-      supports: 'everywhere',
-      walls: 5,
+    expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
+      support_material: '1',
+      perimeters: '5',
     });
   });
 
@@ -545,38 +550,40 @@ describe('the build-plate workspace', () => {
     await expect.element(status()).toMatchTextContent('Charlie');
   });
 
-  it("drops every stored setting when the profile's are chosen before they are read", async () => {
+  it('drops every change of the plate with Reset all', async () => {
     const core = new StateBackend();
     core.records.set(
       storeKey(choicesKey('henry')),
-      JSON.stringify({ storage: 'local', settings: { walls: 5 } }),
+      JSON.stringify({ storage: 'local', changes: { perimeters: '5' } }),
     );
-    const release = core.holdReads();
-    const { remembered } = core.connect();
+    const { remembered } = await core.open();
     const api = recording();
     await page.viewport(1440, 900);
     await render(PreparePanel, { props: props(api, { remember: remembered }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('print-settings').click();
-    await page.getByRole('radio', { name: 'Everywhere' }).click();
-    await page
-      .getByRole('button', { name: "Use the profile's settings" })
-      .click();
-    await userEvent.keyboard('{Escape}');
-
-    release();
+    await page.getByTestId('settings-toggle').click();
+    await expect
+      .element(page.getByTestId('settings-drawer'))
+      .toMatchTextContent('1 setting changed');
+    await page.getByRole('button', { name: 'Reset all' }).click();
     await expect
       .poll(() =>
         readChoices(String(core.records.get(storeKey(choicesKey('henry'))))),
       )
-      .toEqual({ profile: undefined, storage: 'local', settings: {} });
+      .toEqual({
+        storage: 'local',
+        printer: undefined,
+        print: undefined,
+        filament: undefined,
+        changes: {},
+      });
     await page
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].settings).toBe(undefined);
+    expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({});
   });
 
   it('says so when the printer chosen could not be saved', async () => {
@@ -733,29 +740,35 @@ describe('what the review found', () => {
     expect(api.print).not.toHaveBeenCalled();
   });
 
-  it('shows and slices with the one profile the bed was matched to', async () => {
+  it("maps each printer to its model's printer preset and slices with the presets that fit it", async () => {
     const api = recording();
     const remember = memory();
-    remember.write('plate.printer', 'xl');
     await page.viewport(1440, 900);
     await render(PreparePanel, { props: props(api, { remember }) });
     await expect.element(status()).toMatchTextContent('1 part');
+    await expect.poll(() => api.compatible.mock.calls[0]?.[0]).toBe(CORE_ONE);
 
+    await page.getByTestId('printer-picker').click();
+    await page.getByRole('menuitemradio', { name: /Xavier/u }).click();
+    await expect.poll(() => api.compatible.mock.calls.at(-1)?.[0]).toBe(XL);
+    // The XL preset's bed is 360 mm square.
     await expect
-      .element(page.getByTestId('print-settings'))
-      .toMatchTextContent('PLA');
-    await page.getByTestId('print-settings').click();
-    await expect
-      .element(page.getByLabelText('Material'))
-      .toMatchTextContent('PLA · xl-pla');
-    await userEvent.keyboard('{Escape}');
-
+      .element(status())
+      .toMatchTextContent('Xavier · bed 360 × 360 mm');
     await page
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await page.getByRole('menuitem', { name: 'Slice only' }).click();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
-    expect(api.submit.mock.calls[0]?.[0].profile).toBe('xl-pla');
+    expect(api.submit.mock.calls[0]?.[0].presets).toEqual({
+      printer: XL,
+      print: 'vendor:0.20mm SPEED @XLIS',
+      filament: 'vendor:Prusament PLA @XLIS',
+    });
+    // Charlie is an MK4S.
+    await page.getByTestId('printer-picker').click();
+    await page.getByRole('menuitemradio', { name: /Charlie/u }).click();
+    await expect.poll(() => api.compatible.mock.calls.at(-1)?.[0]).toBe(MK4S);
   });
 
   it('adds every file dropped together and names each one it cannot read', async () => {
@@ -956,6 +969,7 @@ describe('what the second re-check found', () => {
           readJob: () => Promise.resolve(slicedJob),
           checkPrintQueue,
           enqueueJob,
+          ...presetOperations,
         }),
         destinations: testPrepare.destinations,
         read: testPrepare.read,
@@ -1022,6 +1036,7 @@ describe('what the second re-check found', () => {
           readJob: () => Promise.resolve(slicedJob),
           checkPrintQueue: () => Promise.resolve(undefined),
           enqueueJob: () => Promise.reject(new Error('printing queues no job')),
+          ...presetOperations,
         },
       ),
       destinations: testPrepare.destinations,

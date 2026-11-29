@@ -8,6 +8,7 @@ import {
   printerStateOf,
   STATE_PATH,
   textAt,
+  toolsOf,
 } from '@prusa/connect-ui/domain';
 
 import { START_PRINT_VERB } from '@prusa/connect-ui/data';
@@ -30,10 +31,44 @@ export interface PrinterChoice {
   readonly bed: STLBed | undefined;
   /** The printer takes prints and this person may start one. */
   readonly mayPrint: boolean;
+  /**
+   * The nozzle of the printer's one tool: its diameter in mm and whether it
+   * is a high-flow one, each when the printer says. Undefined for a printer
+   * that reports more than one tool, a disabled one too, or no tool 0.
+   */
+  readonly nozzle: ToolNozzle | undefined;
+}
+
+/** What a printer reports about the nozzle of a tool. */
+export interface ToolNozzle {
+  readonly mm: number | undefined;
+  readonly highFlow: boolean | undefined;
 }
 
 /** The fleet's rows carry no live telemetry, so material is read from the snapshot. */
 const SNAPSHOT_ONLY = { value: (): undefined => undefined };
+
+/** A path of one tool's tree, as `toolsOf` reads it, with the tool's number. */
+const TOOL_PATH = /^\/tools\/(0|[1-9]\d*)\//u;
+
+/**
+ * The nozzle of a printer of one tool. The tools are counted before the
+ * disabled ones are left out, so an XL whose other tools are disabled is
+ * still a printer of several tools.
+ */
+const oneNozzleOf = (device: Device): ToolNozzle | undefined => {
+  const reported = new Set(
+    Object.keys(device.state).flatMap((path) => {
+      const tool = TOOL_PATH.exec(path)?.[1];
+      return tool === undefined ? [] : [tool];
+    }),
+  );
+  if (reported.size !== 1 || !reported.has('0')) return undefined;
+  const tool = toolsOf(SNAPSHOT_ONLY, device).find((one) => one.index === 0);
+  return tool
+    ? { mm: tool.features.diameter, highFlow: tool.features.highFlow }
+    : undefined;
+};
 
 export const printerChoiceOf = (device: Device): PrinterChoice => {
   const state = device.connected
@@ -64,6 +99,7 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
     mayPrint:
       (device.capabilities ?? []).includes(START_PRINT_VERB) &&
       (device.verbs ?? []).includes(START_PRINT_VERB),
+    nozzle: oneNozzleOf(device),
   };
 };
 

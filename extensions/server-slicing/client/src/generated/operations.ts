@@ -8,13 +8,16 @@ import type { operations } from "./module-api.js";
 export const operationTable = {
   "cancel-job": { id: "cancel-job", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}/cancel", response: "json", anonymous: false },
   "check-print-queue": { id: "check-print-queue", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/print-queue/{device}", response: "none", anonymous: false },
+  "delete-user-preset": { id: "delete-user-preset", method: "DELETE", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets/{id}", response: "none", anonymous: false },
   "enqueue-job": { id: "enqueue-job", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}/enqueue", body: "application/json", response: "json", anonymous: false },
   "install-slicer": { id: "install-slicer", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/install", body: "application/json", response: "json", anonymous: false },
   "list-compatible-presets": { id: "list-compatible-presets", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/compatible", response: "json", anonymous: false },
   "list-jobs": { id: "list-jobs", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs", response: "json", anonymous: false },
   "list-presets": { id: "list-presets", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets", response: "json", anonymous: false },
   "list-slicers": { id: "list-slicers", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers", response: "json", anonymous: false },
+  "list-user-presets": { id: "list-user-presets", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets", response: "json", anonymous: false },
   "pin-slicer": { id: "pin-slicer", method: "PUT", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/default", body: "application/json", response: "json", anonymous: false },
+  "put-user-preset": { id: "put-user-preset", method: "PUT", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets/{id}", body: "application/json", response: "json", anonymous: false },
   "read-job": { id: "read-job", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}", response: "json", anonymous: false },
   "read-preset-values": { id: "read-preset-values", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/values", response: "json", anonymous: false },
   "read-status": { id: "read-status", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/status", response: "json", anonymous: false },
@@ -46,6 +49,18 @@ export interface Operations {
   checkPrintQueue(
     request: {
       path: operations["check-print-queue"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<void>;
+
+  /**
+   * DELETE /api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets/{id}
+   *
+   * Delete a preset of your own
+   */
+  deleteUserPreset(
+    request: {
+      path: operations["delete-user-preset"]["parameters"]["path"];
     },
     signal?: AbortSignal,
   ): Promise<void>;
@@ -122,6 +137,16 @@ export interface Operations {
   ): Promise<operations["list-slicers"]["responses"][200]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets
+   *
+   * Your own presets
+   */
+  listUserPresets(
+    request?: Record<string, never>,
+    signal?: AbortSignal,
+  ): Promise<operations["list-user-presets"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * PUT /api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/default
    *
    * Choose the version a job gets
@@ -132,6 +157,20 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["pin-slicer"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * PUT /api/v1/modules/com.github.aux.prusa3d.server-slicing/user-presets/{id}
+   *
+   * Save a preset of your own
+   */
+  putUserPreset(
+    request: {
+      path: operations["put-user-preset"]["parameters"]["path"];
+      query?: operations["put-user-preset"]["parameters"]["query"];
+      body: NonNullable<operations["put-user-preset"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["put-user-preset"]["responses"][200]["content"]["application/json"] | operations["put-user-preset"]["responses"][201]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}
@@ -221,13 +260,16 @@ export function bindOperations(transport: Transport): Operations {
   return {
     cancelJob: (request, signal) => transport.call(operationTable["cancel-job"], request, signal),
     checkPrintQueue: (request, signal) => transport.call(operationTable["check-print-queue"], request, signal),
+    deleteUserPreset: (request, signal) => transport.call(operationTable["delete-user-preset"], request, signal),
     enqueueJob: (request, signal) => transport.call(operationTable["enqueue-job"], request, signal),
     installSlicer: (request, signal) => transport.call(operationTable["install-slicer"], request, signal),
     listCompatiblePresets: (request, signal) => transport.call(operationTable["list-compatible-presets"], request, signal),
     listJobs: (request = {}, signal) => transport.call(operationTable["list-jobs"], request, signal),
     listPresets: (request = {}, signal) => transport.call(operationTable["list-presets"], request, signal),
     listSlicers: (request = {}, signal) => transport.call(operationTable["list-slicers"], request, signal),
+    listUserPresets: (request = {}, signal) => transport.call(operationTable["list-user-presets"], request, signal),
     pinSlicer: (request, signal) => transport.call(operationTable["pin-slicer"], request, signal),
+    putUserPreset: (request, signal) => transport.call(operationTable["put-user-preset"], request, signal),
     readJob: (request, signal) => transport.call(operationTable["read-job"], request, signal),
     readPresetValues: (request, signal) => transport.call(operationTable["read-preset-values"], request, signal),
     readStatus: (request = {}, signal) => transport.call(operationTable["read-status"], request, signal),

@@ -86,6 +86,12 @@ export interface Remembered extends ListingStore {
    */
   unsaved?(name: string): boolean;
   /**
+   * Resolves once the store has read the person's records, true when it read
+   * them and false when it could not. Absent on a store that never reads,
+   * such as one held in memory.
+   */
+  ready?(): Promise<boolean>;
+  /**
    * True until the store has read the person's records, or found it could
    * not. What the page draws meanwhile may not be what the person kept.
    */
@@ -150,19 +156,22 @@ export class ModuleRecords implements Remembered {
   #reading = $state(true);
   /** The first read failed, so the held changes are never written. */
   #unread = $state(false);
+  /** The first read, and whether it read the records. */
+  readonly #read: Promise<boolean>;
 
   constructor(store: ScopedStore) {
     this.#store = store;
     const read = this.#store.ready?.();
     if (!read) {
       this.#reading = false;
+      this.#read = Promise.resolve(true);
       return;
     }
-    void read.then(() => {
+    this.#read = read.then(() => {
       this.#reading = false;
       if (readFailed(this.#store)) {
         this.#unread = true;
-        return;
+        return false;
       }
       const waiting = this.#waiting;
       this.#waiting = {};
@@ -173,7 +182,12 @@ export class ModuleRecords implements Remembered {
         );
         if (text !== null) this.#put(name, text);
       }
+      return true;
     });
+  }
+
+  ready(): Promise<boolean> {
+    return this.#read;
   }
 
   get reading(): boolean {

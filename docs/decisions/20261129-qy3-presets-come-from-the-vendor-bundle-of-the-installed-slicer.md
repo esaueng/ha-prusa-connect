@@ -30,7 +30,7 @@ page gets its presets and what a job may change over them.
 5. Never offer a preset whose condition the module cannot parse or evaluate, and log it once. PrusaSlicer offers such a preset, but the module cannot know that it fits.
 6. Name a vendor preset `vendor:<name>` and a saved profile `profile:<name>`.
 7. Split each saved profile of `stl_profiles` into a printer, a print and a filament preset, by the option lists of `Preset.cpp`. The three together slice exactly as the profile does. A saved profile is shared and only an administrator changes it, in the module's settings. A job that names `profile` and `settings` is sliced as before.
-8. Keep a person's own presets in the module store of that person, as a base preset and the settings changed over it. The server never reads them: a job names the base presets and sends the changed settings as `overrides`.
+8. Keep a person's own presets on the server, in a file of the module's data directory, as a base preset and the settings changed over it. Only the person who made one reads or changes it, and an administrator sees none. Hold each to rule 9 and to a base of its kind in the catalog of the slicer a job with presets takes. The client names each preset, and a put of an id makes the preset or writes over the person's own, so a retry is the same write. Make a preset and count the person's presets, at most 32, in one step. Remember the last 256 ids each person deleted, and make none of them again. A job still names the base presets and sends the settings as `overrides`. Move each preset a person kept in the module store as `moved-<old id>`, create-only, so a late move changes nothing the person edited since. Empty its record only once the server has that id or says it was deleted. Write a plate's choice of a moved preset to the new id, and drop a choice of a deleted one.
 9. Take an override only for a setting of a print or filament preset that is a number, a switch or a choice. Never take text, which is where G-code, scripts, file names and notes are, and never a printer setting. Check each value against PrusaSlicer's definition, and an extruder number against the printer's extruders.
 10. Slice a job with presets with the slicer whose bundle checked it, and check the presets again when it runs.
 11. Write the config as the printer, the print, the filament and the overrides, in that order. Drop `inherits`, `alias`, `renamed_from`, the compatibility settings and `post_process`. Write a per-extruder setting once for each extruder, and set `printer_settings_id`, `print_settings_id` and `filament_settings_id`.
@@ -46,6 +46,8 @@ page gets its presets and what a job may change over them.
 | `TestEverySafeSettingIsANumberASwitchOrAChoiceOfAPrintOrFilament` | rule 9, over every setting of the table |
 | `TestASavedProfileIsThreePresetsThatMakeItWholeAgain` | rule 7 |
 | `TestTheRealSlicerSlicesAPlateWithPresetsAndOverrides` | rules 10 and 11, through a real PrusaSlicer and its G-code |
+| `TestCreatesAtTheLastPlaceMakeOnePreset`, `TestAWriteSentAgainIsTheSameWrite`, `TestADeletedPresetIsNotMadeAgain` | rule 8: one step, a retry makes nothing twice, and a deleted preset stays deleted |
+| `TestAPersonCannotReadOrChangeAnothersPresets`, `TestAPresetIsHeldToThePresetsAndTheSettingsAJobTakes` | rule 8: the owner alone, and rule 9 for a person's preset |
 
 The tests against PrusaSlicer skip on a machine without one.
 `PRUSASLICER_BINARY` names one for the first two, and `SLICER_INTEGRATION=1`
@@ -58,7 +60,7 @@ with `SLICER_BINARY` runs the last.
 | Ask the PrusaSlicer command line which presets fit, on each request | A second for each printer, a data folder with the models installed, and no saved profiles. |
 | Keep a copy of the bundle in the module | It drifts from the slicer that slices, and the module would offer presets that slicer does not have. |
 | Shared presets of every person in the module's settings | Only an administrator may write those settings, so every person who saves a preset would need to be one. |
-| A person's presets on the server | The module's process cannot read the per-person store, and a store of its own needs a permission model of its own. |
+| A person's presets in that person's module store | A preset and the list of presets were two records, and one could be kept without the other. |
 | A hand-written list of the settings a job may change | It differs from the slicer as soon as PrusaSlicer adds a setting. |
 
 ## open items

@@ -15,10 +15,20 @@ import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { PlateFlow, type PlateInput, signatureOf } from './plate-flow.svelte';
 import { writeProject } from './project-3mf';
 import { type SendSnapshot } from './sendable';
+import { noOwnPresets, OwnPresetServer } from '../test/presets';
 
 const geometry = new BoxGeometry(10, 20, 30);
 
-const inputOf = (x = 50, settings?: PlateInput['settings']): PlateInput => {
+const SELECTION = {
+  printer: 'vendor:Prusa CORE One HF0.4 nozzle',
+  print: 'vendor:0.20mm SPEED @COREONE',
+  filament: 'vendor:Prusament PLA @COREONE',
+};
+
+const inputOf = (
+  x = 50,
+  overrides: PlateInput['overrides'] = {},
+): PlateInput => {
   const meshes = [
     {
       id: 'part-1',
@@ -47,8 +57,8 @@ const inputOf = (x = 50, settings?: PlateInput['settings']): PlateInput => {
         })),
       ),
     storage: 'local',
-    profile: 'core-one-petg',
-    settings,
+    presets: SELECTION,
+    overrides,
   };
 };
 
@@ -77,6 +87,10 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   read: vi.fn(more.read ?? testPrepare.read),
   save: vi.fn(more.save ?? testPrepare.save),
   submit: vi.fn(more.submit ?? testPrepare.submit),
+  presets: vi.fn(more.presets ?? testPrepare.presets),
+  compatible: vi.fn(more.compatible ?? testPrepare.compatible),
+  values: vi.fn(more.values ?? testPrepare.values),
+  ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),
@@ -91,7 +105,7 @@ describe('slicing and printing the plate', () => {
       job: vi.fn(() => Promise.resolve(answers.shift() ?? slicedJob)),
     });
     const flow = new PlateFlow(api, new AbortController().signal, 1);
-    const input = inputOf(50, { infill_percent: 30 });
+    const input = inputOf(50, { fill_density: '30%' });
 
     await expect(
       flow.print(input, henryPrinter, unchangedFor(input)),
@@ -104,8 +118,8 @@ describe('slicing and printing the plate', () => {
       {
         storage: 'local',
         path: name,
-        profile: 'core-one-petg',
-        settings: { infill_percent: 30 },
+        presets: SELECTION,
+        overrides: { fill_density: '30%' },
       },
       expect.any(AbortSignal),
     );
@@ -152,7 +166,7 @@ describe('slicing and printing the plate', () => {
     expect(api.submit).toHaveBeenCalledTimes(1);
 
     // New settings slice again from the STL already saved.
-    await flow.slice(inputOf(50, { walls: 4 }));
+    await flow.slice(inputOf(50, { perimeters: '4' }));
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(api.submit).toHaveBeenCalledTimes(2);
 
@@ -203,7 +217,7 @@ describe('slicing and printing the plate', () => {
     };
     for (const now of [
       { ...pressed, plate: signatureOf(inputOf(60)) },
-      { ...pressed, plate: signatureOf(inputOf(50, { walls: 4 })) },
+      { ...pressed, plate: signatureOf(inputOf(50, { perimeters: '4' })) },
       { ...pressed, plate: `${pressed.plate} on a 100 × 100 bed` },
       { ...pressed, action: 'queue' as const },
       { ...pressed, printer: 'xl' },
@@ -403,6 +417,11 @@ describe('a print that goes stale before the slice is done', () => {
         readJob: () => Promise.resolve(slicedJob),
         checkPrintQueue: () => Promise.reject(new Error('no queue here')),
         enqueueJob: () => Promise.reject(new Error('no queue here')),
+        listPresets: () => Promise.reject(new Error('no presets here')),
+        listCompatiblePresets: () =>
+          Promise.reject(new Error('no presets here')),
+        readPresetValues: () => Promise.reject(new Error('no presets here')),
+        ...noOwnPresets,
       }).save,
     };
     const flow = new PlateFlow(api, new AbortController().signal, 1);
@@ -430,6 +449,11 @@ describe('a print that goes stale before the slice is done', () => {
         readJob: () => Promise.resolve(slicedJob),
         checkPrintQueue: () => Promise.reject(new Error('no queue here')),
         enqueueJob: () => Promise.reject(new Error('no queue here')),
+        listPresets: () => Promise.reject(new Error('no presets here')),
+        listCompatiblePresets: () =>
+          Promise.reject(new Error('no presets here')),
+        readPresetValues: () => Promise.reject(new Error('no presets here')),
+        ...noOwnPresets,
       }).print,
     };
     const flow = new PlateFlow(api, new AbortController().signal, 1);
@@ -457,7 +481,7 @@ describe('adding the plate to a printer queue', () => {
   it('does not enqueue if the plate, settings, printer, or its bed changed during slicing', async () => {
     for (const changed of [
       { ...pressed, plate: signatureOf(inputOf(60)) },
-      { ...pressed, plate: signatureOf(inputOf(50, { walls: 4 })) },
+      { ...pressed, plate: signatureOf(inputOf(50, { perimeters: '4' })) },
       { ...pressed, printer: 'xl' },
       { ...pressed, plate: `${pressed.plate}/new-bed` },
       { ...pressed, sendable: false },

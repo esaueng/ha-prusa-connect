@@ -169,6 +169,32 @@ describe('selecting', () => {
     expect(plate.selected.length).toBe(0);
     plate.dispose();
   });
+
+  // A press on a part of a selection kept the selection and left no part to
+  // edit, so a person cleared the selection before editing another object.
+  it('edits the part pressed last, even inside a selection of several', () => {
+    const plate = plateOf();
+    const a = placed(plate, [30, 30]);
+    const b = placed(plate, [100, 30]);
+
+    plate.selectAll();
+    expect(plate.editing).toBeUndefined();
+    plate.press(b.id, false);
+    expect(plate.selected.length).toBe(2);
+    expect(plate.editing).toBe(b.id);
+    plate.press(a.id, false);
+    expect(plate.editing).toBe(a.id);
+    // Shift takes the part pressed out, and the one left is edited.
+    plate.press(a.id, true);
+    expect([...plate.selected]).toEqual([b.id]);
+    expect(plate.editing).toBe(b.id);
+    // A row of the object list selects its object alone.
+    plate.selectAll();
+    plate.choose(a.id);
+    expect([...plate.selected]).toEqual([a.id]);
+    expect(plate.editing).toBe(a.id);
+    plate.dispose();
+  });
 });
 
 describe('moving, turning and removing', () => {

@@ -54,7 +54,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.12.0 |
+| version | 0.13.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
@@ -125,5 +125,8 @@ Every path is under `/api/v1/modules/com.github.aux.prusa3d.server-slicing`. The
 | `POST /slicers/refresh` | Read the GitHub release list again. |
 | `DELETE /slicers/{version}` | Remove one installed version. |
 | `GET /status` | Whether the module can slice, and its bounds. |
+| `GET /user-presets` | Your own presets. |
+| `DELETE /user-presets/{id}` | Delete a preset of your own. |
+| `PUT /user-presets/{id}` | Save a preset of your own. |
 
 <!-- end generated -->

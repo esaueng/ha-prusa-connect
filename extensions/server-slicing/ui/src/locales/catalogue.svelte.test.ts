@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 
 import { SETTINGS } from '../plate/object-settings';
+import {
+  SETTING_PAGES,
+  SETTINGS as SETTINGS_CATALOG,
+} from '../settings/catalog';
+import { choiceKey } from '../settings/fields';
+import { MODES, OTHER_GROUP } from '../settings/visible';
 import { MODIFIER_SHAPES, MODIFIER_TYPES } from '../plate/part';
 import { importFaultKey } from '../views/prepare-panel/import-faults';
 import {
@@ -121,3 +127,51 @@ it.each<[string, Record<string, string>]>([
     expect(objectKeys().filter((key) => !(key in catalogue))).toEqual([]);
   },
 );
+
+// The settings drawer builds these keys from the generated catalog, a mode,
+// a preset or a refusal, so no source file names them in full.
+const drawerKeys = (): string[] => [
+  ...Object.entries(SETTINGS_CATALOG).flatMap(([key, definition]) => [
+    `slicer.ps.setting.${key}.label`,
+    ...(definition.tooltip ? [`slicer.ps.setting.${key}.tooltip`] : []),
+    ...(definition.full ? [`slicer.ps.setting.${key}.full`] : []),
+    ...(definition.unit ? [definition.unit] : []),
+    ...(definition.choices ?? []).map((choice) => choiceKey(key, choice)),
+  ]),
+  ...SETTING_PAGES.flatMap((one) => [
+    one.key,
+    ...one.groups.map((group) => group.key),
+  ]),
+  ...MODES.map((mode) => `slicer.settings.modes.${mode}`),
+  ...['print', 'filament'].flatMap((section) => [
+    `slicer.settings.section.${section}`,
+    `slicer.presets.${section}`,
+    `slicer.presets.actions.${section}`,
+    `slicer.presets.saveAsTitle.${section}`,
+  ]),
+  ...['full', 'name', 'large', 'reading'].map(
+    (refusal) => `slicer.presets.refused.${refusal}`,
+  ),
+  OTHER_GROUP,
+];
+
+it.each<[string, Record<string, string>]>([
+  ['English', english],
+  ['Czech', czech],
+])('has the %s text of every setting of the drawer', (_language, catalogue) => {
+  const keys = drawerKeys();
+  expect(keys.length).toBeGreaterThan(500);
+  expect(keys.filter((key) => !(key in catalogue))).toEqual([]);
+});
+
+// Two units once shared one key, so the bed showed the unit of a difference
+// of temperatures. Each setting names its own unit.
+it("names each setting's own unit", () => {
+  expect(SETTINGS_CATALOG.bed_temperature?.unit).toBe(
+    'slicer.ps.setting.bed_temperature.unit',
+  );
+  expect(english['slicer.ps.setting.bed_temperature.unit']).toBe('°C');
+  expect(english['slicer.ps.setting.standby_temperature_delta.unit']).toBe(
+    '∆°C',
+  );
+});

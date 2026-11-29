@@ -11,6 +11,7 @@
   import { holdSession } from '../../session';
   import { everybodysJobs, someSlicers, t } from '../../test/fakes';
   import { NAMESPACE } from '../../test/module-state';
+  import { presetOperations } from '../../test/presets';
   import { charlie, henry } from '../prepare-panel/prepare-fixtures';
   import SlicerRoute from './slicer-route.svelte';
 
@@ -23,6 +24,7 @@
     pinSlicer: () => Promise.resolve(someSlicers),
     cancelJob: () => Promise.reject(new Error('the story cancels nothing')),
     submitJob: () => Promise.reject(new Error('the story slices nothing')),
+    ...presetOperations,
     readJob: () => Promise.reject(new Error('the story slices nothing')),
     checkPrintQueue: () => Promise.resolve(undefined),
     enqueueJob: () => Promise.resolve({}),

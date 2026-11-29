@@ -7,8 +7,19 @@ import {
 import { describeFault } from '@prusa/connect-ui/i18n';
 import { parseFileRef, type ModuleHost } from '@prusa/connect-ui/slots';
 
-import type { EnqueueResult, Job, SlicerApi } from '../../api';
-import type { PrintSettings } from '../../plate/print-settings';
+import type {
+  CompatiblePresets,
+  EnqueueResult,
+  Job,
+  PresetList,
+  PresetSelection,
+  PresetValues,
+  ServerUserPreset,
+  SlicerApi,
+  UserPresetDraft,
+  UserPresetList,
+} from '../../api';
+import type { Values } from '../../plate/presets';
 import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
@@ -71,11 +82,43 @@ export interface PrepareApi {
     request: {
       storage: string;
       path: string;
-      profile: string;
-      settings: PrintSettings | undefined;
+      presets: PresetSelection;
+      overrides: Values;
     },
     signal: AbortSignal,
   ) => Promise<Job>;
+  /** The printer presets of the installed slicer and the saved profiles. */
+  readonly presets: (signal: AbortSignal) => Promise<PresetList>;
+  /** The print and filament presets that fit one printer preset. */
+  readonly compatible: (
+    printer: string,
+    signal: AbortSignal,
+  ) => Promise<CompatiblePresets>;
+  /** The settings of a print and a filament preset. */
+  readonly values: (
+    selection: PresetSelection,
+    signal: AbortSignal,
+  ) => Promise<PresetValues>;
+  /**
+   * The person's own presets, which only that person reads or changes. The
+   * page names each one: a put of an id the person has no preset under makes
+   * it, and of one the person has writes over it, so the same put sent again
+   * is the same write.
+   */
+  readonly ownPresets: {
+    readonly list: (signal: AbortSignal) => Promise<UserPresetList>;
+    /**
+     * With `createOnly`, a preset the person has under the id is answered as
+     * it is and nothing is written.
+     */
+    readonly put: (
+      id: string,
+      draft: UserPresetDraft,
+      signal: AbortSignal,
+      createOnly?: boolean,
+    ) => Promise<ServerUserPreset>;
+    readonly remove: (id: string, signal: AbortSignal) => Promise<void>;
+  };
   /** One job as it is now. */
   readonly job: (id: string, signal: AbortSignal) => Promise<Job>;
   /** A file from a storage, such as the G-code a job wrote. */
@@ -162,7 +205,16 @@ export const prepareOn = (
   client: ModuleHost['client'],
   api: Pick<
     SlicerApi,
-    'submitJob' | 'readJob' | 'checkPrintQueue' | 'enqueueJob'
+    | 'submitJob'
+    | 'readJob'
+    | 'checkPrintQueue'
+    | 'enqueueJob'
+    | 'listPresets'
+    | 'listCompatiblePresets'
+    | 'readPresetValues'
+    | 'listUserPresets'
+    | 'putUserPreset'
+    | 'deleteUserPreset'
   >,
 ): PrepareApi => ({
   async destinations(signal) {
@@ -203,22 +255,44 @@ export const prepareOn = (
     );
     return result.path;
   },
-  submit({ storage, path, profile, settings }, signal) {
+  submit({ storage, path, presets, overrides }, signal) {
     return api.submitJob(
       {
         body: {
           source: { storage, path },
-          profile,
+          presets,
+          overrides: { ...overrides },
           keep_placement: true,
           format: 'gcode',
           // The project has a fresh name each time the plate changes, so its
           // G-code is only ever this plate's.
           overwrite: true,
-          ...(settings ? { settings } : {}),
         },
       },
       signal,
     );
+  },
+  presets(signal) {
+    return api.listPresets({}, signal);
+  },
+  compatible(printer, signal) {
+    return api.listCompatiblePresets({ query: { printer } }, signal);
+  },
+  values(selection, signal) {
+    return api.readPresetValues({ query: { ...selection } }, signal);
+  },
+  ownPresets: {
+    list: (signal) => api.listUserPresets({}, signal),
+    put: (id, draft, signal, createOnly = false) =>
+      api.putUserPreset(
+        {
+          path: { id },
+          ...(createOnly ? { query: { create: 'only' as const } } : {}),
+          body: draft,
+        },
+        signal,
+      ),
+    remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
   },
   job(id, signal) {
     return api.readJob({ path: { id } }, signal);

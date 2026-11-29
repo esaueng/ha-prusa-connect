@@ -5,6 +5,12 @@ import type { Device } from '@prusa/connect-ui/domain';
 import { BoxGeometry, Matrix4 } from 'three';
 
 import type { Job, ProfileSettings, STLBed } from '../../api';
+import {
+  compatibleOf,
+  OwnPresetServer,
+  presetList,
+  valuesOf,
+} from '../../test/presets';
 import { threeMF, WEDGE_MODEL, zip } from '../../test/zip';
 import { makeSTL } from './model';
 import type { PrepareApi } from './prepare-api';
@@ -165,6 +171,11 @@ export const testPrepare: PrepareApi = {
   read: () => Promise.resolve(modelFile()),
   save: (_storage, name) => Promise.resolve(name),
   submit: () => Promise.resolve(placedJob),
+  presets: () => Promise.resolve(presetList),
+  compatible: (printer) => Promise.resolve(compatibleOf(printer)),
+  values: (selection) => Promise.resolve(valuesOf(selection)),
+  // A test that saves presets hands the panel a server of its own.
+  ownPresets: new OwnPresetServer(),
   job: () => Promise.resolve(slicedJob),
   download: () => Promise.resolve(new Blob(['G28\n'])),
   print: () => Promise.resolve(),
@@ -209,6 +220,8 @@ export const printer = (
   state: {
     '/state': state,
     '/tools/0/material_package_instance/package/material/abbreviation': 'PETG',
+    '/tools/0/features/nozzle_diameter': 0.4,
+    '/tools/0/features/nozzle_high_flow': true,
   },
   unit_uid: `unit-${id}`,
   vendor: 'Prusa',
@@ -233,5 +246,10 @@ export const charlie = printer('charlie', 'Charlie', 'PRINTING', {
 });
 export const xl = printer('xl', 'Xavier', 'IDLE', {
   model: 'XL',
+  state: {
+    '/state': 'IDLE',
+    '/tools/0/features/nozzle_diameter': 0.4,
+    '/tools/0/features/nozzle_high_flow': false,
+  },
   build_volume: { x_mm: 360, y_mm: 360, z_mm: 360 },
 });

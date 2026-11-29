@@ -17,6 +17,12 @@ const apiWith = (overrides: Partial<SlicerApi> = {}): SlicerApi => ({
   readJob: vi.fn(() => Promise.resolve(everybodysJobs.jobs[0]!)),
   checkPrintQueue: vi.fn(() => Promise.resolve(undefined)),
   enqueueJob: vi.fn(() => Promise.resolve({})),
+  listPresets: vi.fn(() => Promise.reject(new Error('unused'))),
+  listCompatiblePresets: vi.fn(() => Promise.reject(new Error('unused'))),
+  readPresetValues: vi.fn(() => Promise.reject(new Error('unused'))),
+  listUserPresets: vi.fn(() => Promise.reject(new Error('unused'))),
+  putUserPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+  deleteUserPreset: vi.fn(() => Promise.reject(new Error('unused'))),
   ...overrides,
 });
 

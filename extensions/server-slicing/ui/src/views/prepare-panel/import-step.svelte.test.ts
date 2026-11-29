@@ -18,13 +18,11 @@ import { type ImportedMesh, readMeshFile } from './mesh-import';
 import type { Job } from '../../api';
 import type { PrepareApi } from './prepare-api';
 import {
-  bed,
   charlie,
   henry,
   loadFixture,
   memory,
   modelFile,
-  profileSettings,
   slicedJob,
   testPrepare,
 } from './prepare-fixtures';
@@ -237,8 +235,6 @@ describe('the STEP reader', () => {
 /** The workspace with an API that reads `read` from Storage. */
 const workspace = (more: Partial<PrepareApi> = {}, source?: string) => ({
   api: { ...testPrepare, ...more },
-  beds: { 'core-one-petg': bed },
-  profileSettings,
   hasSlicer: true,
   devices: [henry, charlie],
   remember: memory(),
