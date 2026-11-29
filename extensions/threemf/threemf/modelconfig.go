@@ -36,7 +36,10 @@ func parsePrusaModelConfig(data []byte) ([]configObject, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 
 	for {
-		tok, err := dec.Token()
+		// PrusaSlicer's expat reads names as written, with no namespaces, so
+		// <x:metadata> is an element of another name. The raw tokens keep the
+		// prefix, which the names below are held to.
+		tok, err := dec.RawToken()
 		if errors.Is(err, io.EOF) {
 			return state.objects, nil
 		}
@@ -65,12 +68,16 @@ type configState struct {
 func (c *configState) element(start xml.StartElement) error {
 	attr := func(name string) string {
 		for _, a := range start.Attr {
-			if a.Name.Local == name {
+			if a.Name.Space == "" && a.Name.Local == name {
 				return a.Value
 			}
 		}
 
 		return ""
+	}
+
+	if start.Name.Space != "" {
+		return nil
 	}
 
 	switch start.Name.Local {

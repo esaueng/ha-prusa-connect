@@ -133,6 +133,8 @@ func TestGeometryOnlyWritesTheModelConfigWherePrusaSlicerReadsIt(t *testing.T) {
 			`<volume firstid="0" lastid="11"><metadata type="volume" key="volume_type" value="ModelPart"/>` +
 			`<metadata type="object" key="fill_density" value="500%"/></volume>` +
 			`<metadata type="volume" key="perimeters" value="9"/>` +
+			`<x:metadata xmlns:x="urn:x" type="object" key="start_gcode" value="M117 PREFIXED"/>` +
+			`<metadata type="object" x:key="fill_pattern" x:value="gyroid" xmlns:x="urn:x"/>` +
 			`</object></config>`},
 	)
 
@@ -150,7 +152,9 @@ func TestGeometryOnlyWritesTheModelConfigWherePrusaSlicerReadsIt(t *testing.T) {
 
 	want := []threemf.ObjectSettings{{
 		Entry: "Metadata/Slic3r_PE_model.config", ID: 1, Name: "Cube",
-		Settings: []threemf.Setting{{Key: "start_gcode", Value: "M117 HIDDEN"}, {Key: "fill_density", Value: "500%"}},
+		Settings: []threemf.Setting{
+			{Key: "start_gcode", Value: "M117 HIDDEN"}, {Key: "fill_density", Value: "500%"}, {},
+		},
 		Parts: []threemf.PartSettings{{Type: threemf.PartModel, Settings: []threemf.Setting{
 			{Key: "perimeters", Value: "9"},
 		}}},
@@ -160,7 +164,7 @@ func TestGeometryOnlyWritesTheModelConfigWherePrusaSlicerReadsIt(t *testing.T) {
 	}
 
 	config := string(readEntry(t, out.Bytes(), "Metadata/Slic3r_PE_model.config"))
-	if strings.Contains(config, "<hidden>") {
+	if strings.Contains(config, "<hidden>") || strings.Contains(config, "PREFIXED") {
 		t.Fatalf("the copy keeps the hidden element:\n%s", config)
 	}
 }
