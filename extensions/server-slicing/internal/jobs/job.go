@@ -41,6 +41,21 @@ const (
 // Final reports a state a job never leaves.
 func (s State) Final() bool { return s == Done || s == Failed || s == Canceled }
 
+// Stage is the part of the work a running job is in. A page translates it,
+// where Step is the slicer's own words.
+type Stage string
+
+// The stages of a running job, in order. Stopping follows any of them once a
+// person cancels the job.
+const (
+	StageReading   Stage = "reading"
+	StagePreparing Stage = "preparing"
+	StageStarting  Stage = "starting"
+	StageSlicing   Stage = "slicing"
+	StageWriting   Stage = "writing"
+	StageStopping  Stage = "stopping"
+)
+
 // Code names why a job failed. A client branches on it.
 type Code string
 
@@ -161,6 +176,10 @@ type Job struct {
 	// how far it is.
 	Progress int    `json:"progress"`
 	Step     string `json:"step,omitempty"`
+	Stage    Stage  `json:"stage,omitempty"`
+	// Revision counts the changes of the job. A reader that names the
+	// revision it holds waits until the job moves past it.
+	Revision int64 `json:"revision"`
 	// By is who asked for the job.
 	By            string            `json:"by"`
 	Source        Source            `json:"source"`

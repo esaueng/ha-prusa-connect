@@ -13,6 +13,7 @@ import {
   OLD_INDEX_KEY,
   oldPresetKey,
 } from '../../plate/user-presets.svelte';
+import type { Job } from '../../api';
 import type { PrepareApi } from './prepare-api';
 import {
   charlie,
@@ -27,6 +28,14 @@ import PreparePanel from './prepare-panel.svelte';
 const recording = (presets = new OwnPresetServer()) => ({
   ...testPrepare,
   ownPresets: presets,
+  // The job runs until the test ends, so the plate stays in Prepare with its
+  // drawer while a test reads the settings it was sliced with.
+  job: (_id: string, signal: AbortSignal) =>
+    new Promise<Job>((_resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        reject(new Error('aborted'));
+      });
+    }),
   submit: vi.fn(testPrepare.submit),
   compatible: vi.fn(testPrepare.compatible),
   values: vi.fn(testPrepare.values),

@@ -25,6 +25,10 @@
 </script>
 
 <Story name="Print" />
+<Story
+  name="Slicing on its own"
+  args={{ autoSlice: true, onAutoSlice: none }}
+/>
 <Story name="Print with the time" args={{ estimate: 12_300 }} />
 <Story name="Slicing" args={{ step: 'slicing' }} />
 <Story name="Sending" args={{ step: 'sending', estimate: 12_300 }} />

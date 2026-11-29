@@ -50,7 +50,9 @@ func (m *Manager) work(parent context.Context, id string) {
 	job.State = Running
 	job.StartedAt = &now
 	job.Step = "reading the project"
+	job.Stage = StageReading
 	m.cancels[id] = cancel
+	m.touch(job)
 	held := *job
 	m.mu.Unlock()
 
@@ -58,12 +60,12 @@ func (m *Manager) work(parent context.Context, id string) {
 
 	dir := filepath.Join(m.dir, workDir, id)
 
-	defer func() {
-		_ = os.RemoveAll(dir)         // the job's scratch files; the result is in the storage
-		_ = os.Remove(m.uploadOf(id)) // an uploaded project is kept only until its job ends
-	}()
-
 	result, err := m.slice(ctx, held, dir)
+
+	// The job's files go before it reads as ended, so a page that sees it end
+	// finds nothing of it left on disk. The result is in the storage.
+	_ = os.RemoveAll(dir)         // scratch files; nothing reads them again
+	_ = os.Remove(m.uploadOf(id)) // an uploaded project is kept only until its job ends
 
 	m.mu.Lock()
 	delete(m.cancels, id)
@@ -131,7 +133,7 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		return nil, err
 	}
 
-	m.step(job.ID, 0, "preparing the project", "")
+	m.step(job.ID, 0, StagePreparing, "preparing the project", "")
 
 	prepared, config, err := m.prepare(ctx, job, input, dir)
 	if err != nil {
@@ -150,7 +152,7 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 	release := m.deps.Slicers.Acquire(chosen.Name())
 	defer release()
 
-	m.step(job.ID, 0, "starting PrusaSlicer", chosen.Name())
+	m.step(job.ID, 0, StageStarting, "starting PrusaSlicer", chosen.Name())
 
 	ran, err := m.deps.Run(ctx, runner.Spec{
 		Binary:        chosen.Binary,
@@ -163,7 +165,7 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		Threads:       m.limits.Threads,
 		Timeout:       m.limits.Timeout,
 		MemoryBytes:   m.limits.MemoryBytes,
-	}, func(percent int, step string) { m.step(job.ID, percent, step, "") })
+	}, func(percent int, step string) { m.step(job.ID, percent, StageSlicing, step, "") })
 	if err != nil {
 		return nil, err
 	}
@@ -180,13 +182,21 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		)
 	}
 
+	ran, pictured, pictureWarnings := picture(ran, meta, input, config, dir)
+	if pictured {
+		// The pictures are read back from the file the printer receives.
+		if read, readErr := gcodemeta.Read(ran.Output); readErr == nil {
+			meta.Thumbnails = read.Thumbnails
+		}
+	}
+
 	if job.configured() && !job.stl() {
 		if err = everyObjectPrinted(meta.Labels, prepared, job.settingsName()); err != nil {
 			return nil, err
 		}
 	}
 
-	m.step(job.ID, runner.Finished, "writing the G-code", "")
+	m.step(job.ID, runner.Finished, StageWriting, "writing the G-code", "")
 
 	written, err := m.deliver(ctx, job, ran)
 	if err != nil {
@@ -210,6 +220,8 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 	if prepared.Warning != "" {
 		result.Warnings = append(result.Warnings, prepared.Warning)
 	}
+
+	result.Warnings = append(result.Warnings, pictureWarnings...)
 
 	if job.Format != "" && job.Format != ran.Format {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
@@ -563,18 +575,23 @@ func (m *Manager) deliver(ctx context.Context, job Job, ran runner.Result) (stor
 }
 
 // step records how far a running job is. A percent of -1 keeps the last one.
-func (m *Manager) step(id string, percent int, step, slicer string) {
+func (m *Manager) step(id string, percent int, stage Stage, step, slicer string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	job, found := m.jobs[id]
-	if !found || job.State != Running {
+	// A job a person canceled stays in the stage that says so.
+	if !found || job.State != Running || job.Stage == StageStopping {
 		return
 	}
+
+	before := markOf(job)
 
 	if percent >= 0 {
 		job.Progress = percent
 	}
+
+	job.Stage = stage
 
 	if step != "" {
 		job.Step = step
@@ -583,7 +600,20 @@ func (m *Manager) step(id string, percent int, step, slicer string) {
 	if slicer != "" {
 		job.Slicer = slicer
 	}
+
+	if markOf(job) != before {
+		m.touch(job)
+	}
 }
+
+// mark is what a reader of a running job sees move.
+type mark struct {
+	progress     int
+	stage        Stage
+	step, slicer string
+}
+
+func markOf(job *Job) mark { return mark{job.Progress, job.Stage, job.Step, job.Slicer} }
 
 // objectsOf is the objects the G-code labels, each with the build item it
 // came from when the project accounts for it.

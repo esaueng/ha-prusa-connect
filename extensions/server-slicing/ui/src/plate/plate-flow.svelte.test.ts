@@ -92,6 +92,7 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   values: vi.fn(more.values ?? testPrepare.values),
   ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
+  cancel: vi.fn(more.cancel ?? testPrepare.cancel),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),
   checkQueue: vi.fn(more.checkQueue ?? testPrepare.checkQueue),
@@ -203,7 +204,9 @@ describe('slicing and printing the plate', () => {
 
     await expect(flow.slice(inputOf())).resolves.toBeUndefined();
     expect(api.job).toHaveBeenCalledTimes(1);
-    expect(flow.fault).toBeDefined();
+    // A cancel is something a person did, so it is a notice and no fault.
+    expect(flow.fault).toBeUndefined();
+    expect(flow.notice?.key).toBe('slicer.plate.notice.canceled');
     expect(flow.step).toBe('idle');
   });
 
@@ -415,6 +418,8 @@ describe('a print that goes stale before the slice is done', () => {
       save: prepareOn(client, {
         submitJob: () => Promise.resolve(placedJob),
         readJob: () => Promise.resolve(slicedJob),
+        cancelJob: () =>
+          Promise.resolve({ ...slicedJob, state: 'canceled' as const }),
         checkPrintQueue: () => Promise.reject(new Error('no queue here')),
         enqueueJob: () => Promise.reject(new Error('no queue here')),
         listPresets: () => Promise.reject(new Error('no presets here')),
@@ -447,6 +452,8 @@ describe('a print that goes stale before the slice is done', () => {
       print: prepareOn(client, {
         submitJob: () => Promise.resolve(placedJob),
         readJob: () => Promise.resolve(slicedJob),
+        cancelJob: () =>
+          Promise.resolve({ ...slicedJob, state: 'canceled' as const }),
         checkPrintQueue: () => Promise.reject(new Error('no queue here')),
         enqueueJob: () => Promise.reject(new Error('no queue here')),
         listPresets: () => Promise.reject(new Error('no presets here')),
@@ -664,5 +671,284 @@ describe('once the final request is sent', () => {
     flushSync();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(reads).toBe(before);
+  });
+});
+
+/** A job server a test moves on by hand: each read waits for the next answer. */
+const steppedServer = () => {
+  const waiting: ((job: Job) => void)[] = [];
+  const reads: { since: number; wait: number }[] = [];
+  return {
+    reads,
+    job: (
+      _id: string,
+      signal: AbortSignal,
+      follow?: { since: number; wait: number },
+    ) =>
+      new Promise<Job>((resolve, reject) => {
+        if (follow) reads.push(follow);
+        waiting.push(resolve);
+        signal.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      }),
+    /** Answers the read waiting now, once there is one. */
+    answer: async (job: Job) => {
+      await vi.waitFor(() => {
+        expect(waiting.length).toBeGreaterThan(0);
+      });
+      waiting.shift()?.(job);
+    },
+  };
+};
+
+describe('following a job while it slices', () => {
+  const at = (revision: number, more: Partial<Job>): Job => ({
+    ...placedJob,
+    state: 'running',
+    revision,
+    ...more,
+  });
+
+  it('reads each change of the job as it comes and shows its stage and percent', async () => {
+    const server = steppedServer();
+    const api = recording({
+      submit: () => Promise.resolve({ ...placedJob, revision: 1 }),
+      job: server.job,
+    });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(2, { stage: 'preparing', progress: 0 }));
+    await vi.waitFor(() => {
+      expect(flow.slicing?.stage).toBe('preparing');
+    });
+    // Before PrusaSlicer runs there is no percent to show.
+    expect(flow.slicing?.percent).toBe(0);
+
+    await server.answer(
+      at(5, { stage: 'slicing', progress: 45, step: 'Making infill' }),
+    );
+    await vi.waitFor(() => {
+      expect(flow.slicing).toEqual({
+        state: 'running',
+        stage: 'slicing',
+        percent: 45,
+        step: 'Making infill',
+      });
+    });
+    expect(flow.slicingFor).toBe(signatureOf(inputOf()));
+
+    await server.answer({ ...slicedJob, revision: 9 });
+    await expect(sliced).resolves.toEqual({ ...slicedJob, revision: 9 });
+
+    // Each read names the revision the page held and waits on the server.
+    expect(server.reads).toEqual([
+      { since: 1, wait: 5 },
+      { since: 2, wait: 5 },
+      { since: 5, wait: 5 },
+    ]);
+    expect(flow.slicing).toBeUndefined();
+    expect(flow.slicingFor).toBeUndefined();
+  });
+
+  it('reads a percent the slicer does not give as no percent', async () => {
+    const server = steppedServer();
+    const api = recording({ job: server.job });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    void flow.slice(inputOf());
+
+    await server.answer(at(3, { stage: 'slicing', progress: -1 }));
+    await vi.waitFor(() => {
+      expect(flow.slicing?.stage).toBe('slicing');
+    });
+    expect(flow.slicing?.percent).toBeUndefined();
+    await flow.cancel();
+  });
+
+  it('waits a moment before it reads again when the server answered nothing new', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = steppedServer();
+      const api = recording({
+        submit: () => Promise.resolve({ ...placedJob, revision: 4 }),
+        job: server.job,
+      });
+      const flow = new PlateFlow(api, new AbortController().signal, 1000);
+      const sliced = flow.slice(inputOf());
+
+      await server.answer(at(4, { state: 'queued' }));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(server.reads).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(server.reads).toHaveLength(2);
+
+      await server.answer({ ...slicedJob, revision: 6 });
+      await sliced;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the job on the server and ends with a notice once it reads canceled', async () => {
+    const server = steppedServer();
+    const api = recording({
+      job: server.job,
+      cancel: vi.fn(() =>
+        Promise.resolve(
+          at(6, { stage: 'stopping', step: 'stopping the slicer' }),
+        ),
+      ),
+    });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(5, { stage: 'slicing', progress: 30 }));
+    await vi.waitFor(() => {
+      expect(flow.slicing?.percent).toBe(30);
+    });
+
+    await flow.cancel();
+    expect(api.cancel).toHaveBeenCalledWith(
+      'placed-job',
+      expect.any(AbortSignal),
+    );
+    expect(flow.slicing?.stage).toBe('stopping');
+
+    await server.answer({ ...placedJob, state: 'canceled', revision: 7 });
+    await expect(sliced).resolves.toBeUndefined();
+    expect(flow.notice?.key).toBe('slicer.plate.notice.canceled');
+    expect(flow.fault).toBeUndefined();
+    expect(flow.step).toBe('idle');
+    expect(flow.slicedFor(signatureOf(inputOf()))).toBeUndefined();
+  });
+
+  it('takes a job that ended as the cancel went out as ended, with no fault', async () => {
+    const server = steppedServer();
+    const finished = Object.assign(new Error('the job has finished already'), {
+      code: 'server-slicing/JOB_FINISHED',
+    });
+    const api = recording({
+      job: server.job,
+      cancel: () => Promise.reject(finished),
+    });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(5, { stage: 'writing', progress: 100 }));
+    await vi.waitFor(() => {
+      expect(flow.slicing?.stage).toBe('writing');
+    });
+    await flow.cancel();
+    expect(flow.fault).toBeUndefined();
+
+    await server.answer(slicedJob);
+    await expect(sliced).resolves.toEqual(slicedJob);
+  });
+
+  it('cancels on the server a job it stops following because the plate changed', async () => {
+    const server = steppedServer();
+    const api = recording({ job: server.job });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const pressed = unchangedFor(inputOf())();
+    let changed = false;
+    const printed = flow.print(inputOf(), henryPrinter, () =>
+      changed ? { ...pressed, plate: signatureOf(inputOf(60)) } : pressed,
+    );
+
+    await server.answer(at(3, { stage: 'slicing', progress: 10 }));
+    changed = true;
+    await server.answer(at(4, { stage: 'slicing', progress: 20 }));
+
+    await expect(printed).resolves.toBe(false);
+    expect(api.cancel).toHaveBeenCalledWith(
+      'placed-job',
+      expect.any(AbortSignal),
+    );
+    expect(api.print).not.toHaveBeenCalled();
+    expect(flow.notice?.key).toBe('slicer.plate.notice.changed');
+  });
+
+  it('sends no cancel once the page has closed', async () => {
+    const controller = new AbortController();
+    const server = steppedServer();
+    const api = recording({ job: server.job });
+    const flow = new PlateFlow(api, controller.signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(3, { stage: 'slicing', progress: 10 }));
+    controller.abort();
+    await expect(sliced).resolves.toBeUndefined();
+    // A closed page sends nothing more, a cancel included.
+    expect(api.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('the project a slice uploads', () => {
+  it('is written again when the printer asks for other pictures, for the same parts', async () => {
+    const api = recording();
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const coreOne = {
+      ...inputOf(50),
+      pictures: '[{"width":16,"height":16,"format":"qoi"}]',
+    };
+    await flow.slice(coreOne);
+    // Another printer preset with the same plate: other presets, other
+    // pictures.
+    await flow.slice({
+      ...coreOne,
+      presets: { ...SELECTION, printer: 'vendor:Original Prusa MK4S' },
+      pictures: '[{"width":440,"height":240,"format":"qoi"}]',
+    });
+    expect(api.save).toHaveBeenCalledTimes(2);
+    // The same pictures again reuse the project.
+    await flow.slice({ ...coreOne, overrides: { perimeters: '3' } });
+    expect(api.save).toHaveBeenCalledTimes(3);
+    await flow.slice({ ...coreOne, overrides: { perimeters: '4' } });
+    expect(api.save).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('a cancel that does not reach the server', () => {
+  it('is sent again on the next press, and only one is in flight at a time', async () => {
+    const server = steppedServer();
+    let attempts = 0;
+    let answer: (job: Job) => void = () => undefined;
+    const cancel = vi.fn(() => {
+      attempts += 1;
+      if (attempts === 1)
+        return Promise.reject(new TypeError('Failed to fetch'));
+      return new Promise<Job>((resolve) => {
+        answer = resolve;
+      });
+    });
+    const api = recording({ job: server.job, cancel });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    void flow.slice(inputOf());
+    await server.answer({
+      ...placedJob,
+      state: 'running',
+      stage: 'slicing',
+      progress: 20,
+      revision: 3,
+    });
+    await vi.waitFor(() => {
+      expect(flow.slicing?.percent).toBe(20);
+    });
+
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(flow.fault).toBeDefined();
+
+    // The press again: the first never reached the server.
+    const second = flow.cancel();
+    // A third while the second is on its way sends nothing more.
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    answer({ ...placedJob, state: 'running', stage: 'stopping', revision: 4 });
+    await second;
+    expect(flow.slicing?.stage).toBe('stopping');
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(2);
   });
 });

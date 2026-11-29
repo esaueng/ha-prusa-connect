@@ -51,6 +51,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/install/` | the download, the digest check, the unpacking and the installed versions |
 | `internal/runner/` | one run of the slicer, with its bounds |
 | `internal/gcodemeta/` | what a G-code file says about its print |
+| `internal/thumbnails/` | the pictures of the plate, written into the G-code |
 | `internal/project/` | the project prepared for one selection, with the reader of the threemf module |
 | `internal/options/` | the settings an object and a part may change, generated from PrusaSlicer's config definitions |
 | `internal/fixture/` | the small projects the tests slice |
@@ -680,7 +681,25 @@ curl -s -X POST "$SERVER/api/v1/modules/com.github.aux.prusa3d.server-slicing/jo
   -d '{"source":{"storage":"local","path":"models/bracket.3mf"},"format":"bgcode"}'
 ```
 
-The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`.
+The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`,
+from 0 to 100, and its `stage`: `reading`, `preparing`, `starting`, `slicing`,
+`writing`, or `stopping` after a cancel. `step` is what PrusaSlicer last
+printed, such as `Making infill`. Every change of the job adds one to its
+`revision`. A caller that follows a running job names the revision it holds:
+
+```sh
+curl -s "$SERVER/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/$ID?since=7&wait=5" \
+  -H "authorization: Bearer $TOKEN"
+```
+
+That answer comes once the revision is past 7, once the job has ended, or
+after 5 seconds, the most `wait` takes. The server ends a call into a module
+after 10 seconds and runs at most 8 at a time for one module. So the module
+holds at most 4 waiting reads, and answers any more at once.
+`POST /jobs/{id}/cancel` stops a running job. It stops the slicer and every
+process the slicer started, and removes the job's files. A job canceled before
+it writes its G-code writes none.
+
 Once it is `done`, its `result` holds the path of the G-code and its SHA-256.
 It also holds the estimated print time, the filament, the pictures, and the
 objects a printer can cancel one by one. Each object carries the number the G-code labels it
@@ -721,6 +740,30 @@ firmware keeps since 6.4.0.
 PrusaSlicer 2.9.6 writes binary G-code when it is asked with `"format":
 "bgcode"`. PrusaSlicer 3.0.0-alpha12 writes text G-code whatever it is asked,
 and the job then carries a warning.
+
+### Pictures in the G-code
+
+A printer shows a picture of each file in its list and while it prints. It
+reads the picture from the G-code. PrusaSlicer draws those pictures with
+OpenGL, and its command line on a server with no display writes none. So the
+Slicing page draws them. The printer preset's `thumbnails` setting names each
+picture, such as `16x16/QOI, 313x173/QOI, 440x240/QOI, 480x240/QOI` for a
+CORE One. The page draws the plate once for each size and stores each picture
+as a PNG in the project it slices, at
+`Metadata/server-slicing/thumbnail-<width>x<height>.png`.
+
+After PrusaSlicer has written the G-code, the job reads the sizes from the
+config it sliced with, or from the project's own settings. It writes each
+picture in the format the setting names: PNG, JPG or QOI. In a text file the
+pictures follow the first line, as `; thumbnail_QOI begin 16x16 <length>`
+comment blocks. In a binary file they are thumbnail blocks after the printer
+metadata, each with its CRC-32. That is where PrusaSlicer puts its own.
+`result.thumbnails` then lists the pictures read back from the file.
+
+G-code that has pictures already keeps them, and a project with no pictures
+is sliced as it is. A missing size is a warning on the result, and so is a
+picture that is not a PNG of the size its name says. Neither fails the job. `GET /presets` lists the sizes of each printer preset under
+`thumbnails`, so another client can store pictures the same way.
 
 ### Why a job fails
 

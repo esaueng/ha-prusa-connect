@@ -17,8 +17,10 @@
   import {
     Button,
     DropdownMenu,
+    DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
   } from '@prusa/connect-ui/primitives';
   import { onMount } from 'svelte';
@@ -33,6 +35,7 @@
     step,
     canSlice,
     canSave,
+    autoSlice = false,
     describedBy,
     t,
     onCheckQueue,
@@ -40,6 +43,7 @@
     onSliceOnly,
     onDownload,
     onSaveStl,
+    onAutoSlice,
   }: {
     decision: PrintDecision;
     /** The print time of the plate as it is, in seconds, from a finished slice. */
@@ -49,6 +53,8 @@
     canSlice: boolean;
     /** The plate can be saved as an STL. */
     canSave: boolean;
+    /** The plate is sliced on its own once it stops changing. */
+    autoSlice?: boolean;
     /** The id of the sentence that says why the button is off. */
     describedBy?: string | undefined;
     t: Translate;
@@ -57,6 +63,7 @@
     onSliceOnly: () => void;
     onDownload: () => void;
     onSaveStl: () => void;
+    onAutoSlice?: ((on: boolean) => void) | undefined;
   } = $props();
 
   const request = new AbortController();
@@ -119,6 +126,16 @@
       <DropdownMenuItem disabled={!canSave || busy} onSelect={onSaveStl}>
         <Save />{t('slicer.plate.saveStl')}
       </DropdownMenuItem>
+      {#if onAutoSlice}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem
+          checked={autoSlice}
+          onCheckedChange={onAutoSlice}
+          closeOnSelect={false}
+          data-part="auto-slice"
+          >{t('slicer.plate.autoSlice')}</DropdownMenuCheckboxItem
+        >
+      {/if}
     </DropdownMenuContent>
   </DropdownMenu>
   {#if canRecheckQueue(decision.block) && onCheckQueue}

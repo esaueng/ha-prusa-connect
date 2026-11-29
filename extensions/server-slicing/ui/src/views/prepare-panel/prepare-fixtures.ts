@@ -177,6 +177,7 @@ export const testPrepare: PrepareApi = {
   // A test that saves presets hands the panel a server of its own.
   ownPresets: new OwnPresetServer(),
   job: () => Promise.resolve(slicedJob),
+  cancel: () => Promise.resolve({ ...placedJob, state: 'canceled' }),
   download: () => Promise.resolve(new Blob(['G28\n'])),
   print: () => Promise.resolve(),
   checkQueue: () => Promise.resolve(undefined),

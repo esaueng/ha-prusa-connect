@@ -28,12 +28,14 @@
   import type { STLBed, Translate } from '../../api';
   import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
   import { makeProject } from '../../plate/project-3mf';
+  import { drawPictures } from '../../plate/thumbnails';
   import { PaintBrush } from '../../plate/paint-brush.svelte';
   import {
     AUTOMATIC_THRESHOLD,
     PaintLayers,
     PaintStroke,
   } from '../../plate/paint-stroke';
+  import { AutoSlice } from '../../plate/auto-slice.svelte';
   import { PlateFlow, signatureOf } from '../../plate/plate-flow.svelte';
   import {
     plateScene,
@@ -101,6 +103,7 @@
   import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
+  import { SliceProgress } from '../slice-progress';
   import { CutPanel } from '../cut-panel';
   import { MeasurePanel } from '../measure-panel';
   import { TransformPanel } from '../transform-panel';
@@ -497,9 +500,15 @@
 
   const input = () => ({
     meshKey: key,
+    pictures: JSON.stringify(printerDetails?.thumbnails ?? []),
     name: plate.parts[0]?.name ?? 'plate.stl',
     meshes,
-    project: () => makeProject(plate.parts),
+    // The pictures the printer shows of the file, drawn as the plate is now.
+    project: async () =>
+      makeProject(
+        plate.parts,
+        await drawPictures(meshes, printerDetails?.thumbnails ?? []),
+      ),
     storage,
     presets: selection,
     overrides,
@@ -942,6 +951,19 @@
     if (canSlice && (await flow.slice(input()))) showPreview();
   };
 
+  const AUTO_SLICE_KEY = 'plate.autoSlice';
+  const autoSliceOn = $derived(remember.read(AUTO_SLICE_KEY) === 'on');
+  // Slices the plate on its own once it stops changing. It shows nothing by
+  // itself: the Print button gains the time, and Preview the slice.
+  const auto = new AutoSlice(flow, () => {
+    if (canSlice) void flow.slice(input(), { quiet: true });
+  });
+  // The timer is the side effect. It reads the plate, the flow and the
+  // switch, so each change to any of them starts the wait again.
+  $effect(() => {
+    auto.update({ enabled: autoSliceOn, signature, canSlice });
+  });
+
   const saveStl = async (): Promise<void> => {
     notice = undefined;
     if (plate.parts.length > 0 && storage) await flow.save(input());
@@ -1193,6 +1215,7 @@
       preview.dispose();
       importNotes = [];
       endLive();
+      auto.dispose();
       layers.dispose();
       plate.dispose();
     };
@@ -1307,6 +1330,10 @@
           canSave={plate.parts.length > 0 &&
             destination?.takes.stl === true &&
             !flow.busy}
+          autoSlice={autoSliceOn}
+          onAutoSlice={(on: boolean) => {
+            remember.write(AUTO_SLICE_KEY, on ? 'on' : 'off');
+          }}
           describedBy="{id}-blocked"
           {t}
           onCheckQueue={checkQueue}
@@ -1526,6 +1553,13 @@
               >
             </p>
           {/each}
+          {#if flow.slicing}
+            <SliceProgress
+              slicing={flow.slicing}
+              {t}
+              onCancel={() => void flow.cancel()}
+            />
+          {/if}
           {#if noticeText}
             <p
               class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -421,5 +422,71 @@ func TestASettingOutOfRangeRefusesTheStart(t *testing.T) {
 		wirerpc.Call{Method: wirerpc.MethodConfigure, Params: params},
 	); err == nil {
 		t.Fatal("a module with no worker started")
+	}
+}
+
+// A page follows a running job with since and wait: each answer comes when
+// the job has moved past the revision the page holds, with its stage and its
+// percent, and the job ends with neither once a person cancels it.
+func TestARunningJobIsFollowedThroughTheRoutes(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.host.Put("models/slow.3mf", threeMF(t, "slow"))
+
+	var job jobs.Job
+
+	r.as(t, alice, http.MethodPost, "/jobs", []byte(`{"source":{"storage":"shelf","path":"models/slow.3mf"}}`), &job)
+
+	seen := map[int]bool{}
+
+	for range 40 {
+		var next jobs.Job
+
+		path := "/jobs/" + job.ID + "?since=" + strconv.FormatInt(job.Revision, 10) + "&wait=5"
+		if status := r.as(t, alice, http.MethodGet, path, nil, &next); status != http.StatusOK {
+			t.Fatalf("a wait on the job answered %d", status)
+		}
+
+		if !next.State.Final() && next.Revision == job.Revision {
+			t.Fatalf("a wait answered revision %d again while the job ran", next.Revision)
+		}
+
+		job = next
+
+		if job.Stage == jobs.StageSlicing {
+			seen[job.Progress] = true
+		}
+
+		if job.State.Final() {
+			break
+		}
+	}
+
+	if job.State != jobs.Done || job.Stage != "" {
+		t.Fatalf("the job ended as %s in stage %q", job.State, job.Stage)
+	}
+
+	// The stand-in prints 10, 40 and 70 a second apart. A page that waits
+	// sees each of them.
+	for _, percent := range []int{10, 40, 70} {
+		if !seen[percent] {
+			t.Errorf("the page never saw %d %%, it saw %v", percent, seen)
+		}
+	}
+
+	for _, query := range []string{"wait=6", "wait=-1", "wait=soon", "since=-1", "since=x"} {
+		var refused refusal
+		if status := r.as(t, alice, http.MethodGet, "/jobs/"+job.ID+"?"+query, nil, &refused); status !=
+			http.StatusBadRequest || refused.Code != string(jobs.CodeInvalid) {
+			t.Errorf("%s answered %d %+v", query, status, refused)
+		}
+	}
+
+	// Another person's job reads as not there, and the wait does not start.
+	var refused refusal
+	if status := r.as(t, bob, http.MethodGet, "/jobs/"+job.ID+"?since=0&wait=5", nil, &refused); status !=
+		http.StatusNotFound {
+		t.Errorf("bob waiting on alice's job answered %d %+v", status, refused)
 	}
 }

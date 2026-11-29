@@ -12,6 +12,7 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/options"
 	"github.com/prusa3d/server-slicing/internal/settings"
+	"github.com/prusa3d/server-slicing/internal/thumbnails"
 )
 
 // Source says where a preset comes from.
@@ -64,6 +65,9 @@ type PrinterPreset struct {
 	NozzlesMM []float64        `json:"nozzles_mm"`
 	HighFlows []bool           `json:"high_flows"`
 	Bed       *settings.STLBed `json:"bed,omitempty"`
+	// Thumbnails are the pictures the printer shows of a file, which the
+	// page draws and stores in the project it slices.
+	Thumbnails []thumbnails.Size `json:"thumbnails"`
 }
 
 // PrintPreset is a print preset, the quality.
@@ -304,6 +308,14 @@ func (c *Catalog) printerPreset(id string) PrinterPreset {
 
 	if bed, ok := settings.Bed(shape, height); ok {
 		out.Bed = &bed
+	}
+
+	pictures, _ := c.value(Printer, id, "thumbnails")
+	format, _ := c.value(Printer, id, "thumbnails_format")
+
+	out.Thumbnails = thumbnails.Parse(pictures, format)
+	if out.Thumbnails == nil {
+		out.Thumbnails = []thumbnails.Size{}
 	}
 
 	return out

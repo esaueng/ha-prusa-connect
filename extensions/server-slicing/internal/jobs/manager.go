@@ -153,6 +153,11 @@ type Manager struct {
 	// canceled is the running jobs a person canceled, so the worker tells a
 	// cancel from a stop of the whole module.
 	canceled map[string]bool
+	// changed holds a channel for each job a reader waits on. It is closed,
+	// and dropped, at the job's next change.
+	changed map[string]chan struct{}
+	// waiting counts the readers waiting now, bounded by MaxWaiting.
+	waiting int
 
 	queue   chan string
 	workers sync.WaitGroup
@@ -179,7 +184,8 @@ func New(dir string, deps Deps, limits Limits) (*Manager, error) {
 	m := &Manager{
 		deps: deps, limits: limits, dir: dir,
 		jobs: map[string]*Job{}, cancels: map[string]context.CancelFunc{}, canceled: map[string]bool{},
-		queue: make(chan string, limits.MaxQueued),
+		changed: map[string]chan struct{}{},
+		queue:   make(chan string, limits.MaxQueued),
 	}
 
 	for _, name := range []string{workDir, uploadsDir} {
@@ -609,9 +615,20 @@ func (m *Manager) Cancel(id, by string, all bool) (Job, error) {
 		return copied, refuse(CodeFinished, "the job has finished already")
 	}
 
+	// A job asked to stop already stays as it is: a second cancel changes
+	// nothing, wakes no reader and writes nothing.
+	if m.canceled[id] {
+		copied := *job
+		m.mu.Unlock()
+
+		return copied, nil
+	}
+
 	if cancel, running := m.cancels[id]; running {
 		m.canceled[id] = true
 		job.Step = "stopping the slicer"
+		job.Stage = StageStopping
+		m.touch(job)
 
 		cancel()
 	}
@@ -637,10 +654,84 @@ func (m *Manager) finish(job *Job, state State, problem *Problem) {
 	job.FinishedAt = &now
 	job.Error = problem
 	job.Step = ""
+	job.Stage = ""
 
 	if state == Done {
 		job.Progress = 100
 	}
+
+	m.touch(job)
+}
+
+// touch records a change of a job and wakes the readers waiting on it. The
+// caller holds the lock.
+func (m *Manager) touch(job *Job) {
+	job.Revision++
+
+	if changed, found := m.changed[job.ID]; found {
+		close(changed)
+		delete(m.changed, job.ID)
+	}
+}
+
+// MaxWait is the longest a reader waits for a job to change. The host ends a
+// call into a module after ten seconds, and the answer has to be back first.
+const MaxWait = 5 * time.Second
+
+// MaxWaiting is how many readers may wait at once. The host lets eight calls
+// into one module run at the same time, and a waiting reader holds one, so
+// the others stay free for the rest of the page.
+const MaxWaiting = 4
+
+// Wait answers one job once its revision is past since, once it is final, or
+// once wait has passed, whichever comes first. A reader over MaxWaiting is
+// answered at once. found is false for a job the module does not hold.
+func (m *Manager) Wait(ctx context.Context, id string, since int64, wait time.Duration) (Job, bool) {
+	m.mu.Lock()
+
+	job, found := m.jobs[id]
+	if !found {
+		m.mu.Unlock()
+
+		return Job{}, false
+	}
+
+	if wait <= 0 || job.Revision != since || job.State.Final() || m.waiting >= MaxWaiting {
+		copied := *job
+		m.mu.Unlock()
+
+		return copied, true
+	}
+
+	changed, held := m.changed[id]
+	if !held {
+		changed = make(chan struct{})
+		m.changed[id] = changed
+	}
+
+	m.waiting++
+	m.mu.Unlock()
+
+	timer := time.NewTimer(min(wait, MaxWait))
+	defer timer.Stop()
+
+	select {
+	case <-changed:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.waiting--
+
+	// The job may have been forgotten while the reader waited.
+	if job, found = m.jobs[id]; !found {
+		return Job{}, false
+	}
+
+	return *job, true
 }
 
 // save writes every job the module remembers. The oldest finished jobs over

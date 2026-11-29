@@ -408,16 +408,18 @@ write_granted() {
 		{ echo "the storage kind carries no grant for sink:server-slicing:" >&2; cat "$WORK/grants.json" >&2; return 1; }
 }
 
-# upload puts the project into the demo's storage as the signed-in person.
-# The demo answers before its storage is ready, and until then the core
-# answers a 503 it documents as retryable.
+# upload puts a project of testdata into the demo's storage, under gate/, as
+# the signed-in person. three-cubes.3mf is the default. The demo answers before
+# its storage is ready, and until then the core answers a 503 it documents as
+# retryable.
 upload() {
+	project=${1:-three-cubes.3mf}
 	tries=0
 	while :; do
 		tries=$((tries + 1))
 		status=$(curl -sS -o "$WORK/upload.json" -w '%{http_code}' -b "$WORK/cookies" \
-			-X PUT "$BASE_URL/api/v1/storages/local/content?path=gate/three-cubes.3mf" \
-			-H 'content-type: application/octet-stream' --data-binary @"$MODULE_DIR/testdata/three-cubes.3mf")
+			-X PUT "$BASE_URL/api/v1/storages/local/content?path=gate/$project" \
+			-H 'content-type: application/octet-stream' --data-binary @"$MODULE_DIR/testdata/$project")
 		[ "$status" = 200 ] || [ "$status" = 201 ] && return 0
 		if [ "$status" != 503 ] || [ "$tries" -ge 10 ]; then
 			echo "the upload answered $status after $tries attempt(s):" >&2
@@ -466,6 +468,143 @@ read_back() {
 	curl -fsS -b "$WORK/cookies" -o "$WORK/result.bgcode" \
 		"$BASE_URL/api/v1/storages/local/content?path=$OUTPUT" &&
 		[ "$(head -c 4 "$WORK/result.bgcode")" = GCDE ]
+}
+
+# submit asks for a job of one project under gate/ and sets JOB_ID.
+submit() {
+	curl -fsS -b "$WORK/cookies" -X POST "$BASE_URL$MOUNT/jobs" -H 'content-type: application/json' \
+		-d "{\"source\":{\"storage\":\"local\",\"path\":\"gate/$1\"}}" > "$WORK/job.json" || return 1
+
+	JOB_ID=$(sed -n 's/.*"id":"\([0-9a-f]*\)".*/\1/p' "$WORK/job.json")
+	[ -n "$JOB_ID" ] || { cat "$WORK/job.json" >&2; return 1; }
+}
+
+# field reads one number or string field of the job in $WORK/job.json.
+field() {
+	sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" "$WORK/job.json" | head -n 1
+}
+
+# follow slices slow-cubes, whose stand-in prints 10, 40 and 70 a second
+# apart, and follows the job the way the page does: each read names the
+# revision it holds and waits for the next one. The host relays a module's
+# answer whole, so a wait it held to the end of the job, or let go at once,
+# would show here as a missed percent or as revisions that do not move.
+follow() {
+	upload slow-cubes.3mf && submit slow-cubes.3mf || return 1
+
+	seen=" "
+	reads=0
+	while [ "$reads" -lt 40 ]; do
+		revision=$(field revision)
+		curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/jobs/$JOB_ID?since=$revision&wait=5" > "$WORK/job.json" || return 1
+		reads=$((reads + 1))
+
+		state=$(field state)
+		if [ "$state" = done ]; then
+			break
+		fi
+		if [ "$state" != queued ] && [ "$state" != running ]; then
+			cat "$WORK/job.json" >&2
+			return 1
+		fi
+		if [ "$(field revision)" = "$revision" ]; then
+			echo "a wait on revision $revision answered the same revision while the job ran" >&2
+			return 1
+		fi
+		if [ "$(field stage)" = slicing ]; then
+			seen="$seen$(field progress) "
+		fi
+	done
+
+	for percent in 10 40 70; do
+		case "$seen" in
+		*" $percent "*) ;;
+		*) echo "the page never saw $percent %; it saw:$seen" >&2; return 1 ;;
+		esac
+	done
+	echo "    followed the job through$seen in $reads reads"
+}
+
+# cancel slices hang-cubes, whose stand-in prints its process id and waits
+# a minute, and cancels it through the host. The job ends canceled, the
+# stand-in's process group is gone, and no G-code is in the storage.
+cancel() {
+	upload hang-cubes.3mf && submit hang-cubes.3mf || return 1
+
+	waited=0
+	until grep -q '"step":"pid [0-9]*"' "$WORK/job.json"; do
+		[ "$waited" -lt 20 ] || { cat "$WORK/job.json" >&2; return 1; }
+		curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/jobs/$JOB_ID?since=$(field revision)&wait=5" > "$WORK/job.json" || return 1
+		waited=$((waited + 1))
+	done
+
+	group=$(sed -n 's/.*"step":"pid \([0-9]*\)".*/\1/p' "$WORK/job.json")
+	kill -0 -- "-$group" 2> /dev/null || { echo "the stand-in's group $group is not running" >&2; return 1; }
+
+	asked=$(date +%s)
+	curl -fsS -b "$WORK/cookies" -X POST "$BASE_URL$MOUNT/jobs/$JOB_ID/cancel" > "$WORK/job.json" || return 1
+	[ "$(field stage)" = stopping ] || { cat "$WORK/job.json" >&2; return 1; }
+
+	waited=0
+	until [ "$(field state)" = canceled ]; do
+		[ "$waited" -lt 10 ] || { cat "$WORK/job.json" >&2; return 1; }
+		curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/jobs/$JOB_ID?since=$(field revision)&wait=5" > "$WORK/job.json" || return 1
+		waited=$((waited + 1))
+	done
+
+	took=$(( $(date +%s) - asked ))
+	[ "$took" -le 3 ] || { echo "the cancel took $took seconds" >&2; return 1; }
+
+	if kill -0 -- "-$group" 2> /dev/null; then
+		echo "a process of the stand-in's group $group is still running" >&2
+		return 1
+	fi
+
+	# The name starts with a hash of the target (README.md, What a job writes).
+	if command -v sha256sum > /dev/null; then
+		hash=$(printf 'local\000gate/hang-cubes' | sha256sum | cut -c1-8)
+	else
+		hash=$(printf 'local\000gate/hang-cubes' | shasum -a 256 | cut -c1-8)
+	fi
+	for extension in gcode bgcode; do
+		status=$(curl -sS -o /dev/null -w '%{http_code}' -b "$WORK/cookies" \
+			"$BASE_URL/api/v1/storages/local/content?path=gate/$hash-hang-cubes.$extension")
+		[ "$status" = 404 ] || { echo "gate/$hash-hang-cubes.$extension answered $status" >&2; return 1; }
+	done
+}
+
+# pictured slices pictured-cubes, a project with the PNG pictures the page
+# stores and a thumbnails setting, and reads the G-code back from the
+# storage. The job's result lists the pictures gcodemeta read from the file it
+# wrote. The stand-in writes a file header alone, so the first block of the
+# file read back is a thumbnail block, type 5, and the file is longer than
+# the header by the pictures.
+pictured() {
+	upload pictured-cubes.3mf && submit pictured-cubes.3mf || return 1
+
+	waited=0
+	until [ "$(field state)" = done ]; do
+		case "$(field state)" in failed | canceled) cat "$WORK/job.json" >&2; return 1 ;; esac
+		[ "$waited" -lt 20 ] || { cat "$WORK/job.json" >&2; return 1; }
+		curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/jobs/$JOB_ID?since=$(field revision)&wait=5" > "$WORK/job.json" || return 1
+		waited=$((waited + 1))
+	done
+
+	for picture in '"format":"qoi","width":16,"height":16' '"format":"qoi","width":313,"height":173' \
+		'"format":"qoi","width":440,"height":240' '"format":"png","width":300,"height":300'; do
+		grep -q "$picture" "$WORK/job.json" || { echo "the result lists no $picture" >&2; cat "$WORK/job.json" >&2; return 1; }
+	done
+
+	output=$(grep -o '"path":"gate/[0-9a-f]\{8\}-pictured-cubes\.bgcode"' "$WORK/job.json" | head -n 1 | cut -d'"' -f4)
+	[ -n "$output" ] || { cat "$WORK/job.json" >&2; return 1; }
+	curl -fsS -b "$WORK/cookies" -o "$WORK/pictured.bgcode" "$BASE_URL/api/v1/storages/local/content?path=$output" || return 1
+
+	[ "$(head -c 4 "$WORK/pictured.bgcode")" = GCDE ] || return 1
+	[ "$(od -An -tu2 -j10 -N2 "$WORK/pictured.bgcode" | tr -d ' ')" = 5 ] ||
+		{ echo "the first block of the G-code is not a picture" >&2; return 1; }
+	size=$(wc -c < "$WORK/pictured.bgcode" | tr -d ' ')
+	[ "$size" -gt 1000 ] || { echo "the G-code is $size bytes" >&2; return 1; }
+	echo "    the G-code carries the four pictures in $size bytes"
 }
 
 # not_offered asks to install a version no manifest offers. The demo user is
@@ -547,6 +686,9 @@ step "the approved install granted the module write_storage" write_granted
 step "a project is uploaded into the demo's storage" upload
 step "the module slices the project's second bed into the storage" slice
 step "the G-code is read back from the storage" read_back
+step "a page follows a running job's progress through the host" follow
+step "a canceled job stops the slicer and leaves no G-code" cancel
+step "the pictures of the plate are written into the G-code" pictured
 step "a version no manifest offers is refused" not_offered
 step "a read token reads, and an operate token installs nothing" scopes
 step "a preset of the person's own is saved through the host by its id" own_preset

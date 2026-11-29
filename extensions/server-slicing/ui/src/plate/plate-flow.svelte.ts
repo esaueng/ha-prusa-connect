@@ -27,8 +27,36 @@ import {
   stillSendable,
 } from './sendable';
 
-/** How often a running job is read again. */
+/**
+ * How long the page waits before it reads a running job again, when the
+ * server answered at once with nothing new: it holds a few waiting reads
+ * only, and answers the others at once.
+ */
 export const JOB_POLL_MS = 1000;
+
+/** How long one read of a running job waits for it to change, in seconds. */
+export const FOLLOW_WAIT_S = 5;
+
+/** What the flow slices a plate for. Only a plain slice is given up on a change. */
+export type SliceKind = 'slice' | 'download' | 'send';
+
+/** The job the flow is slicing, as the page shows it. */
+export interface Slicing {
+  readonly state: Job['state'];
+  readonly stage: Job['stage'];
+  /** 0 to 100, or undefined while the slicer says nothing about how far it is. */
+  readonly percent: number | undefined;
+  /** What PrusaSlicer last printed, in its own words. */
+  readonly step: string | undefined;
+}
+
+/** The job of a slice ended canceled, which a person asked for. */
+export class SliceCanceled extends Error {
+  override readonly name = 'SliceCanceled';
+  constructor() {
+    super('The slicing job was canceled');
+  }
+}
 
 /** What the flow is doing now. */
 export type FlowStep = 'idle' | 'saving' | 'slicing' | 'sending' | 'queueing';
@@ -40,6 +68,12 @@ export interface PlateInput {
    * change to a part moves on, however small.
    */
   readonly meshKey: string;
+  /**
+   * Names the pictures the project carries for the printer, by their sizes
+   * and formats. A preset that asks for others needs a new project, though
+   * the parts are the same.
+   */
+  readonly pictures?: string;
   /** The file the plate came from, for the name of the saved files. */
   readonly name: string;
   /** The placed parts, for Save STL. */
@@ -123,8 +157,19 @@ export class PlateFlow {
   #sliced = $state.raw<{ signature: string; job: Job } | undefined>(undefined);
   #queue = $state.raw<{ printer: string; block: QueueBlock | undefined }>();
   #waiting = $state.raw<Readonly<Record<string, number | undefined>>>({});
+  #current = $state.raw<
+    { signature: string; job: Job; kind: SliceKind } | undefined
+  >(undefined);
+  /**
+   * The job a cancel is on its way for or reached the server for, so it is
+   * sent once for each job. A cancel that fails clears it, and the next
+   * press sends it again.
+   */
+  #canceled: string | undefined;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
-  #savedProject: { meshKey: string; storage: string; path: string } | undefined;
+  #savedProject:
+    | { meshKey: string; pictures: string; storage: string; path: string }
+    | undefined;
   readonly #api: PrepareApi;
   readonly #signal: AbortSignal;
   readonly #pollMs: number;
@@ -141,6 +186,53 @@ export class PlateFlow {
 
   get busy(): boolean {
     return this.#step !== 'idle';
+  }
+
+  /** The job being sliced, while one is. */
+  get slicing(): Slicing | undefined {
+    const job = this.#current?.job;
+    if (!job) return undefined;
+    return {
+      state: job.state,
+      stage: job.stage,
+      percent:
+        job.state === 'running' && job.progress >= 0 ? job.progress : undefined,
+      step: job.step,
+    };
+  }
+
+  /** The plate a plain slice is under way for, by its signature. */
+  get slicingFor(): string | undefined {
+    const current = this.#current;
+    return current?.kind === 'slice' ? current.signature : undefined;
+  }
+
+  /**
+   * Asks the server to stop the job being sliced. The flow goes on reading it
+   * until it has ended, so the page shows it stopping and then canceled.
+   */
+  async cancel(): Promise<void> {
+    const current = this.#current;
+    if (
+      !current ||
+      ENDED.has(current.job.state) ||
+      this.#canceled === current.job.id
+    )
+      return;
+    this.#canceled = current.job.id;
+    try {
+      const job = await this.#api.cancel(current.job.id, this.#signal);
+      if (this.#current?.job.id === job.id)
+        this.#current = { ...this.#current, job };
+    } catch (thrown) {
+      // A job that ended as the cancel went out has nothing left to stop.
+      const finished =
+        describeFault(thrown).code === 'server-slicing/JOB_FINISHED';
+      if (!finished && this.#canceled === current.job.id)
+        this.#canceled = undefined;
+      if (!this.#signal.aborted && !finished)
+        this.#fault = describeFault(thrown);
+    }
   }
 
   get fault(): FaultText | undefined {
@@ -194,14 +286,21 @@ export class PlateFlow {
     });
   }
 
-  /** Slices the plate, or answers the job of the plate as it is. */
-  async slice(input: PlateInput): Promise<Job | undefined> {
+  /**
+   * Slices the plate, or answers the job of the plate as it is. A `quiet`
+   * slice, which the page starts on its own, says nothing once it is done.
+   */
+  async slice(
+    input: PlateInput,
+    { quiet = false }: { quiet?: boolean } = {},
+  ): Promise<Job | undefined> {
     return this.#run(async () => {
-      const job = await this.#slicedJob(input, this.#pageOnly);
-      this.#notice = {
-        key: 'slicer.plate.notice.sliced',
-        params: { path: job.result?.path ?? '' },
-      };
+      const job = await this.#slicedJob(input, this.#pageOnly, 'slice');
+      if (!quiet)
+        this.#notice = {
+          key: 'slicer.plate.notice.sliced',
+          params: { path: job.result?.path ?? '' },
+        };
       return job;
     });
   }
@@ -222,7 +321,7 @@ export class PlateFlow {
     const { send, stopped } = this.#sendFor(current);
     try {
       const ok = await this.#run(async () => {
-        const job = await stopped(this.#slicedJob(input, send));
+        const job = await stopped(this.#slicedJob(input, send, 'send'));
         const result = job.result;
         if (!result) throw new Error('The job wrote no G-code');
         send.guard();
@@ -262,7 +361,7 @@ export class PlateFlow {
     try {
       const ok = await this.#run(async () => {
         this.#step = 'queueing';
-        const job = await stopped(this.#slicedJob(input, send));
+        const job = await stopped(this.#slicedJob(input, send, 'send'));
         send.guard();
         this.#step = 'queueing';
         try {
@@ -296,7 +395,7 @@ export class PlateFlow {
   /** Slices the plate if it changed and answers its G-code as a file. */
   async download(input: PlateInput): Promise<File | undefined> {
     return this.#run(async () => {
-      const job = await this.#slicedJob(input, this.#pageOnly);
+      const job = await this.#slicedJob(input, this.#pageOnly, 'download');
       const result = job.result;
       if (!result) throw new Error('The job wrote no G-code');
       const blob = await this.#api.download(
@@ -393,6 +492,8 @@ export class PlateFlow {
       if (this.#signal.aborted) return undefined;
       if (thrown instanceof PlateChanged)
         this.#notice = { key: 'slicer.plate.notice.changed', params: {} };
+      else if (thrown instanceof SliceCanceled)
+        this.#notice = { key: 'slicer.plate.notice.canceled', params: {} };
       else this.#fault = describeFault(thrown);
       return undefined;
     } finally {
@@ -420,7 +521,12 @@ export class PlateFlow {
 
   async #projectPath(input: PlateInput, send: Send): Promise<string> {
     const saved = this.#savedProject;
-    if (saved?.storage === input.storage && saved.meshKey === input.meshKey)
+    const pictures = input.pictures ?? '';
+    if (
+      saved?.storage === input.storage &&
+      saved.meshKey === input.meshKey &&
+      saved.pictures === pictures
+    )
       return saved.path;
 
     send.guard();
@@ -435,6 +541,7 @@ export class PlateFlow {
     );
     this.#savedProject = {
       meshKey: input.meshKey,
+      pictures,
       storage: input.storage,
       path,
     };
@@ -442,7 +549,11 @@ export class PlateFlow {
     return path;
   }
 
-  async #slicedJob(input: PlateInput, send: Send): Promise<Job> {
+  async #slicedJob(
+    input: PlateInput,
+    send: Send,
+    kind: SliceKind,
+  ): Promise<Job> {
     const signature = signatureOf(input);
     const known = this.slicedFor(signature);
     if (known) return known;
@@ -457,12 +568,43 @@ export class PlateFlow {
       send.signal,
     );
     send.guard();
-    while (!ENDED.has(job.state)) {
-      await pause(this.#pollMs, send.signal);
-      send.guard();
-      job = await this.#api.job(job.id, send.signal);
-      send.guard();
+    this.#current = { signature, job, kind };
+    try {
+      while (!ENDED.has(job.state)) {
+        const since = job.revision ?? 0;
+        const read = await this.#api.job(job.id, send.signal, {
+          since,
+          wait: FOLLOW_WAIT_S,
+        });
+        send.guard();
+        // An answer with nothing new came at once or after the whole wait.
+        // Either way the next read waits a moment first.
+        if (!ENDED.has(read.state) && (read.revision ?? 0) === since) {
+          await pause(this.#pollMs, send.signal);
+          send.guard();
+        }
+        job = read;
+        this.#current = { signature, job, kind };
+      }
+    } catch (thrown) {
+      // A job the page stops following is stopped on the server too, so it
+      // holds no worker for a plate that is gone.
+      if (
+        !ENDED.has(job.state) &&
+        !this.#signal.aborted &&
+        this.#canceled !== job.id
+      ) {
+        this.#canceled = job.id;
+        const sent = job.id;
+        void this.#api.cancel(job.id, this.#signal).catch(() => {
+          if (this.#canceled === sent) this.#canceled = undefined;
+        });
+      }
+      throw thrown;
+    } finally {
+      this.#current = undefined;
     }
+    if (job.state === 'canceled') throw new SliceCanceled();
     if (job.state !== 'done') {
       // describeFault reads the code and the server's message off what is thrown.
       throw Object.assign(

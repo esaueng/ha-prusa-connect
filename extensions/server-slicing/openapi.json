@@ -1771,7 +1771,7 @@
       "get": {
         "operationId": "read-job",
         "summary": "One job",
-        "description": "One job. A job of another person reads as not there, unless the caller is an administrator. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.",
+        "description": "One job. A job of another person reads as not there, unless the caller is an administrator. With since and wait the answer comes once the job's revision is no longer since, once the job has ended, or once wait seconds have passed, so a page follows a running job without asking every second. The module holds at most four such reads at a time and answers any more at once. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.",
         "parameters": [
           {
             "name": "id",
@@ -1780,6 +1780,28 @@
             "description": "The job's id.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "The revision of the job the caller holds. The answer waits until the job moves past it.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "description": "The longest the answer waits for a change, from 0 to 5 seconds. 0 answers at once.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
             }
           }
         ],
@@ -1790,6 +1812,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/INVALID": {
+                    "summary": "the module did not accept what was sent",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 400,
+                      "code": "server-slicing/INVALID",
+                      "title": "the module did not accept what was sent",
+                      "detail": "the module did not accept what was sent",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
                 }
               }
             }
@@ -1881,6 +1927,7 @@
         },
         "x-scope": "read",
         "x-codes": [
+          "server-slicing/INVALID",
           "server-slicing/JOB_NOT_FOUND",
           "server-slicing/NOT_READY",
           "server-slicing/NO_DATA_DIRECTORY",
@@ -4275,6 +4322,35 @@
           "height"
         ]
       },
+      "ThumbnailSize": {
+        "type": "object",
+        "description": "One picture a printer preset asks for.",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "jpg",
+              "qoi"
+            ]
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "format"
+        ]
+      },
       "JobResult": {
         "type": "object",
         "description": "The G-code a job wrote and what it says about the print.",
@@ -4402,6 +4478,24 @@
           "step": {
             "type": "string",
             "description": "What the slicer is doing."
+          },
+          "stage": {
+            "type": "string",
+            "description": "The part of the work a running job is in, for a page to translate. Step is the slicer's own words. Stopping follows a cancel.",
+            "enum": [
+              "reading",
+              "preparing",
+              "starting",
+              "slicing",
+              "writing",
+              "stopping"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Counts the changes of the job. Name it as since to wait for the next change."
           },
           "by": {
             "type": "string",
@@ -4776,6 +4870,14 @@
               "type": "boolean"
             },
             "description": "Whether the nozzle of each extruder is a high-flow one, in order."
+          },
+          "thumbnails": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "The pictures the printer shows of a file, from the preset's thumbnails setting. A page that stores a PNG of each size in the project, as Metadata/server-slicing/thumbnail-<width>x<height>.png, gets them written into the G-code in the format named.",
+            "items": {
+              "$ref": "#/components/schemas/ThumbnailSize"
+            }
           }
         },
         "required": [

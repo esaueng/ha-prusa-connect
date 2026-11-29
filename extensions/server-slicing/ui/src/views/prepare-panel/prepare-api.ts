@@ -119,8 +119,17 @@ export interface PrepareApi {
     ) => Promise<ServerUserPreset>;
     readonly remove: (id: string, signal: AbortSignal) => Promise<void>;
   };
-  /** One job as it is now. */
-  readonly job: (id: string, signal: AbortSignal) => Promise<Job>;
+  /**
+   * One job as it is now. With `follow` the answer waits, at most `wait`
+   * seconds, until the job has moved past the revision `since`.
+   */
+  readonly job: (
+    id: string,
+    signal: AbortSignal,
+    follow?: { readonly since: number; readonly wait: number },
+  ) => Promise<Job>;
+  /** Stops a job that waits or runs, and answers it as it is then. */
+  readonly cancel: (id: string, signal: AbortSignal) => Promise<Job>;
   /** A file from a storage, such as the G-code a job wrote. */
   readonly download: (
     storage: string,
@@ -207,6 +216,7 @@ export const prepareOn = (
     SlicerApi,
     | 'submitJob'
     | 'readJob'
+    | 'cancelJob'
     | 'checkPrintQueue'
     | 'enqueueJob'
     | 'listPresets'
@@ -294,8 +304,14 @@ export const prepareOn = (
       ),
     remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
   },
-  job(id, signal) {
-    return api.readJob({ path: { id } }, signal);
+  job(id, signal, follow) {
+    return api.readJob(
+      { path: { id }, ...(follow ? { query: { ...follow } } : {}) },
+      signal,
+    );
+  },
+  cancel(id, signal) {
+    return api.cancelJob({ path: { id } }, signal);
   },
   async download(storage, path, signal) {
     const response = await client.downloadStorageObject(

@@ -180,6 +180,7 @@ export interface Operations {
   readJob(
     request: {
       path: operations["read-job"]["parameters"]["path"];
+      query?: operations["read-job"]["parameters"]["query"];
     },
     signal?: AbortSignal,
   ): Promise<operations["read-job"]["responses"][200]["content"]["application/json"]>;
