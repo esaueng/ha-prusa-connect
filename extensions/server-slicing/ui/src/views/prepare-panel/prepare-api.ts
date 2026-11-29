@@ -38,7 +38,10 @@ export const placedName = (
 export interface Destination {
   name: string;
   label: string;
-  /** What the storage takes beside the G-code: the project a plate is sliced as, and the STL Save STL writes. */
+  /**
+   * What the storage takes: the project a plate is sliced as with the G-code
+   * beside it, and the STL that Save STL writes.
+   */
   takes: { project: boolean; stl: boolean };
 }
 
@@ -169,12 +172,11 @@ export const prepareOn = (
       extensions.length === 0 || extensions.includes(extension);
     return (page.items ?? []).flatMap((item) => {
       const extensions = item.allowed_extensions;
-      const project = takes(extensions, '.3mf');
+      // Slicing saves the project and writes the G-code beside it; Save STL
+      // writes the STL alone.
+      const project = takes(extensions, '.3mf') && takes(extensions, '.gcode');
       const stl = takes(extensions, '.stl');
-      return item.browse &&
-        item.write &&
-        takes(extensions, '.gcode') &&
-        (project || stl)
+      return item.browse && item.write && (project || stl)
         ? [
             {
               name: item.name,

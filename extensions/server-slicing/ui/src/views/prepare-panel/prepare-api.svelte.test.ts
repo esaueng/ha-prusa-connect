@@ -139,6 +139,7 @@ describe('the storages a plate is saved to', () => {
         storage('project-only', ['.3mf', '.gcode']),
         storage('no-gcode', ['.3mf', '.stl']),
         storage('gcode-only', ['.gcode', '.bgcode']),
+        storage('stl-alone', ['.stl']),
       ]),
       unused,
     );
@@ -153,6 +154,16 @@ describe('the storages a plate is saved to', () => {
         name: 'project-only',
         label: 'project-only',
         takes: { project: true, stl: false },
+      },
+      {
+        name: 'no-gcode',
+        label: 'no-gcode',
+        takes: { project: false, stl: true },
+      },
+      {
+        name: 'stl-alone',
+        label: 'stl-alone',
+        takes: { project: false, stl: true },
       },
     ]);
   });
