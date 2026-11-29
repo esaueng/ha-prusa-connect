@@ -1,6 +1,7 @@
 <!--
   The one row of tools over the 3D view: whatever the page puts first (the
-  Prepare and Preview switch); add a model; move, lay flat and arrange; undo
+  Prepare and Preview switch); add a model; move, lay flat, paint (with its
+  choice of supports or the seam) and arrange; undo
   and the view; then whatever the page puts at the end (the printer, the
   settings and the Print button), and the menu that leads to the versions,
   the jobs and the API. Without `editing` the row keeps only the view and the
@@ -9,6 +10,7 @@
 <script lang="ts">
   import {
     Box,
+    Brush,
     ChevronDown,
     Copy,
     Ellipsis,
@@ -35,6 +37,8 @@
   import type { Snippet } from 'svelte';
 
   import type { Translate } from '../../api';
+  import type { PaintBrush } from '../../plate/paint-brush.svelte';
+  import { PAINT_TOOLS } from '../../plate/paint';
   import {
     PLATE_MODES,
     type Plate,
@@ -44,6 +48,7 @@
 
   let {
     plate,
+    brush,
     top,
     adding = false,
     links,
@@ -57,6 +62,8 @@
     trailing,
   }: {
     plate: Plate;
+    /** What the paint tools are set to, which the Paint tool chooses between. */
+    brush?: PaintBrush;
     /** The view looks straight down at the bed. */
     top: boolean;
     /** A model is being read, so Add waits. */
@@ -134,7 +141,33 @@
           >{t('slicer.plate.layFlat')}</span
         >
       </ToggleGroupItem>
+      {#if brush}
+        <ToggleGroupItem value="paint" disabled={none} data-part="plate-paint">
+          <Brush aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+            >{t('slicer.paint.tool')}</span
+          >
+        </ToggleGroupItem>
+      {/if}
     </ToggleGroup>
+
+    {#if brush && plate.mode === 'paint'}
+      <ToggleGroup
+        type="single"
+        size="sm"
+        value={brush.tool}
+        aria-label={t('slicer.paint.what')}
+        data-part="paint-tool"
+        onValueChange={(value: string) => {
+          const tool = PAINT_TOOLS.find((one) => one === value);
+          if (tool) brush.tool = tool;
+        }}
+      >
+        <ToggleGroupItem value="supports"
+          >{t('slicer.paint.supports')}</ToggleGroupItem
+        >
+        <ToggleGroupItem value="seam">{t('slicer.paint.seam')}</ToggleGroupItem>
+      </ToggleGroup>
+    {/if}
 
     <DropdownMenu>
       <DropdownMenuTrigger>

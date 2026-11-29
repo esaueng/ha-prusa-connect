@@ -21,6 +21,15 @@ profile. The three profiles above were saved with `--save coreone.ini`, with
 `gcode_label_objects` set to `firmware` in that file. The slice then ran with
 `--load coreone.ini --export-gcode --binary-gcode`.
 
+`plate-paint.bgcode` is the project `src/plate/testdata/plate-paint.3mf`,
+which the page writes in a test with its own brush. It holds two tees with
+support on enforcers alone, and one of them is painted with a support enforcer
+under its right arm. It holds two blocks, and one of them is painted with a
+seam enforcer on the middle of its side at X 160. PrusaSlicer 2.9.2 sliced it
+with its own default config, which `--save defaults.ini` writes, with
+`gcode_label_objects` set to `firmware`. The slice ran with
+`--load defaults.ini --export-gcode --binary-gcode`.
+
 `cube-absolute-e.gcode` takes these options beyond the profiles:
 
 ```sh

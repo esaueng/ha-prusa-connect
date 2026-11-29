@@ -127,6 +127,38 @@
     await screen.findByRole('region', { name: 'Sliced G-code' });
   };
 
+  /** A workspace that opens the ball PrusaSlicer 2.9.2 painted and saved. */
+  const paintedBall = {
+    source: 'local:painted-ball.3mf',
+    api: {
+      ...testPrepare,
+      read: async () => {
+        const url = new URL(
+          '../../plate/testdata/paint/prusaslicer-2.9.2-paint-ball.3mf',
+          import.meta.url,
+        );
+        // eslint-disable-next-line no-restricted-globals -- The fixture is a bundled asset and calls no core API.
+        const response = await fetch(url);
+        return new File([await response.blob()], 'painted-ball.3mf');
+      },
+    },
+  };
+
+  /** Opens the Paint tool on a model from Storage, and picks what to paint. */
+  const openPaint =
+    (tool: 'Supports' | 'Seam', shading = false) =>
+    async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      const screen = within(canvasElement);
+      const paint = await screen.findByRole('radio', { name: 'Paint' });
+      await waitFor(() => expect(paint).toBeEnabled());
+      await userEvent.click(paint);
+      await userEvent.click(await screen.findByRole('radio', { name: tool }));
+      if (shading)
+        await userEvent.click(
+          await screen.findByRole('switch', { name: 'Shade overhangs' }),
+        );
+    };
+
   const changeAfterSlicing = async (context: {
     canvasElement: HTMLElement;
   }) => {
@@ -281,6 +313,31 @@
         }),
     },
   }}
+/>
+<Story
+  name="Painting supports"
+  args={{ source: 'local:bracket.stl' }}
+  play={openPaint('Supports')}
+/>
+<Story
+  name="Painting supports with overhangs shaded"
+  args={{ source: 'local:bracket.stl' }}
+  play={openPaint('Supports', true)}
+/>
+<Story
+  name="Painting the seam"
+  args={{ source: 'local:bracket.stl' }}
+  play={openPaint('Seam')}
+/>
+<Story
+  name="Painting a PrusaSlicer project"
+  args={paintedBall}
+  play={openPaint('Supports', true)}
+/>
+<Story
+  name="Seam of a PrusaSlicer project"
+  args={paintedBall}
+  play={openPaint('Seam')}
 />
 <Story name="No PrusaSlicer 2" args={{ hasSlicer: false }} />
 <Story name="No printers" args={{ devices: [] }} />

@@ -13,8 +13,16 @@ import {
   type ImportedMesh,
   type ImportedSolid,
   type ImportedVolume,
+  type MeshPart,
 } from '../views/prepare-panel/mesh-import';
 import { arrange, findFree } from './arrange';
+import {
+  NO_PAINT,
+  painted,
+  type PartPaint,
+  type PaintTool,
+  withPaint,
+} from './paint';
 import { faceNormal, layFlatRotation } from './lay-flat';
 import {
   centred,
@@ -49,9 +57,9 @@ import {
   worldMatrix,
 } from './part';
 
-export type PlateMode = 'move' | 'layflat';
+export type PlateMode = 'move' | 'layflat' | 'paint';
 
-export const PLATE_MODES: readonly PlateMode[] = ['move', 'layflat'];
+export const PLATE_MODES: readonly PlateMode[] = ['move', 'layflat', 'paint'];
 
 /** How many steps Undo keeps. */
 export const UNDO_STEPS = 50;
@@ -128,6 +136,31 @@ const orderOf = (
 };
 
 /** The name a project gives an object, or the file's when it gives none. */
+/**
+ * The painting a read volume brings, and whether it was left out. A
+ * transform that mirrors writes each triangle's corners in another order,
+ * which the painting does not follow, so a mirrored volume's painting is left
+ * out, both tools. Each volume is read with its own transform, so one
+ * mirrored volume costs no other volume its painting.
+ */
+const paintOf = (
+  source: MeshPart | undefined,
+): { paint: Part['paint']; dropped: boolean } => {
+  const paint = source?.paint;
+  if (!painted(paint) || !paint) return { paint: undefined, dropped: false };
+  if ((source.transform?.determinant() ?? 1) < 0)
+    return { paint: undefined, dropped: true };
+  return { paint, dropped: false };
+};
+
+/** The part with other painting, or with none. */
+const repainted = (part: Part, paint: PartPaint | undefined): Part => {
+  const next: Part = { ...part };
+  if (paint) return { ...next, paint };
+  Reflect.deleteProperty(next, 'paint');
+  return next;
+};
+
 const nameOf = (named: string | undefined, file: string): string => {
   const clean = named?.trim().slice(0, MAX_NAME) ?? '';
   return clean === '' ? file : clean;
@@ -159,6 +192,7 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
           part.modifiers === other.modifiers &&
           part.solids === other.solids &&
           part.order === other.order &&
+          part.paint === other.paint &&
           part.rotation.equals(other.rotation)))
     );
   });
@@ -211,6 +245,7 @@ export class Plate {
    * place in its part's order of volumes.
    */
   #nextModifier = 1;
+  #mirrorDropped = 0;
   /** Every mesh the plate took, so dispose frees one that only Undo held. */
   readonly #meshes: BufferGeometry[] = [];
 
@@ -299,6 +334,14 @@ export class Plate {
     return this.#hidden;
   }
 
+  /**
+   * How many parts the last `add` left painting out of, because a mirror
+   * wrote their corners in another order.
+   */
+  get mirrorDropped(): number {
+    return this.#mirrorDropped;
+  }
+
   /** True when there is something to print and every part fits. */
   get printable(): boolean {
     return this.#parts.length > 0 && this.#outside.length === 0;
@@ -310,6 +353,7 @@ export class Plate {
    * the free spot nearest the centre. The plate takes the meshes.
    */
   add(imported: ImportedMesh, name: string): AddRefusal | undefined {
+    this.#mirrorDropped = 0;
     const incoming = imported.parts.reduce(
       (total, part) =>
         total +
@@ -397,6 +441,8 @@ export class Plate {
       let at: [number, number] = centre;
       if (!imported.preservePlacement && bed)
         at = findFree(size, taken, bed) ?? bedCentre(bed);
+      const { paint, dropped } = paintOf(source);
+      if (dropped) this.#mirrorDropped += 1;
       const part: Part = {
         id: `part-${String(this.#next++)}`,
         name: nameOf(source?.name, name),
@@ -414,6 +460,7 @@ export class Plate {
         modifiers: own,
         ...solidsOf(source?.solids, triangleCount(geometry)),
         ...orderOf(source?.order, source?.solids?.length ?? 1, own),
+        ...(paint ? { paint } : {}),
       };
       taken.push(footprintOf(part));
       placed.push(part);
@@ -816,6 +863,38 @@ export class Plate {
     this.#setParts([...this.#parts, ...copies]);
     this.#selected = copies.map((part) => part.id);
     return copies.length;
+  }
+
+  /**
+   * Gives one part's painting of one tool after a stroke, as one step of
+   * Undo. A painting that is what the part has already changes nothing.
+   */
+  paint(id: string, tool: PaintTool, map: ReadonlyMap<number, string>): void {
+    const part = this.#parts.find((one) => one.id === id);
+    if (!part) return;
+    const before = part.paint?.[tool] ?? NO_PAINT[tool];
+    if (
+      before.size === map.size &&
+      [...map].every(([facet, text]) => before.get(facet) === text)
+    )
+      return;
+    const paint = withPaint(part.paint, tool, map);
+    this.#commit(
+      this.#parts.map((one) => (one === part ? repainted(one, paint) : one)),
+    );
+  }
+
+  /** Takes one tool's painting off the selected parts, as one step of Undo. */
+  clearPaint(tool: PaintTool): void {
+    this.#change((part) => {
+      if (!part.paint || part.paint[tool].size === 0) return part;
+      return repainted(part, withPaint(part.paint, tool, NO_PAINT[tool]));
+    });
+  }
+
+  /** The selected parts have painting of the tool. */
+  hasPaint(tool: PaintTool): boolean {
+    return this.selection.some((part) => (part.paint?.[tool].size ?? 0) > 0);
   }
 
   /** Takes the last change back. The selection keeps the parts that are still there. */

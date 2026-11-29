@@ -9,6 +9,7 @@
 import { Box3, Matrix4, Vector3, type BufferGeometry } from 'three';
 
 import type { STLBed } from '../api';
+import type { PartPaint } from './paint';
 
 /**
  * Settings an object or a modifier changes over the profile, as PrusaSlicer
@@ -93,6 +94,11 @@ export interface Part {
    * since comes after them. None is the solids, then the modifiers.
    */
   readonly order?: readonly VolumeKey[];
+  /**
+   * The support and seam painting of the mesh's triangles, in the mesh's own
+   * coordinates. None when nothing is painted.
+   */
+  readonly paint?: PartPaint;
 }
 
 /** A modifier placed on the bed: the object's place, then its own. */

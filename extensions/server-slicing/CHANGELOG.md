@@ -4,6 +4,15 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.15.0 - 2026-11-29
+
+### Added
+
+- The Slicing page paints supports and seams on the faces of an object with PrusaSlicer's brushes, a circle, a sphere and a smart fill, to enforce, block or erase. The Paint tool can shade the faces past the support threshold of the print settings, and the object list marks an object that is painted.
+- A PrusaSlicer project opened on the Slicing page keeps the support and seam painting of its objects through moving, turning, scaling and Undo, and the plate is sliced with it.
+- An object opened through a mirror is opened without its support and seam painting, and the import notes say so. It can be painted again on the plate.
+- A stroke that would make the painting of one triangle longer than the server takes is refused, and the Paint tool says why.
+
 ## 0.14.0 - 2026-11-29
 
 ### Added

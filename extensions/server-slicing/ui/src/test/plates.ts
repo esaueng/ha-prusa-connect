@@ -2,6 +2,10 @@
 // stories and the browser tests.
 import { BoxGeometry } from 'three';
 
+import { PAINT_STATES, type PaintState } from '../plate/paint-codec';
+import { PaintSelector } from '../plate/paint-selector';
+import { paintMeshOfPart } from '../plate/paint-stroke';
+import type { PaintTool } from '../plate/paint';
 import { Plate } from '../plate/plate.svelte';
 import { bed } from '../views/prepare-panel/prepare-fixtures';
 
@@ -48,5 +52,66 @@ export const objectsPlate = (
   else if (select === 'object') plate.press(bracket, false);
   else if (select === 'modifier' && walls) plate.pressModifier(bracket, walls);
   else if (select === 'blocker' && blocker) plate.pressModifier(clip, blocker);
+  return plate;
+};
+
+/**
+ * Paints with a sphere of `radius` mm at a place in a part's own
+ * coordinates, as a stroke there would.
+ */
+export const paintAt = (
+  plate: Plate,
+  id: string,
+  tool: PaintTool,
+  center: readonly [number, number, number],
+  radius: number,
+  state: PaintState = PAINT_STATES.enforce,
+): void => {
+  const part = plate.parts.find((one) => one.id === id);
+  if (!part) throw new Error(`no part ${id}`);
+  const mesh = paintMeshOfPart(part);
+  const selector = new PaintSelector(mesh, part.paint?.[tool]);
+  // The face nearest the place is where a press there would land.
+  let face = 0;
+  let best = Infinity;
+  for (let at = 0; at < mesh.count; at += 1) {
+    let distance = 0;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const middle =
+        ((mesh.corners[at * 9 + axis] ?? 0) +
+          (mesh.corners[at * 9 + 3 + axis] ?? 0) +
+          (mesh.corners[at * 9 + 6 + axis] ?? 0)) /
+        3;
+      distance += (middle - (center[axis] ?? 0)) ** 2;
+    }
+    if (distance < best) {
+      best = distance;
+      face = at;
+    }
+  }
+  selector.selectPatch(
+    face,
+    {
+      kind: 'sphere',
+      center,
+      source: [center[0], center[1], center[2] - 100],
+      radius,
+    },
+    state,
+  );
+  plate.paint(id, tool, selector.serialize());
+};
+
+/**
+ * The objects of `objectsPlate`, the bracket painted with a support enforcer
+ * under it and a seam enforcer on one side, in paint mode.
+ */
+export const paintedPlate = (): Plate => {
+  const plate = objectsPlate('object');
+  const bracket = plate.parts[0]?.id;
+  if (!bracket) throw new Error('no bracket');
+  paintAt(plate, bracket, 'supports', [0, 0, -15], 8);
+  paintAt(plate, bracket, 'seam', [15, 0, 0], 4);
+  plate.mode = 'paint';
   return plate;
 };

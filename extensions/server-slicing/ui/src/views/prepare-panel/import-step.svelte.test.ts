@@ -558,7 +558,9 @@ describe('what the re-check of the rebase found', () => {
       .toBeVisible();
     await expect
       .element(
-        page.getByText(/print settings, painting and plates are not imported/u),
+        page.getByText(
+          /print settings, its colour painting and its plates are not imported/u,
+        ),
       )
       .toBeVisible();
   });
