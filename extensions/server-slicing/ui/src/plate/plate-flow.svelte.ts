@@ -160,7 +160,11 @@ export class PlateFlow {
   #current = $state.raw<
     { signature: string; job: Job; kind: SliceKind } | undefined
   >(undefined);
-  /** The job a cancel was sent for, so it is sent once for each job. */
+  /**
+   * The job a cancel is on its way for or reached the server for, so it is
+   * sent once for each job. A cancel that fails clears it, and the next
+   * press sends it again.
+   */
   #canceled: string | undefined;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
   #savedProject:
@@ -222,10 +226,11 @@ export class PlateFlow {
         this.#current = { ...this.#current, job };
     } catch (thrown) {
       // A job that ended as the cancel went out has nothing left to stop.
-      if (
-        !this.#signal.aborted &&
-        describeFault(thrown).code !== 'server-slicing/JOB_FINISHED'
-      )
+      const finished =
+        describeFault(thrown).code === 'server-slicing/JOB_FINISHED';
+      if (!finished && this.#canceled === current.job.id)
+        this.#canceled = undefined;
+      if (!this.#signal.aborted && !finished)
         this.#fault = describeFault(thrown);
     }
   }
@@ -590,7 +595,10 @@ export class PlateFlow {
         this.#canceled !== job.id
       ) {
         this.#canceled = job.id;
-        void this.#api.cancel(job.id, this.#signal).catch(() => undefined);
+        const sent = job.id;
+        void this.#api.cancel(job.id, this.#signal).catch(() => {
+          if (this.#canceled === sent) this.#canceled = undefined;
+        });
       }
       throw thrown;
     } finally {
