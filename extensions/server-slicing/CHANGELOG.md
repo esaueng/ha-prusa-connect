@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.9.0 - 2026-11-28
+
+### Added
+
+- Preview the G-code of a sliced plate in the Slicing workspace, layer by layer and move by move, coloured by feature, speed, height, width, fan, temperature, volumetric flow or tool. Slice only and Print open the Preview, and a plate changed after its slice is marked out of date with an offer to slice again.
+
 ## 0.8.3 - 2026-11-28
 
 ### Fixed

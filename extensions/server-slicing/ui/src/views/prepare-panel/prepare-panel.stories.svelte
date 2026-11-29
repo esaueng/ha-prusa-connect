@@ -24,6 +24,8 @@
     xl,
   } from './prepare-fixtures';
   import PreparePanel from './prepare-panel.svelte';
+  import { fixtureSource } from '../../preview/fixtures';
+  import { fixtureJob } from '../../preview/preview-fixtures';
 
   const { Story } = defineMeta({
     title: 'Server slicing/PreparePanel',
@@ -97,6 +99,47 @@
         name: 'Show',
       }),
     );
+  };
+
+  /** A workspace whose slice is the support-heavy fixture. */
+  const previewStory = {
+    source: 'local:bracket.stl',
+    api: {
+      ...testPrepare,
+      submit: () => Promise.resolve(fixtureJob('tee-supports.bgcode', 88_763)),
+      open: () =>
+        fixtureSource('tee-supports.bgcode').then((source) => source.body),
+    },
+  };
+
+  const sliceOnly = async ({
+    canvasElement,
+  }: {
+    canvasElement: HTMLElement;
+  }) => {
+    const screen = within(canvasElement);
+    const print = await screen.findByRole('button', { name: 'Print' });
+    await waitFor(() => expect(print).toBeEnabled());
+    await userEvent.click(
+      screen.getByRole('button', { name: 'More ways to finish the plate' }),
+    );
+    await userEvent.click(
+      await within(document.body).findByRole('menuitem', {
+        name: 'Slice only',
+      }),
+    );
+    await screen.findByRole('region', { name: 'Sliced G-code' });
+  };
+
+  const changeAfterSlicing = async (context: {
+    canvasElement: HTMLElement;
+  }) => {
+    await sliceOnly(context);
+    const screen = within(context.canvasElement);
+    await userEvent.click(screen.getByRole('radio', { name: 'Prepare' }));
+    await userEvent.keyboard('r');
+    await userEvent.click(screen.getByRole('radio', { name: /Preview/u }));
+    await screen.findByRole('button', { name: 'Slice again' });
   };
 
   const enqueue = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
@@ -232,3 +275,15 @@
 <Story name="No PrusaSlicer 2" args={{ hasSlicer: false }} />
 <Story name="No printers" args={{ devices: [] }} />
 <Story name="Phone" args={{ source: 'local:bracket.stl' }} globals={phone} />
+<Story name="Preview after slicing" args={previewStory} play={sliceOnly} />
+<Story
+  name="Preview out of date"
+  args={previewStory}
+  play={changeAfterSlicing}
+/>
+<Story
+  name="Preview on a phone"
+  args={previewStory}
+  globals={phone}
+  play={sliceOnly}
+/>
