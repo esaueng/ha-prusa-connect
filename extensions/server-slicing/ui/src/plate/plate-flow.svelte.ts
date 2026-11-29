@@ -68,6 +68,12 @@ export interface PlateInput {
    * change to a part moves on, however small.
    */
   readonly meshKey: string;
+  /**
+   * Names the pictures the project carries for the printer, by their sizes
+   * and formats. A preset that asks for others needs a new project, though
+   * the parts are the same.
+   */
+  readonly pictures?: string;
   /** The file the plate came from, for the name of the saved files. */
   readonly name: string;
   /** The placed parts, for Save STL. */
@@ -157,7 +163,9 @@ export class PlateFlow {
   /** The job a cancel was sent for, so it is sent once for each job. */
   #canceled: string | undefined;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
-  #savedProject: { meshKey: string; storage: string; path: string } | undefined;
+  #savedProject:
+    | { meshKey: string; pictures: string; storage: string; path: string }
+    | undefined;
   readonly #api: PrepareApi;
   readonly #signal: AbortSignal;
   readonly #pollMs: number;
@@ -508,7 +516,12 @@ export class PlateFlow {
 
   async #projectPath(input: PlateInput, send: Send): Promise<string> {
     const saved = this.#savedProject;
-    if (saved?.storage === input.storage && saved.meshKey === input.meshKey)
+    const pictures = input.pictures ?? '';
+    if (
+      saved?.storage === input.storage &&
+      saved.meshKey === input.meshKey &&
+      saved.pictures === pictures
+    )
       return saved.path;
 
     send.guard();
@@ -523,6 +536,7 @@ export class PlateFlow {
     );
     this.#savedProject = {
       meshKey: input.meshKey,
+      pictures,
       storage: input.storage,
       path,
     };
