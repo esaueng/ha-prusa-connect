@@ -1,9 +1,10 @@
 // The Preview's 3D view: the toolpath of a sliced plate on the plate's own
 // bed and camera. Every extrusion is one instance of a small box, as wide and
 // as tall as the extrusion, which the vertex shader stretches from the
-// segment's start to its end. The GPU then draws millions of segments from a
-// few typed arrays, and a change of the visible layers or of the colours
-// moves a uniform or one array, never the geometry. Travel moves are lines.
+// segment's start to its end. The segments are cut into chunks of a fixed
+// count, each one draw, so the GPU works on the chunks the visible layers
+// touch and no others. A change of the visible layers or of the colours moves
+// a uniform or one array, never the geometry. Travel moves are lines.
 import {
   Box3,
   BufferAttribute,
@@ -50,6 +51,8 @@ import {
 
 /** Above this many visible segments, each is drawn as a flat strip. */
 export const LOD_SEGMENTS = 1_500_000;
+/** The segments one draw takes. A draw may also cover the start of a chunk. */
+export const CHUNK_SEGMENTS = 65_536;
 /** How dark the layers under the current one are while the sliders are moved. */
 const DIM = 0.62;
 const MARKER_PX = 6;
@@ -89,6 +92,8 @@ export interface PreviewView {
   model(meshes: readonly GhostMesh[], shown: boolean): void;
   /** Which geometry draws the extrusions, for a test. */
   readonly detail: 'box' | 'strip';
+  /** How many instances the extrusions' draws submit, for a test. */
+  readonly drawn: number;
   dispose(): void;
 }
 
@@ -99,6 +104,7 @@ in float a_width;
 in float a_height;
 in float a_kind;
 in float a_value;
+uniform int u_base;
 uniform int u_first;
 uniform int u_topStart;
 uniform int u_last;
@@ -114,7 +120,7 @@ out vec3 v_colour;
 const vec3 LIGHT = normalize(vec3(-0.35, -0.55, 0.76));
 
 void main() {
-  int id = gl_InstanceID;
+  int id = u_base + gl_InstanceID;
   int kind = int(a_kind + 0.5);
   if (kind == 0 || id < u_first || id > u_last || ((u_hidden >> kind) & 1) == 1) {
     // Past the far plane, so the whole box is clipped away.
@@ -294,44 +300,45 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
   const stage = stageOn(canvas);
   const { scene, draw } = stage;
   const toolColours = new Float32Array(TOOL_TOOLS * 3);
-  const material = new ShaderMaterial({
-    glslVersion: GLSL3,
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    side: DoubleSide,
-    uniforms: {
-      u_first: { value: 0 },
-      u_topStart: { value: 0 },
-      u_last: { value: -1 },
-      u_hidden: { value: 0 },
-      u_scheme: { value: 0 },
-      u_range: { value: [0, 1] },
-      u_dim: { value: 1 },
-      u_features: { value: featureTable() },
-      u_gradient: {
-        value: Float32Array.from(RANGE_COLOURS.flatMap((one) => linearOf(one))),
-      },
-      u_tools: { value: toolColours },
+  // The uniforms every chunk shares. Each chunk's material holds these same
+  // objects and a first segment of its own, so one write reaches them all.
+  const uniforms: Record<string, { value: unknown }> = {
+    u_first: { value: 0 },
+    u_topStart: { value: 0 },
+    u_last: { value: -1 },
+    u_hidden: { value: 0 },
+    u_scheme: { value: 0 },
+    u_range: { value: [0, 1] },
+    u_dim: { value: 1 },
+    u_features: { value: featureTable() },
+    u_gradient: {
+      value: Float32Array.from(RANGE_COLOURS.flatMap((one) => linearOf(one))),
     },
-  });
-  const uniforms = material.uniforms as Record<string, { value: unknown }>;
+    u_tools: { value: toolColours },
+  };
   const set = (name: string, value: unknown): void => {
     const uniform = uniforms[name];
     if (uniform) uniform.value = value;
   };
 
-  // Made again for each toolpath: three.js counts the instances a geometry
-  // can draw once, from the first arrays it was given.
-  let box = boxGeometry();
-  let strip = stripGeometry();
-  let valueAttribute: InstancedBufferAttribute | undefined;
-  const extrusions = new Mesh<InstancedBufferGeometry, ShaderMaterial>(
-    box,
-    material,
-  );
-  // The geometry is one box at the origin; the shader places every copy.
-  extrusions.frustumCulled = false;
-  extrusions.visible = false;
+  /**
+   * One draw of the extrusions: segments `start` to `end`. Its geometries are
+   * made for each toolpath, because three.js counts the instances a geometry
+   * can draw once, from the first arrays it was given.
+   */
+  interface Chunk {
+    readonly start: number;
+    readonly end: number;
+    readonly box: InstancedBufferGeometry;
+    readonly strip: InstancedBufferGeometry;
+    readonly values: InstancedBufferAttribute;
+    readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  }
+  let chunks: Chunk[] = [];
+  /** Each segment's number in the scheme; every chunk reads a part of it. */
+  let schemeValues = new Float32Array();
+  let drawn = 0;
+  const extrusions = new Group();
 
   const travelMaterial = new LineBasicMaterial({
     color: colourOf(linearOf(MARKER_COLOURS.travel)),
@@ -453,13 +460,19 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
     set('u_last', last);
     set('u_hidden', visible.hidden);
     set('u_dim', visible.highlight ? DIM : 1);
-    const want = last - first + 1 > LOD_SEGMENTS ? 'strip' : 'box';
-    if (want !== detail) {
-      detail = want;
-      extrusions.geometry = want === 'box' ? box : strip;
+    detail = last - first + 1 > LOD_SEGMENTS ? 'strip' : 'box';
+    drawn = 0;
+    for (const chunk of chunks) {
+      const shown = chunk.end > first && chunk.start <= last && last >= first;
+      chunk.mesh.visible = shown;
+      if (!shown) continue;
+      chunk.mesh.geometry = detail === 'box' ? chunk.box : chunk.strip;
+      // Instances past the last visible one are not submitted; those before
+      // the first, in the chunk the range starts in, the shader drops.
+      chunk.mesh.geometry.instanceCount =
+        Math.min(chunk.end, last + 1) - chunk.start;
+      drawn += chunk.mesh.geometry.instanceCount;
     }
-    extrusions.geometry.instanceCount = Math.max(0, last + 1);
-    extrusions.visible = last >= first;
 
     const travelFrom = lowerBound(travelKeys, first);
     const travelTo = lowerBound(travelKeys, last + 1);
@@ -475,14 +488,68 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
     draw();
   };
 
-  const setInstanced = (
-    name: string,
-    array: Float32Array | Uint8Array,
-  ): InstancedBufferAttribute => {
-    const attribute = new InstancedBufferAttribute(array, 1);
-    box.setAttribute(name, attribute);
-    strip.setAttribute(name, attribute);
-    return attribute;
+  const disposeChunks = (): void => {
+    for (const chunk of chunks) {
+      extrusions.remove(chunk.mesh);
+      chunk.box.dispose();
+      chunk.strip.dispose();
+      chunk.mesh.material.dispose();
+    }
+    chunks = [];
+  };
+
+  /** Segments `start` to `end` as one draw, reading views of the arrays. */
+  const chunkOf = (from: Toolpath, start: number, end: number): Chunk => {
+    const box = boxGeometry();
+    const strip = stripGeometry();
+    // Segment i runs from point i to point i + 1, so the start and the end
+    // are one array read at two offsets.
+    const points = new InstancedInterleavedBuffer(
+      from.points.subarray(start * 3, (end + 1) * 3),
+      3,
+      1,
+    );
+    const valueAttribute = new InstancedBufferAttribute(
+      schemeValues.subarray(start, end),
+      1,
+    );
+    const columns = {
+      a_width: new InstancedBufferAttribute(
+        from.widths.subarray(start, end),
+        1,
+      ),
+      a_height: new InstancedBufferAttribute(
+        from.heights.subarray(start, end),
+        1,
+      ),
+      a_kind: new InstancedBufferAttribute(from.kinds.subarray(start, end), 1),
+      a_value: valueAttribute,
+    };
+    for (const geometry of [box, strip]) {
+      geometry.setAttribute(
+        'a_start',
+        new InterleavedBufferAttribute(points, 3, 0),
+      );
+      geometry.setAttribute(
+        'a_end',
+        new InterleavedBufferAttribute(points, 3, 3),
+      );
+      for (const [name, attribute] of Object.entries(columns))
+        geometry.setAttribute(name, attribute);
+    }
+    const material = new ShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      side: DoubleSide,
+      uniforms: { ...uniforms, u_base: { value: start } },
+    });
+    const mesh = new Mesh(box, material);
+    // The geometry is one box at the origin; the shader places every copy.
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    extrusions.add(mesh);
+    return { start, end, box, strip, values: valueAttribute, mesh };
   };
 
   return {
@@ -498,43 +565,27 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
       printBox.copy(next ? boxOf(next) : new Box3());
       stage.fit(top, printBox);
       replaceMarkers(next);
-      box.dispose();
-      strip.dispose();
-      box = boxGeometry();
-      strip = stripGeometry();
-      extrusions.geometry = detail === 'box' ? box : strip;
-      valueAttribute = undefined;
+      disposeChunks();
+      drawn = 0;
       travelLines.geometry.dispose();
       travelLines.geometry = new BufferGeometry();
       travelKeys = new Uint32Array();
       if (!next || segmentCount(next) === 0) {
-        extrusions.visible = false;
         travelLines.visible = false;
         draw();
         return;
       }
-      // Segment i runs from point i to point i + 1, so the start and the end
-      // are one array read at two offsets.
-      const points = new InstancedInterleavedBuffer(next.points, 3, 1);
-      for (const geometry of [box, strip]) {
-        geometry.setAttribute(
-          'a_start',
-          new InterleavedBufferAttribute(points, 3, 0),
-        );
-        geometry.setAttribute(
-          'a_end',
-          new InterleavedBufferAttribute(points, 3, 3),
-        );
-      }
-      setInstanced('a_width', next.widths);
-      setInstanced('a_height', next.heights);
-      setInstanced('a_kind', next.kinds);
       // The scheme's numbers are copied into this one array, so a change of
       // scheme uploads it again and allocates nothing on the GPU.
-      valueAttribute = setInstanced(
-        'a_value',
-        new Float32Array(segmentCount(next)),
-      );
+      schemeValues = new Float32Array(segmentCount(next));
+      for (let start = 0; start < segmentCount(next); start += CHUNK_SEGMENTS)
+        chunks.push(
+          chunkOf(
+            next,
+            start,
+            Math.min(segmentCount(next), start + CHUNK_SEGMENTS),
+          ),
+        );
 
       const lines = new Uint32Array(next.travels.length * 2);
       next.travels.forEach((segment, at) => {
@@ -559,15 +610,14 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
       apply();
     },
     colours(scheme, values, valueRange) {
-      if (!path || !valueAttribute || values.length !== segmentCount(path))
-        return;
+      if (!path || values.length !== segmentCount(path)) return;
       set('u_scheme', SCHEME_IDS[scheme] ?? 1);
       set(
         'u_range',
         isRange(scheme) ? [valueRange.min, valueRange.max] : [0, 1],
       );
-      valueAttribute.array.set(values);
-      valueAttribute.needsUpdate = true;
+      schemeValues.set(values);
+      for (const chunk of chunks) chunk.values.needsUpdate = true;
       draw();
     },
     visible(next) {
@@ -593,15 +643,16 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
     get detail() {
       return detail;
     },
+    get drawn() {
+      return drawn;
+    },
     dispose() {
-      box.dispose();
-      strip.dispose();
+      disposeChunks();
       travelLines.geometry.dispose();
       for (const markers of [retractions, unretractions, seams])
         markers.points.geometry.dispose();
       nozzle.geometry.dispose();
       for (const one of [
-        material,
         travelMaterial,
         ...Object.values(markerMaterials),
         nozzle.material,

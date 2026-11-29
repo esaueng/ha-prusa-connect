@@ -4,7 +4,7 @@
 // the reader asks for it.
 import { describe, expect, it } from 'vitest';
 
-import { LOD_SEGMENTS, previewScene } from './preview-scene';
+import { CHUNK_SEGMENTS, LOD_SEGMENTS, previewScene } from './preview-scene';
 import { readToolpath } from './read-toolpath';
 import { layerCount, segmentCount } from './toolpath';
 
@@ -131,6 +131,17 @@ describe('a 100 MB G-code file', () => {
           last: (path.layerStarts[110] ?? 0) - 1,
         });
         expect(scene.detail).toBe('box');
+
+        // The top ten layers submit their own instances and at most one
+        // chunk's worth before them, never the millions below.
+        const layers = layerCount(path);
+        const first = path.layerStarts[layers - 10] ?? 0;
+        scene.visible({ ...all, first });
+        const shown = segmentCount(path) - first;
+        expect(scene.drawn).toBeGreaterThanOrEqual(shown);
+        expect(scene.drawn).toBeLessThanOrEqual(shown + CHUNK_SEGMENTS);
+        scene.visible(all);
+        expect(scene.drawn).toBe(segmentCount(path));
       } finally {
         scene.dispose();
         canvas.remove();
