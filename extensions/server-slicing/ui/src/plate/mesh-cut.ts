@@ -1,6 +1,6 @@
 // A closed mesh cut by a plane into the part above it and the part below it,
 // each closed again with a flat cap where the plane cut it, and a mesh split
-// into the pieces that share no edge.
+// into the pieces that share no edge, a sealed cavity kept with its solid.
 //
 // The cut works on the mesh's own triangles. A corner on the plane stays a
 // corner of both sides, so a cut along the mesh's own edges splits no
@@ -697,4 +697,103 @@ export const piecesOf = (
     piece.push(first + triangle);
   }
   return [...pieces.values()];
+};
+
+/** The volume enclosed by some of a mesh's triangles, each nine numbers. */
+const volumeOfTriangles = (
+  corners: Float32Array,
+  triangles: readonly number[],
+): number => {
+  const picked = new Float32Array(triangles.length * 9);
+  triangles.forEach((triangle, at) => {
+    picked.set(corners.subarray(triangle * 9, triangle * 9 + 9), at * 9);
+  });
+  return volumeOf(picked);
+};
+
+/**
+ * How many times some of a mesh's triangles wind round a point: about 1
+ * inside a closed shell that faces out, -1 inside one that faces in, 0
+ * outside. It sums the solid angle of each triangle seen from the point
+ * (Van Oosterom and Strackee).
+ */
+const windingAt = (
+  corners: Float32Array,
+  triangles: readonly number[],
+  point: readonly [number, number, number],
+): number => {
+  let sum = 0;
+  for (const triangle of triangles) {
+    const at = triangle * 9;
+    const ax = (corners[at] ?? 0) - point[0];
+    const ay = (corners[at + 1] ?? 0) - point[1];
+    const az = (corners[at + 2] ?? 0) - point[2];
+    const bx = (corners[at + 3] ?? 0) - point[0];
+    const by = (corners[at + 4] ?? 0) - point[1];
+    const bz = (corners[at + 5] ?? 0) - point[2];
+    const cx = (corners[at + 6] ?? 0) - point[0];
+    const cy = (corners[at + 7] ?? 0) - point[1];
+    const cz = (corners[at + 8] ?? 0) - point[2];
+    const la = Math.hypot(ax, ay, az);
+    const lb = Math.hypot(bx, by, bz);
+    const lc = Math.hypot(cx, cy, cz);
+    const triple =
+      ax * (by * cz - bz * cy) +
+      ay * (bz * cx - bx * cz) +
+      az * (bx * cy - by * cx);
+    const below =
+      la * lb * lc +
+      (ax * bx + ay * by + az * bz) * lc +
+      (bx * cx + by * cy + bz * cz) * la +
+      (cx * ax + cy * ay + cz * az) * lb;
+    sum += 2 * Math.atan2(triple, below);
+  }
+  return sum / (4 * Math.PI);
+};
+
+/**
+ * The shells of a mesh, as split keeps them: the pieces that share no edge,
+ * except that a piece facing in, the inside wall of a sealed cavity, stays
+ * with the smallest piece facing out that holds it, as PrusaSlicer keeps a
+ * cavity with its solid. Each shell lists its triangles in their order, the
+ * shell with the first triangle first.
+ */
+export const shellsOf = (
+  corners: Float32Array,
+  first = 0,
+  last = corners.length / 9 - 1,
+): number[][] => {
+  const pieces = piecesOf(corners, first, last);
+  const volumes = pieces.map((piece) => volumeOfTriangles(corners, piece));
+  const into = pieces.map((_, at) => at);
+  pieces.forEach((piece, at) => {
+    if ((volumes[at] ?? 0) >= 0) return;
+    const triangle = piece[0] ?? 0;
+    const inside: [number, number, number] = [0, 1, 2].map(
+      (axis) =>
+        ((corners[triangle * 9 + axis] ?? 0) +
+          (corners[triangle * 9 + 3 + axis] ?? 0) +
+          (corners[triangle * 9 + 6 + axis] ?? 0)) /
+        3,
+    ) as [number, number, number];
+    let holder: number | undefined;
+    pieces.forEach((other, index) => {
+      const volume = volumes[index] ?? 0;
+      if (index === at || volume <= 0) return;
+      if (windingAt(corners, other, inside) < 0.5) return;
+      if (holder === undefined || volume < (volumes[holder] ?? 0))
+        holder = index;
+    });
+    if (holder !== undefined) into[at] = holder;
+  });
+  const shells = new Map<number, number[]>();
+  pieces.forEach((piece, at) => {
+    const owner = into[at] ?? at;
+    const shell = shells.get(owner) ?? [];
+    shell.push(...piece);
+    shells.set(owner, shell);
+  });
+  return [...shells.values()]
+    .map((shell) => shell.sort((a, b) => a - b))
+    .sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
 };

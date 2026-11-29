@@ -29,7 +29,7 @@ import {
   cutMesh,
   type CutRefusal,
   geometryOf,
-  piecesOf,
+  shellsOf,
 } from './mesh-cut';
 import {
   paintFrom,
@@ -991,17 +991,16 @@ export class Plate {
   }
 
   /**
-   * Splits one part into the pieces of its mesh that share no edge: objects
-   * of their own, each where it stood, or parts of the one object. It
-   * answers how many pieces there are, and changes nothing for one.
+   * Splits one part into the shells of its mesh, the pieces that share no
+   * edge with a sealed cavity kept in the solid round it: objects of their
+   * own, each where it stood, or parts of the one object, each volume split
+   * where it stands in the order of volumes. It answers how many pieces
+   * there are, and changes nothing for one.
    */
   split(id: string, into: SplitInto): number {
     const part = this.#parts.find((one) => one.id === id);
     if (!part) return 0;
     const corners = cornersOf(part.geometry);
-    const pieces = piecesOf(corners);
-    if (pieces.length < 2) return pieces.length;
-    const solidOfTriangle = solidIndex(part);
     const meshOf = (triangles: readonly number[]): BufferGeometry => {
       const out = new Float32Array(triangles.length * 9);
       triangles.forEach((triangle, at) => {
@@ -1013,48 +1012,72 @@ export class Plate {
     };
 
     if (into === 'parts') {
-      const order = pieces.flat();
-      const geometry = meshOf(order);
-      let first = 0;
-      const solids: Solid[] = pieces.flatMap((piece, at) => {
-        const runs: Solid[] = [];
-        piece.forEach((triangle, k) => {
-          const solid = part.solids?.[solidOfTriangle(triangle)];
-          const previous = piece[k - 1];
-          const base =
-            solid === undefined || solid.name === '' ? part.name : solid.name;
-          const name = `${base}-${String(at + 1)}`;
-          if (
-            previous !== undefined &&
-            solidOfTriangle(previous) === solidOfTriangle(triangle)
-          ) {
-            const last = runs.at(-1);
-            if (last) runs[runs.length - 1] = { ...last, last: first + k };
-            return;
-          }
-          runs.push({
-            name,
-            settings: solid?.settings ?? {},
-            first: first + k,
-            last: first + k,
+      // Each volume is split on its own, and its pieces take its place in
+      // the order of volumes, so a negative volume cuts what it cut before.
+      const volumes =
+        part.solids ??
+        ([
+          {
+            name: part.name,
+            settings: {},
+            first: 0,
+            last: corners.length / 9 - 1,
+          },
+        ] satisfies Solid[]);
+      const shells = volumes.map((solid) =>
+        shellsOf(corners, solid.first, solid.last),
+      );
+      const count = shells.reduce((total, one) => total + one.length, 0);
+      if (count <= volumes.length) return 1;
+      const order: number[] = [];
+      const solids: Solid[] = [];
+      const placeOf: number[][] = [];
+      volumes.forEach((solid, at) => {
+        const its = shells[at] ?? [];
+        placeOf.push([]);
+        its.forEach((shell, k) => {
+          placeOf[at]?.push(solids.length);
+          solids.push({
+            name:
+              its.length === 1
+                ? solid.name
+                : `${solid.name || part.name}-${String(k + 1)}`,
+            settings: solid.settings,
+            first: order.length,
+            last: order.length + shell.length - 1,
           });
+          order.push(...shell);
         });
-        first += piece.length;
-        return runs;
       });
+      const geometry = meshOf(order);
       let next: Part = {
         ...part,
         geometry,
         ...standingLike(part, geometry),
         solids,
       };
-      Reflect.deleteProperty(next, 'order');
+      if (part.order)
+        next = {
+          ...next,
+          order: part.order.flatMap((key): VolumeKey[] =>
+            key.kind === 'modifier'
+              ? [key]
+              : (placeOf[key.index] ?? []).map((index) => ({
+                  kind: 'solid',
+                  index,
+                })),
+          ),
+        };
       Reflect.deleteProperty(next, 'paint');
       const paint = paintFrom(part.paint, order);
       if (paint) next = { ...next, paint };
       this.#commit(this.#parts.map((one) => (one === part ? next : one)));
-      return pieces.length;
+      return count;
     }
+
+    const pieces = shellsOf(corners);
+    if (pieces.length < 2) return pieces.length;
+    const solidOfTriangle = solidIndex(part);
 
     // Each modifier goes with the piece whose middle is nearest its own.
     const middles = pieces.map((piece) => {
