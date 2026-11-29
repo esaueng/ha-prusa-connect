@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import type { BufferGeometry } from 'three';
+import * as glue from 'remus-wasm-io/glue';
+import initRemus from 'remus-wasm-io/remus_wasm_io_bg.wasm?init';
 
 import { t } from '../../test/fakes';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
@@ -104,9 +106,46 @@ describe('the STEP reader', () => {
       expect(across).toBeGreaterThanOrEqual(63 - 2 * STEP_TOLERANCE_MM);
     }
     expect(height).toBe(3);
-    expect(triangles(coarse)).toBeLessThan(triangles(fine) / 4);
+    expect(triangles(coarse)).toBeLessThan(triangles(fine));
     fine.dispose();
     coarse.dispose();
+  });
+
+  it('meshes a curved STEP file with a five-degree angular tolerance', async () => {
+    const file = await loadFixture('ball.step');
+    // At 0.5 mm the angle changes the sphere's mesh size.
+    const tolerance = 0.5;
+    const instance = await initRemus({
+      './remus_wasm_io_bg.js': glue as unknown as WebAssembly.ModuleImports,
+    });
+    glue.__wbg_set_wasm(instance.exports);
+    const { __wbindgen_start: start } = instance.exports;
+    if (typeof start !== 'function') throw new Error('Missing Remus start');
+    (start as () => void)();
+
+    const io = new glue.RemusIo();
+    try {
+      const imported = io.importStepStructure(
+        new Uint8Array(await file.arrayBuffer()),
+      );
+      const solids = imported.solids;
+      imported.free();
+      const count = (stl: Uint8Array): number =>
+        new DataView(stl.buffer, stl.byteOffset).getUint32(80, true);
+      const defaultCount = count(io.exportStl(solids, tolerance));
+      const fiveDegreeCount = count(
+        io.exportStl(solids, tolerance, Math.PI / 36),
+      );
+      const geometry = only(await readMeshFile(file, { tolerance }));
+      try {
+        expect(triangles(geometry)).toBe(fiveDegreeCount);
+        expect(triangles(geometry)).toBeGreaterThan(defaultCount);
+      } finally {
+        geometry.dispose();
+      }
+    } finally {
+      io.free();
+    }
   });
 
   it('refuses a mesh over the triangle limit in its worker, and the page keeps running', async () => {
@@ -124,6 +163,9 @@ describe('the STEP reader', () => {
     clearInterval(timer);
     expect(refused).toBeInstanceOf(StepMeshLimitError);
     expect(refused).toBeInstanceOf(ModelLimitError);
+    expect(refused instanceof StepMeshLimitError && refused.reason).toBe(
+      'triangles',
+    );
     expect(ticks).toBeGreaterThanOrEqual(Math.floor(elapsed / 10 / 3));
   });
 

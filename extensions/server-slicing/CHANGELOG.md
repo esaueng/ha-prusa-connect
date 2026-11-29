@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.9.1 - 2026-11-28
+
+### Fixed
+
+- Imported STEP models use smaller triangles where needed to make curved surfaces smoother.
+
 ## 0.9.0 - 2026-11-28
 
 ### Added
