@@ -190,6 +190,12 @@ const transformKeys = (): string[] => [
   ...(['open', 'missed', 'uncapped', 'noPart'] as const).map(
     (reason) => `slicer.plate.notice.cutRefused.${reason}`,
   ),
+  ...(['point', 'edge', 'face'] as const).map(
+    (kind) => `slicer.measure.kind.${kind}`,
+  ),
+  ...(['distance', 'planes', 'toPlane', 'toLine', 'angle'] as const).map(
+    (kind) => `slicer.measure.result.${kind}`,
+  ),
 ];
 
 it.each<[string, Record<string, string>]>([

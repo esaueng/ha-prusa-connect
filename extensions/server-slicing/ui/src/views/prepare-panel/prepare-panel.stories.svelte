@@ -364,6 +364,11 @@
   args={{ source: 'local:bracket.stl' }}
   play={openTool('Cut')}
 />
+<Story
+  name="Measure tool"
+  args={{ source: 'local:bracket.stl' }}
+  play={openTool('Measure')}
+/>
 <Story name="No PrusaSlicer 2" args={{ hasSlicer: false }} />
 <Story name="No printers" args={{ devices: [] }} />
 <Story name="Phone" args={{ source: 'local:bracket.stl' }} globals={phone} />

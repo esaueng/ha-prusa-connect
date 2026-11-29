@@ -4,6 +4,17 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.18.0 - 2026-11-29
+
+### Added
+
+- The Measure tool of the Slicing page measures between two picks on the objects: the distance, the angle between faces or edges, and the distance between parallel faces, from a corner to a face's plane or to an edge's line. A press near a corner or an edge snaps to it.
+- Arrange can turn parts in steps of 45° to fit more on the bed, with Turn parts to fit in the Arrange menu.
+
+### Changed
+
+- Arrange places parts by the outline each one casts on the bed instead of its bounding box, so a part can stand in the corner of an L-shaped part. The overlap warning reads the same outlines.
+
 ## 0.17.0 - 2026-11-29
 
 ### Added

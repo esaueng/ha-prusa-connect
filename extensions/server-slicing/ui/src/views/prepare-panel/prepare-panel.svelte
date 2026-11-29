@@ -41,6 +41,7 @@
     type SceneStroke,
   } from '../../plate/plate-scene';
   import { CutPlane } from '../../plate/cut-plane.svelte';
+  import { Measure } from '../../plate/measure.svelte';
   import { Plate, type SplitInto } from '../../plate/plate.svelte';
   import { gizmoFrame } from '../../plate/transforms';
   import type { SendSnapshot } from '../../plate/sendable';
@@ -101,6 +102,7 @@
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
   import { CutPanel } from '../cut-panel';
+  import { MeasurePanel } from '../measure-panel';
   import { TransformPanel } from '../transform-panel';
   import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
   import { importFaultKey } from './import-faults';
@@ -335,6 +337,8 @@
   const brush = new PaintBrush();
   /** What the Cut tool is set to. */
   const cutPlane = new CutPlane();
+  /** The picks of the Measure tool. */
+  const measure = new Measure();
   /** The meshes the 3D view draws the painting and the overhangs with. */
   const layers = new PaintLayers();
   /** The stroke the pointer is drawing, and what the view shows of it. */
@@ -845,9 +849,9 @@
     if (files.length > 0) void load(files);
   };
 
-  const arrangeParts = (scope: 'all' | 'selection'): void => {
+  const arrangeParts = (scope: 'all' | 'selection', turn: boolean): void => {
     const count = scope === 'all' ? plate.parts.length : plate.selected.length;
-    const unplaced = plate.arrange(scope);
+    const unplaced = plate.arrange(scope, turn);
     notice = unplaced
       ? { key: 'slicer.plate.notice.unplaced', params: { count: unplaced } }
       : { key: 'slicer.plate.notice.arranged', params: { count } };
@@ -991,6 +995,9 @@
         transformEnd: () => {
           plate.endMove();
         },
+        measure: (feature) => {
+          measure.pick(feature, plate.revision);
+        },
         cutHeight: (height) => {
           if (transformed) cutPlane.setHeight(transformed, height);
         },
@@ -1111,6 +1118,14 @@
       normal: cutPlane.normal,
       size: Math.max(across, part.size.height) * 1.2,
     });
+  });
+
+  $effect(() => {
+    scene?.picks(
+      view === 'prepare' && plate.mode === 'measure'
+        ? measure.picksAt(plate.revision)
+        : [],
+    );
   });
 
   $effect(() => {
@@ -1354,6 +1369,12 @@
             {t}
             onReslice={() => void sliceOnly()}
           />
+        </div>
+      {/if}
+
+      {#if view === 'prepare' && plate.mode === 'measure' && plate.parts.length > 0}
+        <div class="transform-tools absolute end-3 top-1/2 z-10">
+          <MeasurePanel {plate} {measure} {t} />
         </div>
       {/if}
 
@@ -1686,6 +1707,10 @@
 
   canvas:global([data-hover='layflat']) {
     cursor: pointer;
+  }
+
+  canvas:global([data-hover='measure']) {
+    cursor: crosshair;
   }
 
   canvas:global([data-hover='plane']) {
