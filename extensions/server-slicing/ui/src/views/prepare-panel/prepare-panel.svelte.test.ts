@@ -20,6 +20,8 @@ import {
   assembledFile,
   bed,
   charlie,
+  failingBatch,
+  failingFiles as failing,
   henry,
   loadFixture,
   memory,
@@ -680,7 +682,7 @@ describe('a 3MF on the build plate', () => {
     });
     await pick(container, await loadFixture('large-archive.3mf'));
     await expect
-      .element(page.getByText(/The model exceeds the import limits/u))
+      .element(page.getByText(/The 3MF archive expands to more than 64 MiB\./u))
       .toBeVisible();
     await expect.element(status()).toMatchTextContent('0 parts');
   });
@@ -778,7 +780,11 @@ describe('what the review found', () => {
     ]);
     await expect.element(status()).toMatchTextContent('4 parts');
     await expect
-      .element(page.getByText(/^broken\.stl: Could not open the model/u))
+      .element(
+        page.getByText(
+          /^broken\.stl: The contents of the file are not in the STL format\./u,
+        ),
+      )
       .toBeVisible();
   });
 });
@@ -1129,5 +1135,196 @@ describe('what the second re-check found', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(storedOpened).not.toHaveBeenCalled();
     expect(opened).not.toHaveBeenCalled();
+  });
+});
+
+const drop = (files: readonly File[]): void => {
+  const dataTransfer = new DataTransfer();
+  for (const file of files) dataTransfer.items.add(file);
+  page
+    .getByLabelText('3D build plate view')
+    .element()
+    .dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+};
+
+const faults = () => page.getByTestId('file-faults');
+
+describe('what the import test found', () => {
+  it.each<[string, () => File | Promise<File>, RegExp]>([
+    [
+      'a 3MF with only modifiers',
+      failing.modifierOnly,
+      /modifier-only\.3mf: The 3MF holds no printable part, only modifiers or supports\./u,
+    ],
+    [
+      'a ZIP with no 3D model',
+      failing.noModel,
+      /no-model\.3mf: This is not a 3MF model\. The archive holds no 3D model\./u,
+    ],
+    [
+      'a damaged ZIP',
+      failing.damaged,
+      /corrupt-zip\.3mf: The file is damaged or is not a ZIP archive/u,
+    ],
+    [
+      'an STL with no triangles',
+      failing.zeroTriangles,
+      /zero-triangles\.stl: The STL file holds no triangles\./u,
+    ],
+    [
+      'an STL cut short',
+      failing.truncated,
+      /truncated\.stl: The STL file is shorter than its triangle count says/u,
+    ],
+  ])('names why %s cannot be added', async (_name, make, message) => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await make()]);
+    await expect.element(faults()).toMatchTextContent(message);
+    expect(faults().element().textContent).not.toMatch(/valid STL, 3MF/u);
+    // One file's reason shows at once, with no Show button.
+    await expect.element(faults().getByRole('listitem')).toBeVisible();
+    expect(
+      faults().getByRole('button', { name: 'Show' }).elements(),
+    ).toHaveLength(0);
+    await expect.element(status()).toMatchTextContent('0 parts');
+  });
+
+  it('names one import limit, not all of them', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await loadFixture('too-many-triangles.3mf')]);
+    await expect
+      .element(faults())
+      .toMatchTextContent(/The model has more than 300,000 triangles\./u);
+    expect(faults().element().textContent).not.toMatch(/20 MiB|64 MiB/u);
+  });
+
+  it('lists every failing file of a batch in one alert that fits a short phone screen', async () => {
+    await page.viewport(390, 550);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    const long = `${'a-very-long-part-name-'.repeat(11)}end.stl`;
+    expect(long.length).toBe(249);
+    drop([...(await failingBatch()), failing.zeroTriangles(long)]);
+
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(faults())
+      .toMatchTextContent("10 files couldn't be added");
+    expect(page.getByRole('alert').elements()).toHaveLength(1);
+
+    const plate = page
+      .getByRole('region', { name: 'Build plate' })
+      .element()
+      .getBoundingClientRect();
+    const box = () => faults().element().getBoundingClientRect();
+    // Closed, the alert is one line over the plate, with its title whole.
+    const show = faults().getByRole('button', { name: 'Show' });
+    await expect.element(show).toHaveAttribute('aria-expanded', 'false');
+    const hiddenList = faults().element().querySelector('ul');
+    expect(hiddenList?.checkVisibility()).toBe(false);
+    expect(box().height).toBeLessThan(plate.height * 0.3);
+    const title = faults()
+      .element()
+      .querySelector<HTMLElement>('[data-slot="alert-title"]');
+    if (!title) throw new Error('The alert has no title');
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+
+    // Open, it names every file, wraps the long name, and scrolls only down.
+    await show.click();
+    await expect
+      .element(faults().getByRole('button', { name: 'Hide' }))
+      .toHaveAttribute('aria-expanded', 'true');
+    const items = faults().getByRole('listitem');
+    expect(items.elements()).toHaveLength(10);
+    for (const name of ['truncated.stl', 'png-as-stl.stl', 'cycle.3mf', long])
+      expect(
+        items.elements().some((item) => item.textContent.startsWith(name)),
+        name,
+      ).toBe(true);
+    expect(box().left).toBeGreaterThanOrEqual(plate.left);
+    expect(box().right).toBeLessThanOrEqual(Math.min(plate.right, 390));
+    expect(box().bottom - plate.top).toBeLessThanOrEqual(plate.height / 2 + 1);
+    // The list scrolls inside a region that the keyboard reaches in every
+    // engine, so each reason can be read without a pointer.
+    const region = faults().getByRole('region', {
+      name: "Files that couldn't be added",
+    });
+    expect(region.element().getAttribute('tabindex')).toBe('0');
+    faults().getByRole('button', { name: 'Dismiss' }).element().focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(region.element());
+    const list = region.element();
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    expect(list.getBoundingClientRect().height).toBeLessThanOrEqual(
+      plate.height / 4 + 1,
+    );
+    list.scrollTop = list.scrollHeight;
+    const last = items.elements().at(-1)?.getBoundingClientRect();
+    if (!last) throw new Error('The list is empty');
+    expect(last.bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom + 1,
+    );
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+
+    // Dismiss closes it and leaves focus on Add, not on the page.
+    await faults().getByRole('button', { name: 'Dismiss' }).click();
+    await expect.element(faults()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      page.getByRole('button', { name: 'Add' }).element(),
+    );
+    await expect.element(status()).toMatchTextContent('1 part');
+  });
+
+  it('gives every control of the toolbar a name from the catalogue', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(recording(), { source: undefined }),
+    });
+    drop([await loadFixture('prusa-volumes.3mf'), failing.zeroTriangles()]);
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(page.getByLabelText('Build plate tools'))
+      .toBeVisible();
+
+    // A key with no text in the catalogue is shown as the key itself, a
+    // dotted name such as `slicer.plate.undo`.
+    const rawKey = /^[a-z][\w-]*(?:\.[\w-]+)+$/u;
+    const names: string[] = [];
+    const workspace = page.getByTestId('prepare-panel').element();
+    for (const element of workspace.querySelectorAll<HTMLElement>(
+      'button, input, [role], [aria-label], [title]',
+    )) {
+      for (const attribute of ['aria-label', 'title', 'placeholder'])
+        names.push(element.getAttribute(attribute)?.trim() ?? '');
+      names.push(element.textContent.trim());
+      if (element instanceof HTMLInputElement)
+        for (const label of element.labels ?? [])
+          names.push(label.textContent.trim());
+    }
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    await expect.element(undo).toBeInTheDocument();
+    expect(names.filter((name) => rawKey.test(name))).toEqual([]);
+
+    // The same holds in Czech.
+    registerCatalogue('com.github.aux.prusa3d.server-slicing', 'cs', czech);
+    locale.set('cs');
+    try {
+      await expect
+        .element(page.getByRole('button', { name: 'Zpět', exact: true }))
+        .toBeInTheDocument();
+      const czechNames = [...workspace.querySelectorAll('[aria-label]')].map(
+        (element) => element.getAttribute('aria-label') ?? '',
+      );
+      expect(czechNames.filter((name) => rawKey.test(name))).toEqual([]);
+    } finally {
+      locale.set('en');
+    }
   });
 });

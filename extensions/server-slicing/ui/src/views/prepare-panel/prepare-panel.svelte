@@ -5,13 +5,16 @@
   sliced on this server and sent to the printer.
 -->
 <script lang="ts">
-  import { FileUp, X } from '@lucide/svelte';
+  import { FileUp, TriangleAlert, X } from '@lucide/svelte';
   import {
     describeFault,
     type FaultText,
     type MessageParams,
   } from '@prusa/connect-ui/i18n';
   import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Button,
     FaultAlert,
     Input,
@@ -55,7 +58,8 @@
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
   import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
-  import { ModelLimitError } from './import-limits';
+  import { importFaultKey } from './import-faults';
+  import { ModelReadError } from './import-limits';
   import {
     STEP_TOLERANCE_MM,
     StepError,
@@ -63,7 +67,6 @@
   } from './import-step';
   import { readMeshFile } from './mesh-import';
   import type { Destination, PrepareApi } from './prepare-api';
-  import { ThreeMFRoleError } from './three-mf-roles';
 
   let {
     beds = {},
@@ -121,7 +124,13 @@
   let batches = $state(0);
   let reads: Promise<void> = Promise.resolve();
   const loading = $derived(batches > 0);
+  /** One line per file the last batches could not add, shown in one alert. */
   let modelFaults = $state.raw<readonly string[]>([]);
+  /** The list of the alert is shown. The alert opens as one line. */
+  let faultsOpen = $state(false);
+  // One file's reason fits the alert, so it shows without a Show button.
+  const faultsShown = $derived(faultsOpen || modelFaults.length === 1);
+  let plateArea = $state<HTMLElement>();
   /** One note about a file, and the parts reading that file put on the plate. */
   interface ImportNote {
     readonly id: number;
@@ -319,6 +328,7 @@
   ): Promise<void> => {
     if (batches === 0) {
       modelFaults = [];
+      faultsOpen = false;
       notice = undefined;
     }
     batches += 1;
@@ -424,7 +434,12 @@
           ? 'slicer.prepare.tooSlow'
           : 'slicer.prepare.tooDense',
       );
-    return t(faultKey(error, reading));
+    return t(
+      importFaultKey(error, reading),
+      error instanceof ModelReadError && error.format
+        ? { format: error.format }
+        : {},
+    );
   };
 
   /**
@@ -447,12 +462,16 @@
       input.value = String(tolerance);
   };
 
-  const faultKey = (error: unknown, reading: boolean): string => {
-    if (error instanceof ModelLimitError) return 'slicer.prepare.modelLimit';
-    if (error instanceof ThreeMFRoleError) return 'slicer.prepare.partRoles';
-    return reading
-      ? 'slicer.prepare.storageReadFailed'
-      : 'slicer.prepare.badModel';
+  /**
+   * Closes the alert and puts focus on Add, the control a person most likely
+   * wants next, or on the plate while Add is disabled.
+   */
+  const dismissFaults = (): void => {
+    modelFaults = [];
+    faultsOpen = false;
+    const add = root?.querySelector('[data-part="plate-add"]');
+    if (add instanceof HTMLButtonElement && !add.disabled) add.focus();
+    else plateArea?.focus();
   };
 
   const browse = (): void => {
@@ -785,7 +804,9 @@
   />
 
   <div
-    class="relative min-h-0 min-w-0 overflow-hidden bg-muted/50"
+    bind:this={plateArea}
+    class="plate-area relative min-h-0 min-w-0 overflow-hidden bg-muted/50"
+    tabindex="-1"
     role="region"
     aria-label={t('slicer.prepare.plate')}
     ondragover={(event) => {
@@ -833,7 +854,7 @@
       </div>
     {/if}
 
-    <div class="absolute inset-x-3 top-3 grid gap-2">
+    <div class="faults absolute inset-x-3 top-3 grid gap-2">
       <FaultAlert fault={destinationFault} />
       <FaultAlert fault={flowFault} />
       {#if unsaved}
@@ -847,11 +868,61 @@
           />
         </div>
       {/if}
-      {#each modelFaults as fault, at (at)}
-        <FaultAlert
-          fault={{ code: undefined, title: fault, detail: undefined }}
-        />
-      {/each}
+      {#if modelFaults.length > 0}
+        <!-- Every file a batch could not add is one line of one alert. The
+             alert opens as its title alone, so a large batch still leaves
+             the plate in view, and Show opens the list. -->
+        <Alert variant="destructive" data-part="file-faults">
+          <TriangleAlert aria-hidden="true" />
+          <div class="col-start-2 flex min-w-0 items-center gap-2">
+            <AlertTitle class="min-w-0 flex-1"
+              >{t('slicer.plate.faults.title', {
+                count: modelFaults.length,
+              })}</AlertTitle
+            >
+            {#if modelFaults.length > 1}
+              <Button
+                variant="link"
+                size="compact"
+                aria-expanded={faultsOpen}
+                aria-controls="{id}-faults"
+                onclick={() => {
+                  faultsOpen = !faultsOpen;
+                }}
+                >{t(
+                  faultsOpen
+                    ? 'slicer.plate.faults.hide'
+                    : 'slicer.plate.faults.show',
+                )}</Button
+              >
+            {/if}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              label={t('slicer.plate.faults.dismiss')}
+              onclick={dismissFaults}><X /></Button
+            >
+          </div>
+          <AlertDescription id="{id}-faults" hidden={!faultsShown}>
+            <!-- The list scrolls, so it is a region in the tab order: WebKit
+                 does not put a scrolling box there by itself, and a reason
+                 below the fold could not be reached by keyboard. -->
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <div
+              class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              role="region"
+              tabindex="0"
+              aria-label={t('slicer.plate.faults.list')}
+            >
+              <ul class="grid min-w-0 gap-1">
+                {#each modelFaults as fault, at (at)}
+                  <li class="min-w-0 wrap-anywhere">{fault}</li>
+                {/each}
+              </ul>
+            </div>
+          </AlertDescription>
+        </Alert>
+      {/if}
     </div>
 
     <div
@@ -926,6 +997,25 @@
   .notes[data-view='preview'] {
     inset-block-end: calc(var(--spacing) * 20);
     inset-inline-end: calc(var(--spacing-touch-target) + var(--spacing) * 24);
+  }
+
+  /* The alerts never reach past the plate's lower edge; a long list scrolls
+     inside its own box first. */
+  /* The plate is a size container, so the alerts can be held to a part of
+     its height. */
+  .plate-area {
+    container-type: size;
+  }
+
+  /* The alerts, which start below the plate's top margin, end at its
+     middle, and an open list scrolls inside a fifth of the plate. */
+  .faults {
+    max-block-size: calc(50cqb - var(--spacing) * 3);
+    overflow-y: auto;
+  }
+
+  .fault-list {
+    max-block-size: 20cqb;
   }
 
   canvas[data-mode='layflat'] {

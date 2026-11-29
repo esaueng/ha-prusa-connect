@@ -13,6 +13,8 @@
     assembledFile,
     bed,
     charlie,
+    failingBatch,
+    failingFiles,
     henry,
     loadFixture,
     memory,
@@ -73,6 +75,31 @@
   };
 
   const phone = { viewport: { value: 'phone', isRotated: false } };
+
+  /** Drops nine files that fail and one that opens onto the plate. */
+  const dropBatch = async ({
+    canvasElement,
+  }: {
+    canvasElement: HTMLElement;
+  }) => {
+    const view = await within(canvasElement).findByLabelText(
+      '3D build plate view',
+    );
+    const dataTransfer = new DataTransfer();
+    for (const file of await failingBatch()) dataTransfer.items.add(file);
+    view.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+    await within(canvasElement).findByText("9 files couldn't be added");
+  };
+
+  /** Drops the same files, then opens the list of the alert. */
+  const dropBatchAndShow = async (context: { canvasElement: HTMLElement }) => {
+    await dropBatch(context);
+    await userEvent.click(
+      await within(context.canvasElement).findByRole('button', {
+        name: 'Show',
+      }),
+    );
+  };
 
   /** A workspace whose slice is the support-heavy fixture. */
   const previewStory = {
@@ -177,6 +204,35 @@
     source: 'local:bambu-unknown-role.3mf',
     api: { ...testPrepare, read: () => loadFixture('bambu-unknown-role.3mf') },
   }}
+/>
+<Story
+  name="Modifier-only 3MF"
+  args={{
+    source: 'local:modifier-only.3mf',
+    api: { ...testPrepare, read: failingFiles.modifierOnly },
+  }}
+/>
+<Story
+  name="Damaged 3MF"
+  args={{
+    source: 'local:corrupt-zip.3mf',
+    api: { ...testPrepare, read: failingFiles.damaged },
+  }}
+/>
+<Story name="Files that could not be added" play={dropBatch} />
+<Story
+  name="Files that could not be added on a phone"
+  globals={phone}
+  play={dropBatch}
+/>
+<Story
+  name="Files that could not be added, list open"
+  play={dropBatchAndShow}
+/>
+<Story
+  name="Files that could not be added on a phone, list open"
+  globals={phone}
+  play={dropBatchAndShow}
 />
 <Story
   name="STEP assembly in inches"

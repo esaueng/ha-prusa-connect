@@ -10,6 +10,15 @@ What changed in this module, newest first. The top heading is the version
 
 - Preview the G-code of a sliced plate in the Slicing workspace, layer by layer and move by move, coloured by feature, speed, height, width, fan, temperature, volumetric flow or tool. Slice only and Print open the Preview, and a plate changed after its slice is marked out of date with an offer to slice again.
 
+## 0.8.3 - 2026-11-28
+
+### Fixed
+
+- When files added together cannot be opened, one line on the build plate says how many, and Show lists each file and why. The alert stays in the upper half of the plate, and Dismiss closes it.
+- A file that cannot be added now says why, such as a damaged 3MF, a 3MF with no 3D model or only modifiers, or an empty STL. A file over an import limit names only that limit.
+- A 3MF file stored with ZIP64 records, as Bambu Studio saves it, opens on the build plate. It was refused as an invalid model.
+- The Undo button of the build plate is named Undo for screen readers.
+
 ## 0.8.2 - 2026-11-28
 
 ### Fixed

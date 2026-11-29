@@ -101,7 +101,13 @@
   {/if}
 
   {#if editing}
-    <Button variant="ghost" size="md" disabled={adding} onclick={onAdd}>
+    <Button
+      variant="ghost"
+      size="md"
+      disabled={adding}
+      data-part="plate-add"
+      onclick={onAdd}
+    >
       <Plus aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
         >{t('slicer.plate.add')}</span
       >

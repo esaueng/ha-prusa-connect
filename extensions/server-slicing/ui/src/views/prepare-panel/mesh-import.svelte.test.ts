@@ -1,11 +1,15 @@
 import { Vector3 } from 'three';
 import { expect, it } from 'vitest';
 
-import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
+import {
+  MAX_MODEL_BYTES,
+  ModelLimitError,
+  ModelReadError,
+} from './import-limits';
 import { combineParts, readMeshFile } from './mesh-import';
 import { Plate } from '../../plate/plate.svelte';
 
-import { bed, loadFixture } from './prepare-fixtures';
+import { bed, failingFiles, loadFixture } from './prepare-fixtures';
 
 it('keeps repeated instances and composes build and nested component transforms in millimetres', async () => {
   const model = await readMeshFile(
@@ -121,4 +125,85 @@ it('lifts a 3MF from below the plate and keeps its stored XY position', async ()
   expect([part.x, part.y, part.z]).toEqual([22, 32, 0]);
   expect(plate.outside).toEqual([]);
   plate.dispose();
+});
+
+/** `head` followed by enough bytes to look like a whole STL header. */
+const padded = (head: readonly number[] | string, name: string): File => {
+  const start =
+    typeof head === 'string' ? new TextEncoder().encode(head) : head;
+  const bytes = new Uint8Array(200).fill(0xff);
+  bytes.set(start);
+  return new File([bytes], name);
+};
+
+it.each<[string, () => File | Promise<File>, string]>([
+  [
+    'a PNG saved as .stl',
+    () => padded([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'photo.stl'),
+    'signature',
+  ],
+  [
+    'a PDF saved as .stl',
+    () => padded('%PDF-1.7\n', 'manual.stl'),
+    'signature',
+  ],
+  [
+    'a 3MF saved as .stl',
+    () => loadFixture('assembled.3mf', 'renamed.stl'),
+    'signature',
+  ],
+  [
+    'an ASCII STL with no facet',
+    () => new File(['solid empty\nendsolid empty\n'], 'empty.stl'),
+    'stlEmpty',
+  ],
+  [
+    'a binary STL that counts no triangles',
+    failingFiles.zeroTriangles,
+    'stlEmpty',
+  ],
+  [
+    'a binary STL shorter than its count',
+    failingFiles.truncated,
+    'stlTruncated',
+  ],
+])('names %s for what it is', async (_name, make, reason) => {
+  const result = readMeshFile(await make());
+  await expect(result).rejects.toBeInstanceOf(ModelReadError);
+  await expect(result).rejects.toMatchObject({ reason });
+});
+
+/** A binary STL of one triangle whose 80-byte header starts with `header`. */
+const oneTriangle = (header: string, declared = 1): File => {
+  const bytes = new Uint8Array(84 + 50);
+  bytes.set(new TextEncoder().encode(header));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, declared, true);
+  // The normal, then three corners of a 10 mm triangle on the plate.
+  [0, 0, 1, 0, 0, 0, 10, 0, 0, 0, 10, 0].forEach((value, index) => {
+    view.setFloat32(84 + index * 4, value, true);
+  });
+  return new File([bytes], 'part.stl');
+};
+
+it.each([
+  'PK\u0003\u0004 zip',
+  '%PDF report',
+  'GIF89a',
+  'ISO-10303-21;',
+  'solid part',
+])(
+  'reads a binary STL whose free-text header starts with %j',
+  async (header) => {
+    const { parts } = await readMeshFile(oneTriangle(header));
+    const [part] = parts;
+    if (!part) throw new Error('The STL has no part');
+    expect(part.geometry.getAttribute('position').count).toBe(3);
+    part.geometry.dispose();
+  },
+);
+
+it('says a binary STL with a `solid` header is cut short when its count overruns the file', async () => {
+  const result = readMeshFile(oneTriangle('solid part', 2));
+  await expect(result).rejects.toMatchObject({ reason: 'stlTruncated' });
 });

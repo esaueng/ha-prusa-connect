@@ -291,7 +291,7 @@ describe('a STEP file on the build plate', () => {
   });
 
   it('names the size limit for a STEP file over it, and for one from Storage', async () => {
-    const limit = /The model exceeds the import limits/u;
+    const limit = /The file is larger than 20 MiB\./u;
     const huge = new File(
       [new Uint8Array(MAX_MODEL_BYTES + 1)],
       'huge-assembly.step',
@@ -306,7 +306,9 @@ describe('a STEP file on the build plate', () => {
       props: workspace(
         {
           read: () =>
-            Promise.reject(new ModelLimitError('Model exceeds 20 MiB')),
+            Promise.reject(
+              new ModelLimitError('Model exceeds 20 MiB', 'fileSize'),
+            ),
         },
         'local:huge.step',
       ),
@@ -526,15 +528,15 @@ describe('what the re-check of the rebase found', () => {
       props: workspace(
         {
           read: () =>
-            Promise.reject(new ModelLimitError('Model exceeds 20 MiB')),
+            Promise.reject(
+              new ModelLimitError('Model exceeds 20 MiB', 'fileSize'),
+            ),
         },
         'local:parts/huge.step',
       ),
     });
     await expect
-      .element(
-        page.getByText(/^huge\.step: The model exceeds the import limits/u),
-      )
+      .element(page.getByText(/^huge\.step: The file is larger than 20 MiB\./u))
       .toBeVisible();
     await expect
       .element(page.getByLabelText('STEP mesh (mm)', { exact: true }))
