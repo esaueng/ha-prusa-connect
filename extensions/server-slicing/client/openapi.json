@@ -1050,6 +1050,7 @@
               "server-slicing/PRESETS_FULL",
               "server-slicing/PRESET_TOO_LARGE",
               "server-slicing/PRESET_DELETED",
+              "server-slicing/PRESET_ALREADY_MOVED",
               "server-slicing/PRESETS_UNAVAILABLE"
             ]
           },
@@ -1545,6 +1546,10 @@
           "id": {
             "type": "string",
             "description": "The id the client chose."
+          },
+          "problem": {
+            "type": "string",
+            "description": "In a list response, why a stored preset failed validation. Omitted when the server finds no problem."
           }
         },
         "required": [
@@ -4756,7 +4761,7 @@
       "put": {
         "operationId": "put-user-preset",
         "summary": "Save a preset of your own",
-        "description": "Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
+        "description": "Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. A write to an id the person deleted returns PRESET_DELETED before the preset is checked. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
         "x-scope": "operate",
         "x-codes": [
           "server-slicing/BODY_TOO_LARGE",
@@ -5049,13 +5054,15 @@
       "delete": {
         "operationId": "delete-user-preset",
         "summary": "Delete a preset of your own",
-        "description": "Deletes one of the person's presets, and remembers its id so a create of it that arrives later makes nothing. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
+        "description": "Deletes one of the person's presets and remembers its id so a create of it that arrives later makes nothing. A regular delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. With discard=legacy, the server remembers the id of an absent preset. If the preset has already moved, the server answers PRESET_ALREADY_MOVED and keeps the preset. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
         "x-scope": "operate",
         "x-codes": [
           "server-slicing/NOT_READY",
           "server-slicing/NO_DATA_DIRECTORY",
           "server-slicing/NO_PRINCIPAL",
+          "server-slicing/INVALID",
           "server-slicing/PRESET_NOT_FOUND",
+          "server-slicing/PRESET_ALREADY_MOVED",
           "server-slicing/STORE_FAILED"
         ],
         "parameters": [
@@ -5070,11 +5077,46 @@
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9._-]+$"
             }
+          },
+          {
+            "name": "discard",
+            "in": "query",
+            "description": "Use legacy to discard a preset that could not be moved. The id must start with moved-. If the server has the preset, it leaves it as it is and the client reads the list again.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "legacy"
+              ]
+            }
           }
         ],
         "responses": {
           "204": {
             "description": "The preset is deleted."
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/INVALID": {
+                    "summary": "the module did not accept what was sent",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 400,
+                      "code": "server-slicing/INVALID",
+                      "title": "the module did not accept what was sent",
+                      "detail": "a legacy preset id starts with moved-",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Forbidden",
@@ -5116,6 +5158,30 @@
                       "code": "server-slicing/PRESET_NOT_FOUND",
                       "title": "you have no such preset",
                       "detail": "you have no such preset",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/PRESET_ALREADY_MOVED": {
+                    "summary": "the preset has already moved to the server",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "server-slicing/PRESET_ALREADY_MOVED",
+                      "title": "the preset has already moved to the server",
+                      "detail": "the preset has already moved to the server",
                       "params": {},
                       "retryable": false
                     }

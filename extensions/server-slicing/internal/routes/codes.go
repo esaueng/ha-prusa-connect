@@ -105,6 +105,8 @@ var (
 		Title: "the preset is larger than the module keeps"}
 	PresetDeleted = Code{Name: "server-slicing/PRESET_DELETED", Status: http.StatusGone,
 		Title: "you deleted this preset"}
+	PresetAlreadyMoved = Code{Name: "server-slicing/PRESET_ALREADY_MOVED", Status: http.StatusConflict,
+		Title: "the preset has already moved to the server"}
 	PresetsUnavailable = Code{Name: "server-slicing/PRESETS_UNAVAILABLE", Status: http.StatusServiceUnavailable,
 		Title: "the slicer's presets could not be read", Retryable: true}
 )
@@ -118,7 +120,7 @@ func Codes() []Code {
 		SourceNotFound, SourceDenied, SourceTooLarge, NotAProject, OutputDenied, NoSlicer,
 		QueueFull, JobNotFound, JobFinished, NotOffered, NotInstalled, SlicerBusy,
 		StoreFailed, Unverified, RefreshTooSoon,
-		PresetNotFound, PresetsFull, PresetTooLarge, PresetDeleted, PresetsUnavailable,
+		PresetNotFound, PresetsFull, PresetTooLarge, PresetDeleted, PresetAlreadyMoved, PresetsUnavailable,
 	}
 
 	sort.Slice(held, func(a, b int) bool { return held[a].Name < held[b].Name })

@@ -189,6 +189,8 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
   ): Promise<ServerUserPreset> =>
     this.#answer(() => {
       this.puts.push(id);
+      if (this.deleted.has(id))
+        throw refusalOf('server-slicing/PRESET_DELETED', 410);
       const refused = this.refusePut?.(id, draft);
       if (refused) throw refused;
       const written: ServerUserPreset = {
@@ -202,8 +204,6 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
       const kept = this.presets[at];
       if (kept && createOnly) return { ...kept, values: { ...kept.values } };
       if (at >= 0) this.presets[at] = written;
-      else if (this.deleted.has(id))
-        throw refusalOf('server-slicing/PRESET_DELETED', 410);
       else if (this.presets.length >= this.max)
         throw refusalOf('server-slicing/PRESETS_FULL', 409);
       else this.presets.push(written);
@@ -214,11 +214,18 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
       return { ...written, values: { ...written.values } };
     });
 
-  readonly remove = (id: string): Promise<void> =>
+  readonly remove = (
+    id: string,
+    _signal?: AbortSignal,
+    legacy = false,
+  ): Promise<void> =>
     this.#answer(() => {
       const at = this.presets.findIndex((one) => one.id === id);
-      if (at < 0) throw refusalOf('server-slicing/PRESET_NOT_FOUND', 404);
-      this.presets.splice(at, 1);
+      if (legacy && at >= 0)
+        throw refusalOf('server-slicing/PRESET_ALREADY_MOVED', 409);
+      if (at < 0 && !legacy)
+        throw refusalOf('server-slicing/PRESET_NOT_FOUND', 404);
+      if (at >= 0) this.presets.splice(at, 1);
       this.deleted.add(id);
     });
 
@@ -255,8 +262,15 @@ export const presetOperations = {
       undefined,
       request.query?.create === 'only',
     ),
-  deleteUserPreset: (request: { path: { id: string } }) =>
-    storyPresets.remove(request.path.id),
+  deleteUserPreset: (request: {
+    path: { id: string };
+    query?: { discard?: 'legacy' };
+  }) =>
+    storyPresets.remove(
+      request.path.id,
+      undefined,
+      request.query?.discard === 'legacy',
+    ),
 };
 
 /** The routes of a person's own presets, for a test that reads none. */

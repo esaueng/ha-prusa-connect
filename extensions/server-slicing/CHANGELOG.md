@@ -4,6 +4,13 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.21.1 - 2026-11-29
+
+### Fixed
+
+- Prepare clears a failed Cancel request's error when a retry succeeds
+- The settings drawer lets you delete unavailable personal presets and discard presets that could not be moved to the server. If a preset has already moved, the server keeps the saved version.
+
 ## 0.21.0 - 2026-11-29
 
 ### Added

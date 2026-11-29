@@ -15,7 +15,7 @@
 // record is emptied only once the server says that id is there, or that the
 // person deleted it. A refusal that may pass leaves the record for the next time the
 // page opens; one that says the preset itself is not valid leaves it too, and
-// the page says it could not be moved. A plate that chose `user:<old id>` is
+// the page offers to discard it. A plate that chose `user:<old id>` is
 // written over to choose `user:moved-<old id>`, and an old choice read later
 // is taken as that too. A plate that chose one the person deleted since takes
 // the preset it was made from, and the page says so.
@@ -62,12 +62,14 @@ export type PresetRefusal =
 
 /** A preset of the module store the server will not take as it is. */
 export interface UnmovedPreset {
+  readonly id: string;
   readonly name: string;
   /** What the server said, in English. */
   readonly reason: string;
 }
 
 const DELETED = 'server-slicing/PRESET_DELETED';
+const ALREADY_MOVED = 'server-slicing/PRESET_ALREADY_MOVED';
 
 /** The codes that say the preset itself is not one the server takes. */
 const NOT_VALID: Readonly<Record<string, PresetRefusal>> = {
@@ -118,6 +120,7 @@ const presetOf = (served: ServerUserPreset): UserPreset => ({
   name: served.name,
   base: served.base,
   values: checkedValues(served.values),
+  problem: served.problem,
 });
 
 const nameOf = (name: string): string | undefined => {
@@ -243,14 +246,18 @@ export class UserPresets {
   ): Promise<void> {
     try {
       await this.#move(signal, choices);
-      const served = await this.#api.list(signal);
-      this.#list = served.items.map(presetOf);
-      this.#max = served.max;
-      this.#loaded = true;
-      this.#fault = undefined;
+      await this.#refreshList(signal);
     } catch (error) {
       if (!signal.aborted) this.#fault = describeFault(error);
     }
+  }
+
+  async #refreshList(signal: AbortSignal): Promise<void> {
+    const served = await this.#api.list(signal);
+    this.#list = served.items.map(presetOf);
+    this.#max = served.max;
+    this.#loaded = true;
+    this.#fault = undefined;
   }
 
   /** Saves a new preset and answers its id, or why it was not saved. */
@@ -325,6 +332,43 @@ export class UserPresets {
     return undefined;
   }
 
+  async discardLegacy(
+    id: string,
+    signal: AbortSignal,
+    choices: readonly string[],
+  ): Promise<PresetRefusal | undefined> {
+    const serverId = movedId(id);
+    let kept = false;
+    try {
+      await this.#api.remove(serverId, signal, true);
+    } catch (error) {
+      if (describeFault(error).code !== ALREADY_MOVED) return refusalOf(error);
+      try {
+        await this.#refreshList(signal);
+      } catch (refreshError) {
+        return refusalOf(refreshError);
+      }
+      kept = this.get(serverId) !== undefined;
+    }
+    this.#unmoved = this.#unmoved.filter((one) => one.id !== id);
+    if (!kept) this.#list = this.#list.filter((one) => one.id !== serverId);
+    const remember = this.#remember;
+    const moved = kept ? [id] : [];
+    const gone = kept ? [] : [id, serverId];
+    for (const name of choices) {
+      if (movedChoice(remember.read(name), moved, gone) !== undefined)
+        remember.update(
+          name,
+          (now) => movedChoice(now, moved, gone) ?? now ?? '',
+        );
+    }
+    remember.write(oldPresetKey(id), '');
+    remember.update(OLD_INDEX_KEY, (now) =>
+      JSON.stringify(idsOf(now).filter((one) => one !== id)),
+    );
+    return undefined;
+  }
+
   async #put(
     preset: UserPreset,
     signal: AbortSignal,
@@ -385,6 +429,7 @@ export class UserPresets {
         left.push(id);
         if (fault.code !== undefined && fault.code in NOT_VALID)
           unmoved.push({
+            id,
             name: draft.name,
             reason: fault.detail ?? fault.title,
           });

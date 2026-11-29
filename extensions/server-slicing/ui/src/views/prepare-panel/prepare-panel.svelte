@@ -18,6 +18,10 @@
     AlertDescription,
     AlertTitle,
     Button,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+    ConfirmDialog,
     FaultAlert,
     Input,
     Label,
@@ -621,6 +625,28 @@
 
   /** Why the last change of the person's own presets was not made. */
   let ownRefusal = $state<PresetRefusal>();
+  const unavailable = $derived([
+    ...own.unmoved.map((one) => ({ ...one, legacy: true })),
+    ...own.list.flatMap(({ id, name, problem }) =>
+      problem ? [{ id, name, reason: problem, legacy: false }] : [],
+    ),
+  ]);
+  let removing = $state.raw<(typeof unavailable)[number]>();
+
+  const presetChoiceKeys = (): string[] => [
+    choicesKey(undefined),
+    ...devices.map((device) => choicesKey(device.id)),
+  ];
+
+  const removeUnavailable = async (): Promise<void> => {
+    const preset = removing;
+    removing = undefined;
+    if (!preset) return;
+    const { signal } = controller;
+    ownRefusal = await (preset.legacy
+      ? own.discardLegacy(preset.id, signal, presetChoiceKeys())
+      : own.remove(preset.id, signal));
+  };
 
   const saveInto = async (section: SettingSection): Promise<void> => {
     const chosen = chosenOf(section);
@@ -652,9 +678,7 @@
       ? {
           code: undefined,
           title: t('slicer.presets.unmoved', { count: own.unmoved.length }),
-          detail: own.unmoved
-            .map((one) => `${one.name}: ${one.reason}`)
-            .join('\n'),
+          detail: undefined,
         }
       : undefined;
   });
@@ -1221,10 +1245,7 @@
   onMount(() => {
     const { signal } = controller;
     void presetStore.load(signal);
-    void own.load(signal, [
-      choicesKey(undefined),
-      ...devices.map((device) => choicesKey(device.id)),
-    ]);
+    void own.load(signal, presetChoiceKeys());
     // The list opens where it leaves the plate room: the workspace is at
     // least as wide as the container size its layout switches at (@4xl).
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -1697,6 +1718,51 @@
               />
             {/snippet}
           </PresetPickers>
+          {#if unavailable.length > 0}
+            <Collapsible>
+              <CollapsibleTrigger variant="row">
+                {t('slicer.presets.manageUnavailable')}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ul class="grid gap-2 pt-2">
+                  {#each unavailable as preset (String(preset.legacy) + preset.id)}
+                    <li class="flex items-start justify-between gap-2">
+                      <div class="min-w-0 text-sm wrap-break-word">
+                        <p>{preset.name}</p>
+                        <p class="text-xs text-muted-foreground">
+                          {preset.reason}
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={t('slicer.presets.deleteTitle', {
+                          name: preset.name,
+                        })}
+                        onclick={() => {
+                          removing = preset;
+                        }}>{t('slicer.presets.delete')}</Button
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          {/if}
+          <ConfirmDialog
+            open={removing !== undefined}
+            onOpenChange={(open: boolean) => {
+              if (!open) removing = undefined;
+            }}
+            title={t('slicer.presets.deleteTitle', {
+              name: removing?.name ?? '',
+            })}
+            description={t('slicer.presets.deleteDescription')}
+            confirmLabel={t('slicer.presets.delete')}
+            onConfirm={() => {
+              void removeUnavailable();
+            }}
+          />
         {/snippet}
         {#snippet simple()}
           <SimpleSettings

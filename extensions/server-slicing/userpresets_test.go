@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,6 +21,12 @@ import (
 func presetRig(t *testing.T) rig {
 	t.Helper()
 
+	return presetRigIn(t, t.TempDir())
+}
+
+func presetRigIn(t *testing.T, dir string) rig {
+	t.Helper()
+
 	config, err := json.Marshal(map[string]any{
 		"local_binaries":  []string{stand(t)},
 		"github_releases": false,
@@ -32,7 +40,7 @@ func presetRig(t *testing.T) rig {
 		t.Fatal(err)
 	}
 
-	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
+	r := configuredRig(t, config, wirerpc.Grants{Data: dir})
 	eventually(t, "a slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
 
 	return r
@@ -63,6 +71,92 @@ func (r rig) put(t *testing.T, who, id, body string) (int, userpresets.Preset, s
 }
 
 const strongPrint = `{"kind":"print","name":"Strong","base":"profile:petg","values":{"perimeters":"4"}}`
+
+func TestDiscardLegacyPresetThroughTheHost(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "user-presets.json")
+	const legacy = `[
+		{"by":"` + alice + `","id":"old","kind":"print","name":"Old","base":"profile:missing","values":{}},
+		{"by":"` + alice + `","id":"vendor","kind":"print","name":"Vendor","base":"vendor:MK4S","values":{}}
+	]`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := presetRigIn(t, dir)
+	const invalid = `{"kind":"print","name":"Old","base":"profile:missing","values":{}}`
+	const id = "moved-old"
+	move := func(r rig, who, body string) int {
+		return r.call(t, routesapi.Request{
+			Method: http.MethodPut, Path: "/user-presets/" + id, Query: "create=only", Principal: who,
+			Body: []byte(body), Headers: map[string][]string{"Content-Type": {"application/json"}},
+		}).Status
+	}
+	if status := move(r, alice, invalid); status != http.StatusBadRequest {
+		t.Fatalf("the invalid migration answered %d, want 400", status)
+	}
+	if status, _, body := r.put(t, alice, "valid", strongPrint); status != http.StatusCreated {
+		t.Fatalf("creating a valid preset answered %d %s, want 201", status, body)
+	}
+	var list routes.UserPresetList
+	if status := r.as(t, alice, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
+		len(list.Items) != 3 || list.Items[0].ID != "old" || list.Items[0].Problem == "" ||
+		list.Items[1].ID != "vendor" || list.Items[1].Problem != "" ||
+		list.Items[2].ID != "valid" || list.Items[2].Problem != "" {
+		t.Fatalf("listing presets answered %d %+v, want a problem only on the invalid preset", status, list)
+	}
+	if status := r.as(t, alice, http.MethodDelete, "/user-presets/old", nil, nil); status != http.StatusNoContent {
+		t.Fatalf("deleting the invalid stored preset answered %d, want 204", status)
+	}
+	if status := r.as(t, alice, http.MethodDelete, "/user-presets/"+id, nil, nil); status != http.StatusNotFound {
+		t.Fatalf("deleting an absent preset answered %d, want 404", status)
+	}
+	for range 2 {
+		response := r.call(t, routesapi.Request{
+			Method: http.MethodDelete, Path: "/user-presets/" + id, Query: "discard=legacy", Principal: alice,
+		})
+		if response.Status != http.StatusNoContent {
+			t.Fatalf("discarding the invalid migration answered %d %s, want 204", response.Status, response.Body)
+		}
+	}
+
+	r = presetRigIn(t, dir)
+	if status, _, body := r.put(t, alice, "old", strongPrint); status != http.StatusGone {
+		t.Fatalf("rewriting the stored preset after restart answered %d %s, want 410", status, body)
+	}
+	for _, draft := range []string{invalid, strongPrint} {
+		if status := move(r, alice, draft); status != http.StatusGone {
+			t.Fatalf("a late migration after restart answered %d, want 410", status)
+		}
+	}
+	if status, _, body := r.put(t, alice, id, invalid); status != http.StatusGone {
+		t.Fatalf("a plain put to a deleted id answered %d %s, want 410", status, body)
+	}
+	if status := move(r, bob, strongPrint); status != http.StatusCreated {
+		t.Fatalf("another person's migration answered %d, want 201", status)
+	}
+}
+
+func TestListOwnPresetsWithoutASlicer(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	r := presetRigIn(t, dir)
+	if status, _, body := r.put(t, alice, "valid", strongPrint); status != http.StatusCreated {
+		t.Fatalf("creating a valid preset answered %d %s, want 201", status, body)
+	}
+
+	r = configuredRig(t, json.RawMessage(`{"github_releases":false}`), wirerpc.Grants{Data: dir})
+	if status := r.as(t, alice, http.MethodGet, "/presets", nil, nil); status != http.StatusConflict {
+		t.Fatalf("reading the catalog without a slicer answered %d, want 409", status)
+	}
+	var list routes.UserPresetList
+	if status := r.as(t, alice, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
+		len(list.Items) != 1 || list.Items[0].ID != "valid" || list.Items[0].Problem != "" {
+		t.Fatalf("listing without a slicer answered %d %+v, want the saved preset without a problem", status, list)
+	}
+}
 
 // A create through the host carried an Idempotency-Key the host drops, so
 // every create was refused.
@@ -230,6 +324,20 @@ func TestALateMoveLeavesARenamedPresetAlone(t *testing.T) {
 
 	if status, preset := move(); status != http.StatusOK || preset.Name != "Renamed" {
 		t.Fatalf("a late move answered %d %+v, want 200 and the renamed preset untouched", status, preset)
+	}
+
+	discard := r.call(t, routesapi.Request{
+		Method: http.MethodDelete, Path: "/user-presets/moved-o1", Query: "discard=legacy", Principal: alice,
+	})
+	if discard.Status != http.StatusConflict ||
+		!strings.Contains(string(discard.Body), "server-slicing/PRESET_ALREADY_MOVED") {
+		t.Errorf("stale discard answered %d %s, want 409 PRESET_ALREADY_MOVED", discard.Status, discard.Body)
+	}
+	if status, preset := move(); status != http.StatusOK || preset.Name != "Renamed" {
+		t.Fatalf("a move after the stale discard answered %d %+v, want 200 and the renamed preset", status, preset)
+	}
+	if r.module.current().Own.WasDeleted(alice, "moved-o1") {
+		t.Fatal("a stale discard remembered the moved preset as deleted")
 	}
 
 	if status := r.as(t, alice, http.MethodDelete, "/user-presets/moved-o1", nil, nil); status != http.StatusNoContent {

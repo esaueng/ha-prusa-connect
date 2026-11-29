@@ -88,6 +88,7 @@ export interface UserPreset {
   readonly id: string;
   readonly kind: SettingSection;
   readonly name: string;
+  readonly problem?: string | undefined;
   /** The id of the vendor or saved preset it is made over. */
   readonly base: string;
   readonly values: Values;

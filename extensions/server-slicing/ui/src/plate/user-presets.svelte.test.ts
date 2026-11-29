@@ -260,7 +260,7 @@ describe('the presets kept in the module store before', () => {
     const { presets } = await loaded(server, remember);
     expect(presets.list.map((one) => one.name)).toEqual(['Old 1']);
     expect(presets.unmoved).toEqual([
-      { name: 'Old 0', reason: 'perimeters is at least 0, not -3' },
+      { id: ids[0], name: 'Old 0', reason: 'perimeters is at least 0, not -3' },
     ]);
     expect(leftOf(remember)).toEqual([ids[0]]);
     expect(remember.read(oldPresetKey(ids[0]!))).toContain('Old 0');
