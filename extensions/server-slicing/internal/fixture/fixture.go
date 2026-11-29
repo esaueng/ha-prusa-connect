@@ -175,6 +175,10 @@ type Object struct {
 	Volumes  []Volume
 	// Unprintable marks the object's build item as one the slicer leaves out.
 	Unprintable bool
+	// Paint puts attributes on triangles of the object's mesh, counted from
+	// zero over the solid's boxes and then the volumes', twelve to a box,
+	// such as `slic3rpe:custom_supports="4"`.
+	Paint map[int]string
 }
 
 // Entry is one more file of a Plate's archive, such as a project's own
@@ -213,7 +217,7 @@ func (p Plate) Bytes() ([]byte, error) {
 
 	for at, object := range p.Objects {
 		id := at + 1
-		mesh := &meshWriter{}
+		mesh := &meshWriter{paint: object.Paint}
 		volumes := make([][2]int, 0, 1+len(object.Volumes))
 
 		first := mesh.triangles
@@ -358,6 +362,7 @@ type meshWriter struct {
 	vertices, faces strings.Builder
 	count           int
 	triangles       int
+	paint           map[int]string
 }
 
 func (m *meshWriter) box(b Box) {
@@ -373,11 +378,18 @@ func (m *meshWriter) box(b Box) {
 
 	m.count += 8
 
-	for _, tri := range [][3]int{
+	// The bottom first, then the top, -Y, +Y, -X and +X, two triangles each.
+	for i, tri := range [][3]int{
 		{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
 		{2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5},
 	} {
-		fmt.Fprintf(&m.faces, `<triangle v1="%d" v2="%d" v3="%d"/>`, base+tri[0], base+tri[1], base+tri[2])
+		fmt.Fprintf(&m.faces, `<triangle v1="%d" v2="%d" v3="%d"`, base+tri[0], base+tri[1], base+tri[2])
+
+		if attrs := m.paint[m.triangles+i]; attrs != "" {
+			m.faces.WriteString(" " + attrs)
+		}
+
+		m.faces.WriteString("/>")
 	}
 
 	m.triangles += 12

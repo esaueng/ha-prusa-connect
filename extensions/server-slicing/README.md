@@ -32,6 +32,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `make test` | build, vet and test the Go half, in this folder |
 | `SLICER_INTEGRATION=1 go test -run TestTheRealSlicer -v .` | install PrusaSlicer 2.9.6 and 3.0.0-alpha12 from GitHub and slice small projects with them, on macOS |
 | `SLICER_INTEGRATION=1 SLICER_BINARY=<path> go test -run TestTheRealSlicerSlicesAPlate -v .` | slice two plates with objects that have their own settings, with a PrusaSlicer 2 on this machine |
+| `SLICER_INTEGRATION=1 SLICER_BINARY=<path> go test -run TestTheRealSlicerPrintsThePaint -v .` | slice a plate with painted supports and seams, and check where the support and the seams print |
 | `pnpm run check` in `ui/` | lint, type-check and test the browser half in Chromium |
 | `pnpm run storybook` in `ui/` | draw every component of the page in every state |
 
@@ -125,6 +126,16 @@ given a copy of the project that holds its model files and
 settings, its bed, its custom G-code and its layer ranges are dropped. A
 setting the profile leaves out takes PrusaSlicer's default and never the
 project's value.
+
+The support and seam painting on the triangles of a model part stays in the
+copy, as PrusaSlicer writes it in `slic3rpe:custom_supports` and
+`slic3rpe:custom_seam`. PrusaSlicer does not check this painting as it reads
+it, so the module checks it first. A job fails with
+`server-slicing/NOT_A_PROJECT` when the painting of a triangle does not read
+as PrusaSlicer 2.9 writes it. It fails the same way when the painting of one
+triangle is longer than 1 MiB or splits it more than 64 times. A painted
+modifier, negative volume or support volume fails the job too. The message
+names the object and the triangle.
 
 Every object of such a project is printed. A project that marks an object as
 not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer

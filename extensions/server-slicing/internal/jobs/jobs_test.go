@@ -1132,6 +1132,107 @@ func TestAProjectSettingPrusaSlicerDoesNotReadFailsTheJob(t *testing.T) {
 	}
 }
 
+// The slicer is given the support and seam painting of a plate as the page
+// wrote it, triangle for triangle.
+func TestThePaintOfAPlateReachesTheSlicer(t *testing.T) {
+	t.Parallel()
+
+	inputs := make(chan []byte, 1)
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			input, err := os.ReadFile(spec.Input)
+			if err != nil {
+				return runner.Result{}, err
+			}
+			inputs <- input
+
+			return labelledGcode(spec, "Sparse", "Dense")
+		},
+	})
+
+	const painted = `slic3rpe:custom_supports="481" slic3rpe:custom_seam="8"`
+
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.Objects[0].Paint = map[int]string{0: painted, 11: `slic3rpe:custom_seam="4"`}
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done := w.wait(t, queued.ID); done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+
+	input := <-inputs
+	reader, err := zip.NewReader(bytes.NewReader(input), int64(len(input)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	model, err := reader.Open("3D/3dmodel.model")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := io.ReadAll(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{`v3="1" ` + painted + `/>`, `v2="7" v3="5" slic3rpe:custom_seam="4"/>`} {
+		if !bytes.Contains(text, []byte(want)) {
+			t.Errorf("the slicer's project lacks %s", want)
+		}
+	}
+}
+
+func TestPaintPrusaSlicerMisreadsFailsTheJob(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name  string
+		paint func(*fixture.Plate)
+		want  string
+	}{
+		{"a split with a child missing", func(p *fixture.Plate) {
+			p.Objects[0].Paint = map[int]string{4: `slic3rpe:custom_supports="41"`}
+		}, `the support painting of triangle 4 of the object "Sparse" does not read: it ends before the last triangle`},
+		{"paint on a modifier", func(p *fixture.Plate) {
+			p.Objects[1].Paint = map[int]string{14: `slic3rpe:custom_seam="4"`}
+		}, `the seam painting of triangle 14 of the object "Dense" does not read: the triangle belongs to a modifier`},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := setUp(t, jobs.Deps{STLProfiles: map[string]string{"petg": "filament_type = PETG\n"}})
+			w.shelf.put("plate.3mf", twoObjects(t, c.paint))
+			w.manager.Start(t.Context())
+
+			queued, err := w.manager.Submit(t.Context(), jobs.Request{
+				By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			done := w.wait(t, queued.ID)
+			if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeNotAProject ||
+				!strings.Contains(done.Error.Message, c.want) {
+				t.Fatalf("the job ended as %s %+v, and it fails with %s: %s",
+					done.State, done.Error, jobs.CodeNotAProject, c.want)
+			}
+		})
+	}
+}
+
 // footprints are where twoObjects puts each object on the bed.
 var footprints = map[string][2]float64{"Sparse": {60, 100}, "Dense": {120, 100}}
 
