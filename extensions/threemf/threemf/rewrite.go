@@ -85,7 +85,7 @@ func Rewrite(
 	}
 
 	root := readRelationships(ctx, a).model
-	if err = checkArchivePaint(ctx, a, root); err != nil {
+	if err = checkArchivePaint(ctx, a); err != nil {
 		return err
 	}
 

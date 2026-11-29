@@ -16,15 +16,14 @@ import (
 // FacetsAnnotation::get_triangle_as_string writes the nibbles as upper-case
 // hexadecimal digits, each in front of the one before.
 
-// maxPaintText bounds the painting of one triangle, in hexadecimal digits. A
-// digit is one triangle that PrusaSlicer keeps in memory as it reads the file.
-const maxPaintText = 1 << 20
-
-// maxPaintDepth bounds how often a painted triangle is split inside itself.
-// PrusaSlicer splits a side longer than a fifth of the brush, and its
-// smallest brush is 0.4 mm, so a side of a metre is split fewer than 30
-// times. PrusaSlicer walks the subdivision recursively as it slices.
-const maxPaintDepth = 64
+// maxPaintText bounds the painting of one triangle, in hexadecimal digits.
+// PrusaSlicer has no bound of its own, and it saves again painting of 1.4
+// million digits on one triangle as it read it. A digit is one triangle
+// PrusaSlicer keeps in memory as it reads the file, so the bound is a safety
+// cap well above that: 16 Mi digits, which the reader's bound on model bytes
+// holds as well. TriangleSelector bounds the depth of a subdivision by
+// nothing but its length, and so does this.
+const maxPaintText = 16 << 20
 
 // supportsStates is the highest state of support and seam painting.
 const supportsStates = 2
@@ -36,7 +35,6 @@ const highBits = 2
 var (
 	errPaintDigit    = errors.New("it has a character that is not an upper-case hexadecimal digit")
 	errPaintLong     = errors.New("it is longer than the limit")
-	errPaintDeep     = errors.New("it splits a triangle deeper than the limit")
 	errPaintSide     = errors.New("it splits a triangle on a side that does not exist")
 	errPaintState    = errors.New("it paints a state that support and seam painting do not have")
 	errPaintShort    = errors.New("it ends before the last triangle")
@@ -59,7 +57,7 @@ func upperHex(c byte) (int, bool) {
 // checkPaintText reports whether text is the support or seam painting of one
 // triangle as TriangleSelector::deserialize reads it: every triangle of the
 // subdivision is complete, nothing follows the last one, and each split names
-// a side a triangle has. It allocates nothing.
+// a side a triangle has. Its one allocation is a byte for each open split.
 func checkPaintText(text string) error {
 	if len(text) > maxPaintText {
 		return errPaintLong
@@ -91,8 +89,7 @@ func checkPaintText(text string) error {
 // paintWalk is where a reading of one painted triangle stands: open[d] is
 // how many children of the split triangle at depth d are still to come.
 type paintWalk struct {
-	open  [maxPaintDepth]int
-	depth int
+	open []uint8
 }
 
 // step reads one nibble and reports whether it completed the triangle.
@@ -104,12 +101,7 @@ func (w *paintWalk) step(code int) (bool, error) {
 			return false, errPaintSide
 		}
 
-		if w.depth == maxPaintDepth {
-			return false, errPaintDeep
-		}
-
-		w.open[w.depth] = sides + 1
-		w.depth++
+		w.open = append(w.open, uint8(sides+1))
 
 		return false, nil
 	}
@@ -118,13 +110,13 @@ func (w *paintWalk) step(code int) (bool, error) {
 		return false, errPaintState
 	}
 
-	for w.depth > 0 {
-		w.open[w.depth-1]--
-		if w.open[w.depth-1] > 0 {
+	for len(w.open) > 0 {
+		w.open[len(w.open)-1]--
+		if w.open[len(w.open)-1] > 0 {
 			return false, nil
 		}
 
-		w.depth--
+		w.open = w.open[:len(w.open)-1]
 	}
 
 	return true, nil

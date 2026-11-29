@@ -32,7 +32,9 @@ const geometryContentTypes = `<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 // The project's print, filament and printer settings, its bed, its custom
 // G-code, its layer ranges and its pictures are left out, so a slicer given
 // settings from elsewhere reads none of them from the file. The support and
-// seam painting on the triangles of the models stays, and is checked first.
+// seam painting on the triangles of the model parts stays, and is checked
+// first. The painting of a modifier, a negative volume or a support volume
+// is left out, as PrusaSlicer never slices with it.
 //
 // It returns ErrFormat for a file PrusaSlicer would not read, such as one
 // with no _rels/.rels, no root model, or a model or model config named
@@ -97,7 +99,7 @@ func geometryEntries(ctx context.Context, a *archive) ([]keptEntry, error) {
 		return nil, fmt.Errorf("%w: the root model %s is not in the file", ErrFormat, root)
 	}
 
-	if err = checkModelPaint(ctx, kept.models, root, kept.objects); err != nil {
+	if err = keepPartPaint(ctx, kept.models, root, kept.objects); err != nil {
 		return nil, err
 	}
 

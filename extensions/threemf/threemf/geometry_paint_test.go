@@ -148,40 +148,23 @@ func TestGeometryOnlyRefusesPaintPrusaSlicerMisreads(t *testing.T) {
 	t.Parallel()
 
 	enforcer := `<metadata type="volume" key="volume_type" value="SupportEnforcer"/>`
-	modifier := `<metadata type="volume" key="modifier" value="1"/>`
 
 	cases := []struct {
 		name      string
-		second    string
 		paint     map[int]string
 		triangle  int
 		attribute string
 	}{
-		{"a lower-case digit", enforcer, map[int]string{5: `slic3rpe:custom_supports="00a"`}, 5,
-			"slic3rpe:custom_supports"},
-		{"a split with a child missing", enforcer, map[int]string{7: `slic3rpe:custom_seam="41"`}, 7,
-			"slic3rpe:custom_seam"},
-		{"a state above blocking", enforcer, map[int]string{2: `slic3rpe:custom_supports="C"`}, 2,
-			"slic3rpe:custom_supports"},
-		{"paint on a support enforcer", enforcer, map[int]string{13: `slic3rpe:custom_supports="4"`}, 13,
-			"slic3rpe:custom_supports"},
-		{"paint on a modifier of the old kind", modifier, map[int]string{20: `slic3rpe:custom_seam="4"`}, 20,
-			"slic3rpe:custom_seam"},
-		{"paint after the last volume", enforcer, map[int]string{23: `slic3rpe:custom_supports="4"`}, 23,
-			"slic3rpe:custom_supports"},
+		{"a lower-case digit", map[int]string{5: `slic3rpe:custom_supports="00a"`}, 5, "slic3rpe:custom_supports"},
+		{"a split with a child missing", map[int]string{7: `slic3rpe:custom_seam="41"`}, 7, "slic3rpe:custom_seam"},
+		{"a state above blocking", map[int]string{2: `slic3rpe:custom_supports="C"`}, 2, "slic3rpe:custom_supports"},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			project := paintedPlate(t, c.second, c.paint)
-			if c.name == "paint after the last volume" {
-				// PrusaSlicer reads no volume for a triangle the config leaves out.
-				project = replaceEntry(t, project, "Metadata/Slic3r_PE_model.config", `lastid="23"`, `lastid="22"`)
-			}
-
-			err := geometryOnly(t, project)
+			err := geometryOnly(t, paintedPlate(t, enforcer, c.paint))
 
 			var painted *threemf.PaintError
 			if !errors.As(err, &painted) || !errors.Is(err, threemf.ErrFormat) {
@@ -193,6 +176,85 @@ func TestGeometryOnlyRefusesPaintPrusaSlicerMisreads(t *testing.T) {
 					painted.Name, err)
 			}
 		})
+	}
+}
+
+// geometryOnlyModel answers the model of the copy GeometryOnly writes.
+func geometryOnlyModel(t *testing.T, project []byte) string {
+	t.Helper()
+
+	var out bytes.Buffer
+	if err := threemf.GeometryOnly(t.Context(), &out, bytes.NewReader(project), int64(len(project)),
+		threemf.Limits{}); err != nil {
+		t.Fatalf("GeometryOnly: %v", err)
+	}
+
+	return modelOf(t, out.Bytes())
+}
+
+// PrusaSlicer reads paint on a modifier or a support volume and slices
+// without it; a part turned into a modifier keeps its paint when the project
+// is saved. The copy takes such a project and leaves that paint out, and
+// keeps the paint of the model part, broken paint on the other volume
+// included, which PrusaSlicer never slices with.
+func TestGeometryOnlyLeavesOutThePaintOfVolumesThatAreNoPart(t *testing.T) {
+	t.Parallel()
+
+	partPaint := `slic3rpe:custom_supports="481" slic3rpe:custom_seam="8"`
+
+	cases := []struct {
+		name, second string
+		lastID       string
+	}{
+		{"a support enforcer", `<metadata type="volume" key="volume_type" value="SupportEnforcer"/>`, ""},
+		{"a modifier of the old kind", `<metadata type="volume" key="modifier" value="1"/>`, ""},
+		{"a part turned into a modifier", `<metadata type="volume" key="volume_type" value="ModelPart"/>` +
+			`<metadata type="volume" key="volume_type" value="ParameterModifier"/>`, ""},
+		{"triangles after the last volume", `<metadata type="volume" key="volume_type" value="SupportEnforcer"/>`,
+			`lastid="22"`},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			project := paintedPlate(t, c.second, map[int]string{
+				3:  partPaint,
+				13: `slic3rpe:custom_supports="4"`,
+				20: `slic3rpe:custom_seam="41"`,
+				23: `slic3rpe:custom_supports="8" slic3rpe:custom_seam='4'`,
+			})
+			if c.lastID != "" {
+				// PrusaSlicer reads no volume for a triangle the config leaves out.
+				project = replaceEntry(t, project, "Metadata/Slic3r_PE_model.config", `lastid="23"`, c.lastID)
+			}
+
+			model := geometryOnlyModel(t, project)
+
+			if got := paintAttribute.FindAllString(model, -1); len(got) != 2 ||
+				!strings.Contains(model, `<triangle v1="5" v2="7" v3="6" `+partPaint+`/>`) {
+				t.Fatalf("the copy keeps the paint %v, and it keeps the model part's alone", got)
+			}
+
+			if !strings.Contains(model, `<triangle v1="9" v2="10" v3="11"/>`) {
+				t.Errorf("the other volume's triangle 13 lost more than its paint:\n%s", model)
+			}
+		})
+	}
+}
+
+// PrusaSlicer reads a volume_type it does not know, "0" among them, as a
+// model part, and so does the copy.
+func TestGeometryOnlyKeepsThePaintOfALegacyModelPart(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"0", "Text"} {
+		second := `<metadata type="volume" key="volume_type" value="` + value + `"/>`
+		model := geometryOnlyModel(t, paintedPlate(t, second, map[int]string{14: `slic3rpe:custom_seam="4"`}))
+
+		if !strings.Contains(model, `slic3rpe:custom_seam="4"`) {
+			t.Errorf("volume_type %q: the copy left out the paint of a model part", value)
+		}
 	}
 }
 
@@ -258,5 +320,22 @@ func TestRewriteKeepsPaintAndRefusesPaintPrusaSlicerMisreads(t *testing.T) {
 	var painted *threemf.PaintError
 	if !errors.As(err, &painted) || painted.Attribute != "slic3rpe:custom_supports" {
 		t.Fatalf("Rewrite = %v, and it refuses the paint with a *PaintError", err)
+	}
+}
+
+// A project sliced with its own settings is rewritten for PrusaSlicer, which
+// reads the painting of a modifier and slices without it, so Rewrite takes
+// it as it is.
+func TestRewriteTakesPaintOnAModifier(t *testing.T) {
+	t.Parallel()
+
+	project := paintedPlate(t, `<metadata type="volume" key="modifier" value="1"/>`,
+		map[int]string{20: `slic3rpe:custom_seam="4"`})
+	project = replaceEntry(t, project, "3D/3dmodel.model", `<metadata name="slic3rpe:Version3mf">1</metadata>`,
+		`<metadata name="slic3rpe:Version3mf">1</metadata><metadata name="Application">PrusaSlicer-2.9.2</metadata>`)
+
+	out := rewrite(t, project, read(t, project), threemf.Selection{})
+	if !strings.Contains(modelOf(t, out), `slic3rpe:custom_seam="4"`) {
+		t.Fatal("the rewritten project lost the modifier's paint")
 	}
 }

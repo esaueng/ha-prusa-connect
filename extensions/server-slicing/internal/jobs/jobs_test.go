@@ -1155,6 +1155,9 @@ func TestThePaintOfAPlateReachesTheSlicer(t *testing.T) {
 
 	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
 		p.Objects[0].Paint = map[int]string{0: painted, 11: `slic3rpe:custom_seam="4"`}
+		// A part turned into a modifier keeps its paint in PrusaSlicer, which
+		// slices without it.
+		p.Objects[1].Paint = map[int]string{14: `slic3rpe:custom_seam="4"`}
 	}))
 	w.manager.Start(t.Context())
 
@@ -1190,6 +1193,11 @@ func TestThePaintOfAPlateReachesTheSlicer(t *testing.T) {
 			t.Errorf("the slicer's project lacks %s", want)
 		}
 	}
+
+	// The modifier of Dense, triangles 12 to 23, keeps none of its paint.
+	if bytes.Count(text, []byte("slic3rpe:custom_")) != 3 {
+		t.Errorf("the slicer's project holds paint beyond Sparse's:\n%s", text)
+	}
 }
 
 func TestPaintPrusaSlicerMisreadsFailsTheJob(t *testing.T) {
@@ -1203,9 +1211,6 @@ func TestPaintPrusaSlicerMisreadsFailsTheJob(t *testing.T) {
 		{"a split with a child missing", func(p *fixture.Plate) {
 			p.Objects[0].Paint = map[int]string{4: `slic3rpe:custom_supports="41"`}
 		}, `the support painting of triangle 4 of the object "Sparse" does not read: it ends before the last triangle`},
-		{"paint on a modifier", func(p *fixture.Plate) {
-			p.Objects[1].Paint = map[int]string{14: `slic3rpe:custom_seam="4"`}
-		}, `the seam painting of triangle 14 of the object "Dense" does not read: the triangle belongs to a modifier`},
 	}
 
 	for _, c := range cases {
