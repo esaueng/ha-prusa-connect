@@ -43,6 +43,10 @@
 <Story name="Advanced" args={{ presets, simple, mode: 'advanced' }} />
 <Story name="Expert" args={{ presets, simple, mode: 'expert' }} />
 <Story
+  name="On a phone"
+  args={{ presets, simple, mode: 'expert', narrow: true }}
+/>
+<Story
   name="Nothing changed"
   args={{ presets, simple, mode: 'advanced', modified: new Set() }}
 />

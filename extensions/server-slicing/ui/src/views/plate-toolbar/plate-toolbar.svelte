@@ -6,7 +6,9 @@
   and the view; then whatever the page puts at the end (the printer, the
   settings and the Print button), and the menu that leads to the versions,
   the jobs and the API. Without `editing` the row keeps only the view and the
-  two ends, for the Preview.
+  two ends, for the Preview. On a `narrow` plate, such as a phone's, the row
+  keeps Add, Move, Rotate, Scale and Arrange, and a More tools menu holds the
+  rest. Painting needs a wider screen, and the menu says so.
 -->
 <script lang="ts">
   import {
@@ -27,6 +29,7 @@
     Split,
     Square,
     Undo2,
+    Wrench,
   } from '@lucide/svelte';
   import {
     Button,
@@ -34,6 +37,9 @@
     DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
     Input,
@@ -67,6 +73,7 @@
     onCopy,
     onSplit,
     editing = true,
+    narrow = false,
     leading,
     trailing,
   }: {
@@ -89,6 +96,8 @@
     onSplit: (into: 'objects' | 'parts') => void;
     /** The tools that change the plate are shown. */
     editing?: boolean;
+    /** The plate is too narrow for every tool on one row, as on a phone. */
+    narrow?: boolean;
     leading?: Snippet;
     trailing?: Snippet;
   } = $props();
@@ -151,77 +160,85 @@
       <Separator orientation="vertical" />
     </div>
 
-    <ToggleGroup
-      type="single"
-      value={plate.mode}
-      onValueChange={(value: string) => {
-        const mode = PLATE_MODES.find((one) => one === value);
-        if (mode) plate.mode = mode;
-      }}
-    >
-      <ToggleGroupItem class={NARROW_TOOL} value="move" disabled={none}>
-        <Move aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.move')}</span
-        >
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        class={NARROW_TOOL}
-        value="rotate"
-        disabled={none}
-        data-part="plate-rotate"
+    <!-- The group picks its one Tab stop when it mounts, among the tools
+         that are not disabled. An empty plate disables them all, and the
+         group kept no stop once a part arrived, so Tab passed it by. It is
+         drawn again when the plate stops or starts being empty. -->
+    {#key none}
+      <ToggleGroup
+        type="single"
+        value={plate.mode}
+        onValueChange={(value: string) => {
+          const mode = PLATE_MODES.find((one) => one === value);
+          if (mode) plate.mode = mode;
+        }}
       >
-        <Rotate3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.rotate')}</span
-        >
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        class={NARROW_TOOL}
-        value="scale"
-        disabled={none}
-        data-part="plate-scale-tool"
-      >
-        <Scale3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.scaleTool')}</span
-        >
-      </ToggleGroupItem>
-      <ToggleGroupItem class={NARROW_TOOL} value="layflat" disabled={none}>
-        <PanelBottom aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.layFlat')}</span
-        >
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        class={NARROW_TOOL}
-        value="cut"
-        disabled={none}
-        data-part="plate-cut"
-      >
-        <Scissors aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.cut')}</span
-        >
-      </ToggleGroupItem>
-      <ToggleGroupItem
-        class={NARROW_TOOL}
-        value="measure"
-        disabled={none}
-        data-part="plate-measure"
-      >
-        <Ruler aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-          >{t('slicer.plate.measure')}</span
-        >
-      </ToggleGroupItem>
-      {#if brush}
-        <ToggleGroupItem
-          class={NARROW_TOOL}
-          value="paint"
-          disabled={none}
-          data-part="plate-paint"
-        >
-          <Brush aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
-            >{t('slicer.paint.tool')}</span
+        <ToggleGroupItem class={NARROW_TOOL} value="move" disabled={none}>
+          <Move aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+            >{t('slicer.plate.move')}</span
           >
         </ToggleGroupItem>
-      {/if}
-    </ToggleGroup>
+        <ToggleGroupItem
+          class={NARROW_TOOL}
+          value="rotate"
+          disabled={none}
+          data-part="plate-rotate"
+        >
+          <Rotate3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+            >{t('slicer.plate.rotate')}</span
+          >
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          class={NARROW_TOOL}
+          value="scale"
+          disabled={none}
+          data-part="plate-scale-tool"
+        >
+          <Scale3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+            >{t('slicer.plate.scaleTool')}</span
+          >
+        </ToggleGroupItem>
+        {#if !narrow}
+          <ToggleGroupItem class={NARROW_TOOL} value="layflat" disabled={none}>
+            <PanelBottom aria-hidden="true" /><span
+              class="@max-4xl/plate:sr-only">{t('slicer.plate.layFlat')}</span
+            >
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            class={NARROW_TOOL}
+            value="cut"
+            disabled={none}
+            data-part="plate-cut"
+          >
+            <Scissors aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+              >{t('slicer.plate.cut')}</span
+            >
+          </ToggleGroupItem>
+          <ToggleGroupItem
+            class={NARROW_TOOL}
+            value="measure"
+            disabled={none}
+            data-part="plate-measure"
+          >
+            <Ruler aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+              >{t('slicer.plate.measure')}</span
+            >
+          </ToggleGroupItem>
+          {#if brush}
+            <ToggleGroupItem
+              class={NARROW_TOOL}
+              value="paint"
+              disabled={none}
+              data-part="plate-paint"
+            >
+              <Brush aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+                >{t('slicer.paint.tool')}</span
+              >
+            </ToggleGroupItem>
+          {/if}
+        {/if}
+      </ToggleGroup>
+    {/key}
 
     {#if brush && plate.mode === 'paint'}
       <ToggleGroup
@@ -297,7 +314,81 @@
       </DropdownMenuContent>
     </DropdownMenu>
 
-    {#if !unselected}
+    {#if narrow}
+      <DropdownMenu>
+        <DropdownMenuTrigger>
+          {#snippet child({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon-md"
+              label={t('slicer.plate.moreTools')}
+              data-part="more-tools"><Wrench /></Button
+            >
+          {/snippet}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuRadioGroup
+            value={plate.mode}
+            onValueChange={(value: string) => {
+              const mode = PLATE_MODES.find((one) => one === value);
+              if (mode) plate.mode = mode;
+            }}
+          >
+            <DropdownMenuRadioItem value="layflat" disabled={none}
+              >{t('slicer.plate.layFlat')}</DropdownMenuRadioItem
+            >
+            <DropdownMenuRadioItem value="cut" disabled={none}
+              >{t('slicer.plate.cut')}</DropdownMenuRadioItem
+            >
+            <DropdownMenuRadioItem value="measure" disabled={none}
+              >{t('slicer.plate.measure')}</DropdownMenuRadioItem
+            >
+          </DropdownMenuRadioGroup>
+          {#if brush}
+            <DropdownMenuItem disabled data-part="paint-wide-only">
+              <Brush />
+              <span class="grid">
+                <span>{t('slicer.paint.tool')}</span>
+                <span class="text-xs text-muted-foreground"
+                  >{t('slicer.plate.wideOnly')}</span
+                >
+              </span>
+            </DropdownMenuItem>
+          {/if}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            disabled={!plate.canUndo}
+            onSelect={() => {
+              plate.undo();
+            }}><Undo2 />{t('slicer.plate.undo')}</DropdownMenuItem
+          >
+          <DropdownMenuItem
+            disabled={!plate.canRedo}
+            onSelect={() => {
+              plate.redo();
+            }}><Redo2 />{t('slicer.plate.redo')}</DropdownMenuItem
+          >
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{t('slicer.plate.view')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={top ? 'top' : 'angled'}
+            onValueChange={(value: string) => {
+              onView(value === 'top');
+            }}
+          >
+            <DropdownMenuRadioItem value="angled"
+              ><Box />{t('slicer.plate.angled')}</DropdownMenuRadioItem
+            >
+            <DropdownMenuRadioItem value="top"
+              ><Square />{t('slicer.plate.top')}</DropdownMenuRadioItem
+            >
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    {/if}
+
+    {#if !unselected && !narrow}
       <div class="flex items-center gap-2 ps-1" data-part="plate-scale">
         <Label for="{id}-scale"
           ><span class="whitespace-nowrap">{t('slicer.plate.scale')}</span
@@ -318,44 +409,51 @@
       </div>
     {/if}
 
-    <!-- A vertical separator fills its parent, so the parent sets its height. -->
-    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+    {#if !narrow}
+      <!-- A vertical separator fills its parent, so the parent sets its height. -->
+      <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
 
-    <Button
-      variant="ghost"
-      size="icon-md"
-      label={t('slicer.plate.undo')}
-      disabled={!plate.canUndo}
-      onclick={() => {
-        plate.undo();
-      }}><Undo2 /></Button
-    >
-    <Button
-      variant="ghost"
-      size="icon-md"
-      label={t('slicer.plate.redo')}
-      disabled={!plate.canRedo}
-      onclick={() => {
-        plate.redo();
-      }}><Redo2 /></Button
-    >
+      <Button
+        variant="ghost"
+        size="icon-md"
+        label={t('slicer.plate.undo')}
+        disabled={!plate.canUndo}
+        onclick={() => {
+          plate.undo();
+        }}><Undo2 /></Button
+      >
+      <Button
+        variant="ghost"
+        size="icon-md"
+        label={t('slicer.plate.redo')}
+        disabled={!plate.canRedo}
+        onclick={() => {
+          plate.redo();
+        }}><Redo2 /></Button
+      >
+    {/if}
   {/if}
-  <ToggleGroup
-    type="single"
-    value={top ? 'top' : 'angled'}
-    onValueChange={(value: string) => {
-      if (value) onView(value === 'top');
-    }}
-  >
-    <ToggleGroupItem value="angled" aria-label={t('slicer.plate.angled')}
-      ><Box aria-hidden="true" /></ToggleGroupItem
+  {#if !(narrow && editing)}
+    <ToggleGroup
+      type="single"
+      value={top ? 'top' : 'angled'}
+      onValueChange={(value: string) => {
+        if (value) onView(value === 'top');
+      }}
     >
-    <ToggleGroupItem value="top" aria-label={t('slicer.plate.top')}
-      ><Square aria-hidden="true" /></ToggleGroupItem
-    >
-  </ToggleGroup>
+      <ToggleGroupItem value="angled" aria-label={t('slicer.plate.angled')}
+        ><Box aria-hidden="true" /></ToggleGroupItem
+      >
+      <ToggleGroupItem value="top" aria-label={t('slicer.plate.top')}
+        ><Square aria-hidden="true" /></ToggleGroupItem
+      >
+    </ToggleGroup>
+  {/if}
 
-  <div class="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+  <!-- On a phone the printer, the settings and Print stay on one line. -->
+  <div
+    class="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1 @max-xl/plate:flex-nowrap"
+  >
     {@render trailing?.()}
     <DropdownMenu>
       <DropdownMenuTrigger>

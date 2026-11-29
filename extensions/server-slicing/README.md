@@ -472,6 +472,24 @@ copied byte for byte from one commit, with the SHA-256 of each file.
 [ui/vendor/remus-wasm-io/README.md](ui/vendor/remus-wasm-io/README.md) says
 where the files come from and how to update them.
 
+### On a phone, by touch and by keyboard
+
+On a plate narrower than 40 rem, such as a phone's, the tool row keeps Add,
+Move, Rotate, Scale and Arrange. **More tools** holds Lay flat, Cut, Measure,
+Undo, Redo and the view. Painting needs a wider screen, and the menu says so.
+The settings drawer shows the Simple settings alone there, with a sentence
+that says the others need a wider screen.
+
+One finger on the empty bed turns the view, and two fingers pan and zoom it.
+A tap selects a part, and one finger on a part drags it. The handles of the
+layer slider in the Preview are as tall as a finger needs.
+
+Every control of the tool row is reached with Tab and has a name a screen
+reader says. The settings drawer takes the focus when its button opens it,
+closes with Escape outside a field, and gives the focus back to that button.
+The progress bar of a slice jumps to each new reading when the browser asks
+for reduced motion.
+
 ### Preview the sliced G-code
 
 **Prepare** and **Preview** at the start of the row of tools switch between

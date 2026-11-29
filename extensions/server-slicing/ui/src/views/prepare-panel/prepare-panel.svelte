@@ -169,6 +169,14 @@
   );
   let view = $state<WorkspaceView>('prepare');
   /**
+   * The plate is as narrow as a phone's. A container query lays the tools
+   * out, but which tools and which settings mode are offered is the page's
+   * choice, so the width is read here.
+   */
+  let narrow = $state(false);
+  /** The settings drawer was opened by its toggle, so it takes the focus. */
+  let drawerFocus = $state(false);
+  /**
    * The object list beside the plate. It opens on a wide workspace and stays
    * closed on a narrow one, where it would cover the plate, until asked for.
    */
@@ -1178,6 +1186,28 @@
     scene?.brush({ kind: brush.cursor, radius: brush.radius });
   });
 
+  // A plate under 40 rem, a phone's width, gets the compact tools.
+  $effect(() => {
+    if (!root) return;
+    const element = root;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const observer = new ResizeObserver(() => {
+      narrow = element.clientWidth < 40 * rem;
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  });
+
+  /** Closes the settings drawer and gives the focus back to its toggle. */
+  const closeDrawer = (): void => {
+    remember.write(DRAWER_KEY, 'closed');
+    drawerFocus = false;
+    const toggle = root?.querySelector('[data-part="settings-toggle"]');
+    if (toggle instanceof HTMLElement) toggle.focus();
+  };
+
   $effect(() => {
     // A listener on the window, because the keys reach the body when nothing
     // on the page has focus. It ends with the workspace.
@@ -1269,6 +1299,7 @@
     onCopy={copy}
     onSplit={split}
     editing={view === 'prepare'}
+    {narrow}
   >
     {#snippet leading()}
       {#if view === 'prepare'}
@@ -1332,7 +1363,11 @@
           summary={settingsSummary}
           {t}
           onToggle={() => {
-            remember.write(DRAWER_KEY, drawerOpen ? 'closed' : 'open');
+            if (drawerOpen) closeDrawer();
+            else {
+              drawerFocus = true;
+              remember.write(DRAWER_KEY, 'open');
+            }
           }}
           onLoad={loadPresets}
         />
@@ -1594,6 +1629,8 @@
         {values}
         {modified}
         extruders={printerDetails?.extruders ?? 1}
+        {narrow}
+        focus={drawerFocus}
         {t}
         onMode={(next: DrawerMode) => {
           remember.write(MODE_KEY, next);
@@ -1603,9 +1640,7 @@
           // Every change goes, including one stored but not read yet.
           changeChoices((base) => ({ ...base, changes: {} }));
         }}
-        onClose={() => {
-          remember.write(DRAWER_KEY, 'closed');
-        }}
+        onClose={closeDrawer}
       >
         {#snippet presets()}
           <PresetPickers
