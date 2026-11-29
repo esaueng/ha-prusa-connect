@@ -138,9 +138,9 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		return nil, err
 	}
 
-	chosen, err := m.chooseSlicer(job.Slicer, job.Profile, prepared.Major())
+	chosen, err := m.chooseSlicer(job.Slicer, job.configured(), prepared.Major())
 	if err != nil {
-		if job.Profile != "" {
+		if job.configured() {
 			return nil, fail(CodeNoSlicer, "%s", stlSlicerRequired)
 		}
 
@@ -180,8 +180,8 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		)
 	}
 
-	if job.Profile != "" && !job.stl() {
-		if err = everyObjectPrinted(meta.Labels, prepared, job.Profile); err != nil {
+	if job.configured() && !job.stl() {
+		if err = everyObjectPrinted(meta.Labels, prepared, job.settingsName()); err != nil {
 			return nil, err
 		}
 	}
@@ -222,8 +222,8 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (project.Prepared, string, error) {
 	var config string
 
-	if job.Profile != "" {
-		written, err := m.writeProfile(job, dir)
+	if job.configured() {
+		written, err := m.writeProfile(ctx, job, dir)
 		if err != nil {
 			return project.Prepared{}, "", err
 		}
@@ -240,7 +240,7 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 		err      error
 	)
 
-	if job.Profile != "" {
+	if job.configured() {
 		prepared, err = project.ForProfile(ctx, input, filepath.Join(dir, "prepared.3mf"), threemf.Limits{})
 	} else {
 		prepared, err = m.deps.Preparer.Prepare(ctx, input, filepath.Join(dir, "prepared.3mf"), job.Selection)
@@ -267,7 +267,7 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 		err = fail(CodeSelection, "%s", err.Error())
 	}
 
-	if err == nil && job.Profile != "" {
+	if err == nil && job.configured() {
 		err = checkObjectSettings(ctx, prepared.Path)
 	}
 
@@ -279,10 +279,10 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 // command line loads it after the project, so for every key it names it wins
 // over the project's own Slic3r_PE.config. An object's own settings win over
 // both.
-func (m *Manager) writeProfile(job Job, dir string) (string, error) {
-	profile, found := m.deps.STLProfiles[job.Profile]
-	if !found {
-		return "", fail(CodeNotAProject, "the selected STL profile is unavailable")
+func (m *Manager) writeProfile(ctx context.Context, job Job, dir string) (string, error) {
+	profile, err := m.configOf(ctx, job)
+	if err != nil {
+		return "", err
 	}
 
 	switch {
@@ -293,7 +293,7 @@ func (m *Manager) writeProfile(job Job, dir string) (string, error) {
 	}
 
 	config := filepath.Join(dir, "profile.ini")
-	if err := os.WriteFile(config, []byte(profile), 0o600); err != nil {
+	if err = os.WriteFile(config, []byte(profile), 0o600); err != nil {
 		return "", fmt.Errorf("write the STL profile: %w", err)
 	}
 
@@ -362,7 +362,7 @@ func checkObject(object threemf.ObjectSettings) error {
 // profile's print volume, and still writes the rest. It labels every copy of
 // an object with a model part, so the counts are compared; the names it
 // gives are its own and are not matched.
-func everyObjectPrinted(labels int, prepared project.Prepared, profile string) error {
+func everyObjectPrinted(labels int, prepared project.Prepared, slicedWith string) error {
 	want := prepared.Labelled()
 	if labels >= want {
 		return nil
@@ -374,8 +374,8 @@ func everyObjectPrinted(labels int, prepared project.Prepared, profile string) e
 	}
 
 	return fail(code, "the G-code labels %d of the project's %d objects (%s). An object it leaves out may stand "+
-		"outside the print volume of the profile %s", labels, want,
-		strings.Join(quoted(prepared.Names()), ", "), profile)
+		"outside the print volume of %s", labels, want,
+		strings.Join(quoted(prepared.Names()), ", "), slicedWith)
 }
 
 func quoted(names []string) []string {

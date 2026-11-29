@@ -37,6 +37,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -50,6 +51,7 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/install"
 	"github.com/prusa3d/server-slicing/internal/jobs"
+	"github.com/prusa3d/server-slicing/internal/presets"
 	"github.com/prusa3d/server-slicing/internal/project"
 	"github.com/prusa3d/server-slicing/internal/routes"
 	"github.com/prusa3d/server-slicing/internal/runner"
@@ -62,7 +64,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "server-slicing"
-	release = extension.Version("0.11.2")
+	release = extension.Version("0.12.0")
 )
 
 // mebibyte is the unit the settings count memory in.
@@ -226,6 +228,7 @@ func (m *module) configure(ctx context.Context, sent settings.Settings, grants w
 	manager, err := jobs.New(grants.Data, jobs.Deps{
 		Files: m.files, Access: m.access, Slicers: service, Preparer: project.ThreeMF{},
 		Run: runner.Run, Log: m.log, STLProfiles: values.STLProfiles,
+		Bundles: &presets.Library{Dir: filepath.Join(grants.Data, "bundles")},
 	}, jobs.Limits{
 		Workers: values.MaxJobs, MaxQueued: values.MaxQueued, Keep: values.KeepJobs,
 		Timeout: values.Timeout, MemoryBytes: runMemory, Threads: values.Threads,

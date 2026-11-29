@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/fixture"
 	"github.com/prusa3d/server-slicing/internal/jobs"
+	"github.com/prusa3d/server-slicing/internal/presets"
+	"github.com/prusa3d/server-slicing/internal/routes"
 )
 
 // A plate as the Slicing page writes it, sliced by a real PrusaSlicer 2 with
@@ -322,4 +325,91 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 	}
 
 	return out
+}
+
+// A plate sliced by a real PrusaSlicer 2 with the presets of the vendor bundle
+// it ships, and settings a person changed over them: an Advanced setting of
+// the print and the filament's temperature. The G-code's config names the
+// presets and carries every change. SLICER_BINARY names a PrusaSlicer 2
+// executable that has its profiles beside it, such as the one inside
+// PrusaSlicer.app.
+func TestTheRealSlicerSlicesAPlateWithPresetsAndOverrides(t *testing.T) {
+	binary := os.Getenv("SLICER_BINARY")
+	if os.Getenv("SLICER_INTEGRATION") != "1" || binary == "" {
+		t.Skip("set SLICER_INTEGRATION=1 and SLICER_BINARY to a PrusaSlicer 2 executable to run it")
+	}
+
+	config, err := json.Marshal(map[string]any{
+		"local_binaries": []string{binary}, "github_releases": false, "timeout_minutes": 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
+	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
+
+	var listed routes.PresetList
+	if status := r.as(t, alice, http.MethodGet, "/presets", nil, &listed); status != http.StatusOK ||
+		listed.Vendor == nil {
+		t.Fatalf("GET /presets answered %d %+v", status, listed)
+	}
+
+	const printer = "vendor:Original Prusa MK4S HF0.4 nozzle"
+
+	var fits presets.Compatible
+	if status := r.as(t, alice, http.MethodGet, "/presets/compatible?printer="+url.QueryEscape(printer), nil,
+		&fits); status != http.StatusOK || fits.DefaultPrint == "" || fits.DefaultFilament == "" {
+		t.Fatalf("GET /presets/compatible answered %d %+v", status, fits)
+	}
+
+	overrides := map[string]string{"external_perimeter_speed": "21", "fill_angle": "33", "temperature": "212"}
+	body, err := json.Marshal(map[string]any{
+		"source":    map[string]string{"storage": "shelf", "path": "plates/presets.3mf"},
+		"format":    "gcode",
+		"presets":   presets.Selection{Printer: printer, Print: fits.DefaultPrint, Filament: fits.DefaultFilament},
+		"overrides": overrides,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.Put("plates/presets.3mf", infillPlate(t))
+
+	var job jobs.Job
+	if status := r.as(t, alice, http.MethodPost, "/jobs", body, &job); status != http.StatusAccepted {
+		t.Fatalf("the job answered %d", status)
+	}
+
+	done := r.waitJob(t, job.ID)
+	if done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+
+	written, ok := r.host.File(done.Result.Path)
+	if !ok {
+		t.Fatal("the storage holds no G-code")
+	}
+
+	t.Logf("sliced by %s in %d ms, %d bytes: %q", done.Result.Slicer, done.Result.DurationMS, len(written),
+		written[:min(len(written), 120)])
+
+	want := []string{
+		"; printer_settings_id = Original Prusa MK4S HF0.4 nozzle",
+		"; print_settings_id = " + strings.TrimPrefix(fits.DefaultPrint, "vendor:"),
+		"; external_perimeter_speed = 21",
+		"; fill_angle = 33",
+		"; temperature = 212",
+		"; gcode_label_objects = firmware",
+	}
+
+	for _, line := range want {
+		if !bytes.Contains(written, []byte(line+"\n")) {
+			t.Errorf("the G-code's config lacks %q", line)
+		}
+	}
+
+	if labels := toolpaths(written); labels["Sparse"].labels == 0 || labels["Dense"].labels == 0 {
+		t.Errorf("the G-code labels %+v, and it labels both objects", labels)
+	}
 }

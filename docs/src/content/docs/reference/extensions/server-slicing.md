@@ -25,9 +25,16 @@ queue. Install and enable [Print queue](./simple-queue.md) and approve the call
 from Server slicing in **Extensions**. Your account needs permission to
 operate Print queue and the printer and to read the sliced file.
 
+A job may also name a printer, a print and a filament preset, as PrusaSlicer
+does. The presets come from the vendor bundle the installed PrusaSlicer 2
+ships, and a job may change the numbers, switches and choices of the print and
+filament presets. It never changes G-code, scripts, file names or the printer
+preset.
+
 An administrator adds profiles in the Server slicing extension settings.
 Use **File → Export → Export Config** in PrusaSlicer and save the text under
-a name in `stl_profiles`.
+a name in `stl_profiles`. Each profile is offered as a printer, a print and a
+filament preset too.
 
 Before the first job, an administrator installs a PrusaSlicer version on the Slicing page, under Slicers in the menu of its build plate. The extension offers the releases GitHub publishes, checks each download against its SHA-256 and keeps several versions side by side. A release that publishes no SHA-256 installs only when the administrator confirms it.
 
@@ -47,7 +54,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.11.2 |
+| version | 0.12.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
@@ -108,6 +115,9 @@ Every path is under `/api/v1/modules/com.github.aux.prusa3d.server-slicing`. The
 | `GET /jobs/{id}` | One job. |
 | `POST /jobs/{id}/cancel` | Stop one job. |
 | `POST /jobs/{id}/enqueue` | Add a finished slicing job to a printer queue. |
+| `GET /presets` | The printer presets to slice with. |
+| `GET /presets/compatible` | The print and filament presets that fit a printer preset. |
+| `GET /presets/values` | The settings of a print and a filament preset. |
 | `GET /print-queue/{device}` | Check whether the caller may add to a printer queue. |
 | `GET /slicers` | The installed and the offered slicers. |
 | `PUT /slicers/default` | Choose the version a job gets. |

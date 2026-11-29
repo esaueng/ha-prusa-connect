@@ -10,10 +10,13 @@ export const operationTable = {
   "check-print-queue": { id: "check-print-queue", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/print-queue/{device}", response: "none", anonymous: false },
   "enqueue-job": { id: "enqueue-job", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}/enqueue", body: "application/json", response: "json", anonymous: false },
   "install-slicer": { id: "install-slicer", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/install", body: "application/json", response: "json", anonymous: false },
+  "list-compatible-presets": { id: "list-compatible-presets", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/compatible", response: "json", anonymous: false },
   "list-jobs": { id: "list-jobs", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs", response: "json", anonymous: false },
+  "list-presets": { id: "list-presets", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets", response: "json", anonymous: false },
   "list-slicers": { id: "list-slicers", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers", response: "json", anonymous: false },
   "pin-slicer": { id: "pin-slicer", method: "PUT", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/default", body: "application/json", response: "json", anonymous: false },
   "read-job": { id: "read-job", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs/{id}", response: "json", anonymous: false },
+  "read-preset-values": { id: "read-preset-values", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/values", response: "json", anonymous: false },
   "read-status": { id: "read-status", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/status", response: "json", anonymous: false },
   "refresh-slicers": { id: "refresh-slicers", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/refresh", response: "json", anonymous: false },
   "remove-slicer": { id: "remove-slicer", method: "DELETE", path: "/api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers/{version}", response: "none", anonymous: false },
@@ -73,6 +76,18 @@ export interface Operations {
   ): Promise<operations["install-slicer"]["responses"][202]["content"]["application/json"]>;
 
   /**
+   * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/compatible
+   *
+   * The print and filament presets that fit a printer preset
+   */
+  listCompatiblePresets(
+    request: {
+      query: operations["list-compatible-presets"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["list-compatible-presets"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/jobs
    *
    * The caller's jobs
@@ -83,6 +98,18 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["list-jobs"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/presets
+   *
+   * The printer presets to slice with
+   */
+  listPresets(
+    request?: {
+      query?: operations["list-presets"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["list-presets"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/slicers
@@ -117,6 +144,18 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["read-job"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/values
+   *
+   * The settings of a print and a filament preset
+   */
+  readPresetValues(
+    request: {
+      query: operations["read-preset-values"]["parameters"]["query"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["read-preset-values"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/modules/com.github.aux.prusa3d.server-slicing/status
@@ -184,10 +223,13 @@ export function bindOperations(transport: Transport): Operations {
     checkPrintQueue: (request, signal) => transport.call(operationTable["check-print-queue"], request, signal),
     enqueueJob: (request, signal) => transport.call(operationTable["enqueue-job"], request, signal),
     installSlicer: (request, signal) => transport.call(operationTable["install-slicer"], request, signal),
+    listCompatiblePresets: (request, signal) => transport.call(operationTable["list-compatible-presets"], request, signal),
     listJobs: (request = {}, signal) => transport.call(operationTable["list-jobs"], request, signal),
+    listPresets: (request = {}, signal) => transport.call(operationTable["list-presets"], request, signal),
     listSlicers: (request = {}, signal) => transport.call(operationTable["list-slicers"], request, signal),
     pinSlicer: (request, signal) => transport.call(operationTable["pin-slicer"], request, signal),
     readJob: (request, signal) => transport.call(operationTable["read-job"], request, signal),
+    readPresetValues: (request, signal) => transport.call(operationTable["read-preset-values"], request, signal),
     readStatus: (request = {}, signal) => transport.call(operationTable["read-status"], request, signal),
     refreshSlicers: (request = {}, signal) => transport.call(operationTable["refresh-slicers"], request, signal),
     removeSlicer: (request, signal) => transport.call(operationTable["remove-slicer"], request, signal),
