@@ -11,14 +11,12 @@
   import type { PrepareApi } from './prepare-api';
   import {
     assembledFile,
-    bed,
     charlie,
     failingBatch,
     failingFiles,
     henry,
     loadFixture,
     memory,
-    profileSettings,
     slicedJob,
     testPrepare,
     xl,
@@ -32,8 +30,6 @@
     component: PreparePanel,
     args: {
       api: testPrepare,
-      beds: { 'core-one-petg': bed },
-      profileSettings,
       devices: [henry, charlie, xl],
       remember: memory(),
       hasSlicer: true,
@@ -271,7 +267,21 @@
     },
   }}
 />
-<Story name="No saved profile" args={{ beds: {}, profileSettings: {} }} />
+<Story
+  name="No presets"
+  args={{
+    api: {
+      ...testPrepare,
+      presets: () =>
+        Promise.resolve({
+          slicer: '2.9.6',
+          vendor: null,
+          problem: 'the installed PrusaSlicer has no vendor bundle',
+          printers: [],
+        }),
+    },
+  }}
+/>
 <Story name="No PrusaSlicer 2" args={{ hasSlicer: false }} />
 <Story name="No printers" args={{ devices: [] }} />
 <Story name="Phone" args={{ source: 'local:bracket.stl' }} globals={phone} />

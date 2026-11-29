@@ -47,7 +47,7 @@ describe('the settings of the selection', () => {
     await render(ObjectSettings, { props: { plate, profile, t } });
 
     await page
-      .getByRole('button', { name: "Use the profile's Infill pattern" })
+      .getByRole('button', { name: "Use the presets' Infill pattern" })
       .click();
     expect(plate.parts[0]?.settings).not.toHaveProperty('fill_pattern');
     await expect.element(page.getByText('Gyroid')).not.toBeInTheDocument();
@@ -63,6 +63,32 @@ describe('the settings of the selection', () => {
     await expect
       .element(page.getByLabelText('Walls', { exact: true }))
       .toHaveValue(3);
+  });
+
+  // Adding a setting to a second object once needed the selection cleared
+  // first: the first object stayed selected, and two selected objects had no
+  // settings to show.
+  it('adds a setting to the object pressed, whatever else is selected', async () => {
+    const plate = objectsPlate('object');
+    const clip = plate.parts[1];
+    if (!clip) throw new Error('the plate lost a part');
+    plate.selectAll();
+    await render(ObjectSettings, { props: { plate, profile, t } });
+    await expect
+      .element(page.getByRole('heading', { name: 'bracket.stl' }))
+      .toBeVisible();
+
+    // A plain press on a selected part keeps the selection, for a drag.
+    plate.press(clip.id, false);
+    flushSync();
+    await expect
+      .element(page.getByRole('heading', { name: 'clip.3mf' }))
+      .toBeVisible();
+    await page.getByTestId('add-setting').click();
+    await page.getByRole('option', { name: 'Walls' }).click();
+    expect(plate.parts[1]?.settings.perimeters).toBe('3');
+    expect(plate.parts[0]?.settings).not.toHaveProperty('perimeters');
+    expect(plate.selected.length).toBe(3);
   });
 
   it('adds a modifier to the object, selects it and edits where it stands', async () => {

@@ -51,6 +51,11 @@ const unused = {
   readJob: () => Promise.reject(new Error('printing reads no job')),
   checkPrintQueue: () => Promise.reject(new Error('printing checks no queue')),
   enqueueJob: () => Promise.reject(new Error('printing queues no job')),
+  listPresets: () => Promise.reject(new Error('printing reads no presets')),
+  listCompatiblePresets: () =>
+    Promise.reject(new Error('printing reads no presets')),
+  readPresetValues: () =>
+    Promise.reject(new Error('printing reads no presets')),
 };
 
 const request = {

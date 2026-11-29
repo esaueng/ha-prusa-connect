@@ -7,8 +7,16 @@ import {
 import { describeFault } from '@prusa/connect-ui/i18n';
 import { parseFileRef, type ModuleHost } from '@prusa/connect-ui/slots';
 
-import type { EnqueueResult, Job, SlicerApi } from '../../api';
-import type { PrintSettings } from '../../plate/print-settings';
+import type {
+  CompatiblePresets,
+  EnqueueResult,
+  Job,
+  PresetList,
+  PresetSelection,
+  PresetValues,
+  SlicerApi,
+} from '../../api';
+import type { Values } from '../../plate/presets';
 import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
@@ -71,11 +79,23 @@ export interface PrepareApi {
     request: {
       storage: string;
       path: string;
-      profile: string;
-      settings: PrintSettings | undefined;
+      presets: PresetSelection;
+      overrides: Values;
     },
     signal: AbortSignal,
   ) => Promise<Job>;
+  /** The printer presets of the installed slicer and the saved profiles. */
+  readonly presets: (signal: AbortSignal) => Promise<PresetList>;
+  /** The print and filament presets that fit one printer preset. */
+  readonly compatible: (
+    printer: string,
+    signal: AbortSignal,
+  ) => Promise<CompatiblePresets>;
+  /** The settings of a print and a filament preset. */
+  readonly values: (
+    selection: PresetSelection,
+    signal: AbortSignal,
+  ) => Promise<PresetValues>;
   /** One job as it is now. */
   readonly job: (id: string, signal: AbortSignal) => Promise<Job>;
   /** A file from a storage, such as the G-code a job wrote. */
@@ -162,7 +182,13 @@ export const prepareOn = (
   client: ModuleHost['client'],
   api: Pick<
     SlicerApi,
-    'submitJob' | 'readJob' | 'checkPrintQueue' | 'enqueueJob'
+    | 'submitJob'
+    | 'readJob'
+    | 'checkPrintQueue'
+    | 'enqueueJob'
+    | 'listPresets'
+    | 'listCompatiblePresets'
+    | 'readPresetValues'
   >,
 ): PrepareApi => ({
   async destinations(signal) {
@@ -203,22 +229,31 @@ export const prepareOn = (
     );
     return result.path;
   },
-  submit({ storage, path, profile, settings }, signal) {
+  submit({ storage, path, presets, overrides }, signal) {
     return api.submitJob(
       {
         body: {
           source: { storage, path },
-          profile,
+          presets,
+          overrides: { ...overrides },
           keep_placement: true,
           format: 'gcode',
           // The project has a fresh name each time the plate changes, so its
           // G-code is only ever this plate's.
           overwrite: true,
-          ...(settings ? { settings } : {}),
         },
       },
       signal,
     );
+  },
+  presets(signal) {
+    return api.listPresets({}, signal);
+  },
+  compatible(printer, signal) {
+    return api.listCompatiblePresets({ query: { printer } }, signal);
+  },
+  values(selection, signal) {
+    return api.readPresetValues({ query: { ...selection } }, signal);
   },
   job(id, signal) {
     return api.readJob({ path: { id } }, signal);

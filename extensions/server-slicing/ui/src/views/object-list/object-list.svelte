@@ -163,7 +163,10 @@
                 aria-pressed={selected}
                 data-part="object-select"
                 onclick={(event: MouseEvent) => {
-                  plate.press(part.id, event.shiftKey);
+                  // A row is not dragged, so a plain press selects its
+                  // object alone and edits it.
+                  if (event.shiftKey) plate.press(part.id, true);
+                  else plate.choose(part.id);
                 }}
                 ondblclick={() => {
                   startRename(part);

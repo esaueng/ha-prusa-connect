@@ -1150,8 +1150,9 @@ func catalogTexts(defs map[string]*def, pages []page) map[string]string {
 			texts[textKey("setting", key, "tooltip")] = d.tooltip
 		}
 
+		// A unit is keyed by its setting: °C and ∆°C would share one slug.
 		if d.sidetext != "" {
-			texts[textKey("unit", slug(d.sidetext))] = d.sidetext
+			texts[textKey("setting", key, "unit")] = d.sidetext
 		}
 
 		for i, value := range d.choices {
@@ -1247,11 +1248,15 @@ func renderTS(version string, defs map[string]*def, pages []page, texts map[stri
 		}
 
 		if d.sidetext != "" {
-			fmt.Fprintf(&b, "    unit: %q,\n", textKey("unit", slug(d.sidetext)))
+			fmt.Fprintf(&b, "    unit: %q,\n", textKey("setting", key, "unit"))
 		}
 
 		if _, ok := texts[textKey("setting", key, "tooltip")]; ok {
 			b.WriteString("    tooltip: true,\n")
+		}
+
+		if _, ok := texts[textKey("setting", key, "full")]; ok {
+			b.WriteString("    full: true,\n")
 		}
 
 		if len(d.choices) > 0 {

@@ -52,8 +52,8 @@
   const part = $derived.by(() => {
     const chosen = plate.modifier;
     if (chosen) return plate.parts.find((one) => one.id === chosen.part);
-    if (plate.selected.length !== 1) return undefined;
-    return plate.parts.find((one) => one.id === plate.selected[0]);
+    const editing = plate.editing;
+    return plate.parts.find((one) => one.id === editing);
   });
   const modifier = $derived(
     plate.modifier && part

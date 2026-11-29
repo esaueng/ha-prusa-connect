@@ -226,7 +226,7 @@ order:
 | Scale (%) | shown while parts are selected. Scales them by the same amount on every axis, from 1 to 1000 % |
 | **Undo** and the view | takes the last change back, and looks at the plate from an angle or from above |
 | printer | the printers you may see, with state, model, material and bed size. The plate takes the chosen printer's bed |
-| print settings | layer height, material, supports, infill, walls, brim and the storage for the files, kept for each printer |
+| print settings | opens the settings drawer, and names the layer height, the material and the infill |
 | **Print** | slices the plate and starts it on the printer |
 | ⋯ | the PrusaSlicer versions, the jobs and the API |
 
@@ -242,11 +242,36 @@ takes its whole rectangle. When a part has no room, Arrange moves nothing and
 Add a copy adds nothing, and the plate says so. Parts whose rectangles
 overlap at the same height are counted in the status line as a warning.
 
-The material is a saved profile, and the plate uses the first profile whose
-bed has the printer's size. The other settings change that profile for this
-plate, sent as `settings` with the job. Profiles take a rectangular bed. When
-the profile's bed is smaller than the printer's, the plate is the smaller
-one.
+#### The settings drawer
+
+The settings drawer stands at the right of the plate. It is closed in the
+Simple mode until the print settings button opens it, and open in the other
+modes. The page keeps the mode and whether the drawer is open.
+
+At its top are the three presets. The printer preset is chosen from the model
+and the nozzle the printer reports, and a person may choose another. The print
+and filament presets list those that fit the printer preset, with the
+person's own presets first. The plate takes the printer preset's bed, and no
+more than the printer's own.
+
+| mode | shows |
+|---|---|
+| Simple | the layer height, the supports, the infill, the walls, the brim and the storage for the files |
+| Advanced | PrusaSlicer's Advanced settings, in the pages and groups of its Print and Filament tabs |
+| Expert | every setting a job may change |
+
+The labels, tooltips, units and choices are PrusaSlicer's own. The search box
+finds a setting of either preset in any mode. A setting changed from the
+preset is marked **Changed**, and the button beside it gives the preset's
+value back. **Reset all** gives back every one. The page keeps the changes for
+each printer and sends them as `overrides` with the job.
+
+The menu beside the print or the filament preset saves the changes as a
+preset of the person's own. For a preset of the person's own it also saves
+the changes into it, renames it or deletes it. **Use the vendor's preset**
+drops the changes and the person's preset. A person
+keeps up to 32 presets, in that person's own store, and nobody else sees
+them.
 
 **Print** saves the plate as a 3MF project with a unique name, slices it, and sends
 the G-code to an idle printer, which starts it. Once the plate is sliced, the
@@ -269,7 +294,7 @@ prints are waiting.
 The menu beside the button slices without printing, downloads the G-code,
 or saves the placed STL. A saved STL keeps its position when it is opened again.
 
-Slicing uses the selected profile. A 3MF project's print settings, colours,
+Slicing uses the selected presets. A 3MF project's print settings, colours,
 material assignments, support and seam painting, and plate definitions are
 dropped. Its objects keep their own settings and their modifiers, negative
 volumes and support tools, when PrusaSlicer 2 saved the project. An object
@@ -294,9 +319,10 @@ modifiers under it.
 - The eye hides an object in the 3D view. The plate still prints it.
 - A badge counts the settings an object or a modifier has of its own.
 
-Under the list, the selected object or modifier shows its settings. **Add a
-setting** gives it one of these, at the profile's value. The button beside a
-setting gives it back to the profile.
+Under the list, the object or modifier pressed last shows its settings, even
+when other objects are selected too. **Add a setting** gives it one of these,
+at the presets' value. The button beside a setting gives it back to the
+presets.
 
 | setting | object | modifier | PrusaSlicer keys |
 |---|---|---|---|

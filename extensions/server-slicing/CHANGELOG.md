@@ -4,6 +4,21 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.13.0 - 2026-11-29
+
+### Changed
+
+- The print settings of the Slicing page are a drawer at the right of the plate, with PrusaSlicer's Simple, Advanced and Expert modes. The material choice is a printer, a print and a filament preset, and a printer is matched to its printer preset by the model and nozzle it reports.
+
+### Added
+
+- Advanced and Expert show PrusaSlicer's own settings, labels, tooltips, units and choices, grouped as its Print and Filament tabs are. A search finds any setting, and a changed setting is marked with a button that gives the preset's value back.
+- Save the changes as a print or filament preset of your own, and rename it, delete it or go back to the vendor's preset. Your presets are kept for you alone.
+
+### Fixed
+
+- Adding a setting to an object no longer needs the other objects unselected first. The settings shown are those of the object pressed last.
+
 ## 0.12.0 - 2026-11-29
 
 ### Added

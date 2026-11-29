@@ -33,15 +33,37 @@
   import type { SendSnapshot } from '../../plate/sendable';
   import {
     changeOf,
-    checkedSettings,
     choicesKey,
     type PlateChoices,
+    type PrintSettings,
     PRINTER_KEY,
-    type ProfileSettings,
     readChoices,
-    unchanged,
     writeChoices,
   } from '../../plate/print-settings';
+  import {
+    autoPrinterPreset,
+    baseOf,
+    checkedValues,
+    effectiveValues,
+    filamentChoices,
+    modifiedKeys,
+    printChoices,
+    sectionOf,
+    selectionOf,
+    simpleOf,
+    simpleValues,
+    USER_PREFIX,
+    type Values,
+    withChange,
+  } from '../../plate/presets';
+  import { PresetStore } from '../../plate/preset-store.svelte';
+  import {
+    type PresetRefusal,
+    UserPresets,
+  } from '../../plate/user-presets.svelte';
+  import { SETTINGS } from '../../settings/catalog';
+  import { type DrawerMode, MODES } from '../../settings/visible';
+  import type { SettingSection } from '../../settings/types';
   import {
     decidePrint,
     plateBlockOf,
@@ -56,7 +78,11 @@
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
-  import { PrintSettingsMenu } from '../print-settings';
+  import { PresetActions } from '../preset-actions';
+  import { PresetPickers } from '../preset-pickers';
+  import { SettingsDrawer } from '../settings-drawer';
+  import { SettingsToggle } from '../settings-toggle';
+  import { SimpleSettings } from '../simple-settings';
   import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
@@ -72,8 +98,6 @@
   import type { Destination, PrepareApi } from './prepare-api';
 
   let {
-    beds = {},
-    profileSettings = {},
     hasSlicer,
     source,
     api,
@@ -82,10 +106,6 @@
     links = [],
     t,
   }: {
-    /** The rectangular print volume of each saved profile, by name. */
-    beds?: Readonly<Record<string, STLBed>> | undefined;
-    /** What each saved profile prints with, by name. */
-    profileSettings?: Readonly<Record<string, ProfileSettings>> | undefined;
     hasSlicer: boolean;
     /** A model in Storage to open, as `<storage>:<path>`. */
     source?: string | undefined;
@@ -183,56 +203,108 @@
     printers.find((one) => one.id === printerChoice) ?? printers[0],
   );
   const choices = $derived(readChoices(remember.read(choicesKey(printer?.id))));
-  const profileNames = $derived(Object.keys(beds).sort());
-  const sameSize = (a: STLBed, b: STLBed): boolean =>
-    Math.abs(a.max_x - a.min_x - (b.max_x - b.min_x)) < 1 &&
-    Math.abs(a.max_y - a.min_y - (b.max_y - b.min_y)) < 1;
-  // A profile kept for this printer, else one whose bed is the printer's size.
-  const profile = $derived.by(() => {
-    if (choices.profile && profileNames.includes(choices.profile))
-      return choices.profile;
-    const printerBed = printer?.bed;
-    const fitting = printerBed
-      ? profileNames.find((name) => {
-          const bed = beds[name];
-          return bed !== undefined && sameSize(bed, printerBed);
-        })
+  const presetStore = new PresetStore(untrack(() => api));
+  const own = new UserPresets(untrack(() => remember));
+  const printerPresets = $derived(presetStore.list?.printers ?? []);
+  const autoPrinter = $derived(autoPrinterPreset(printer, printerPresets));
+  // A printer preset chosen by hand, else the one the printer maps to.
+  const printerPreset = $derived(
+    choices.printer && printerPresets.some((one) => one.id === choices.printer)
+      ? choices.printer
+      : autoPrinter,
+  );
+  const printerDetails = $derived(
+    printerPresets.find((one) => one.id === printerPreset),
+  );
+  const fits = $derived(presetStore.compatibleFor(printerPreset));
+  const prints = $derived(printChoices(fits, own.list));
+  const printId = $derived(
+    prints.some((one) => one.id === choices.print)
+      ? choices.print
+      : fits?.default_print,
+  );
+  const printBase = $derived(baseOf(printId, prints));
+  const filaments = $derived(filamentChoices(fits, printBase, own.list));
+  const filamentId = $derived(
+    filaments.some((one) => one.id === choices.filament)
+      ? choices.filament
+      : fits?.default_filament,
+  );
+  const filamentBase = $derived(baseOf(filamentId, filaments));
+  const selection = $derived(
+    selectionOf(printerPreset, printBase, filamentBase),
+  );
+  const ownPreset = (id: string | undefined) =>
+    id?.startsWith(USER_PREFIX)
+      ? own.get(id.slice(USER_PREFIX.length))
       : undefined;
-    return fitting ?? profileNames[0];
-  });
-  const profileBed = $derived(profile ? beds[profile] : undefined);
+  const ownPrint = $derived(ownPreset(printId));
+  const ownFilament = $derived(ownPreset(filamentId));
+  const served = $derived(presetStore.valuesFor(selection));
+  // The presets' values: the vendor's or saved, then the person's own.
+  const presetValues = $derived(
+    effectiveValues(
+      { ...served?.print, ...served?.filament },
+      {
+        ...sectionOf(ownPrint?.values ?? {}, 'print'),
+        ...sectionOf(ownFilament?.values ?? {}, 'filament'),
+      },
+      {},
+    ),
+  );
+  const values = $derived(effectiveValues(presetValues, {}, choices.changes));
+  const modified = $derived(modifiedKeys(choices.changes, presetValues));
+  // What the job sends over the base presets: the person's own values and
+  // this plate's changes.
+  const overrides = $derived(
+    checkedValues({
+      ...sectionOf(ownPrint?.values ?? {}, 'print'),
+      ...sectionOf(ownFilament?.values ?? {}, 'filament'),
+      ...choices.changes,
+    }),
+  );
+  const shownSimple = $derived(simpleOf(values));
+  const loadKey = $derived(
+    JSON.stringify([presetStore.list !== undefined, printerPreset, selection]),
+  );
+  const loadPresets = (signal: AbortSignal): void => {
+    if (!printerPreset) return;
+    void presetStore.fits(printerPreset, signal);
+    if (selection) void presetStore.values(selection, signal);
+  };
+  const DRAWER_KEY = 'plate.drawer';
+  const MODE_KEY = 'plate.settingsMode';
+  const mode = $derived(
+    MODES.find((one) => one === remember.read(MODE_KEY)) ?? 'simple',
+  );
+  // The drawer is closed in Simple mode and open in the others, until the
+  // person opens or closes it.
+  const drawerOpen = $derived(
+    (remember.read(DRAWER_KEY) ?? (mode === 'simple' ? 'closed' : 'open')) ===
+      'open',
+  );
   // The volume the parts must stand in: the printer's, placed where the
-  // profile's bed starts, and no larger than the profile's bed, which is what
-  // the slicer checks against.
+  // printer preset's bed starts, and no larger than the preset's bed, which
+  // is what the slicer checks against.
   const bed = $derived.by((): STLBed | undefined => {
     const own = printer?.bed;
-    if (!own) return profileBed;
-    const minX = profileBed?.min_x ?? 0;
-    const minY = profileBed?.min_y ?? 0;
+    const preset = printerDetails?.bed;
+    if (!own) return preset;
+    const minX = preset?.min_x ?? 0;
+    const minY = preset?.min_y ?? 0;
     return {
       min_x: minX,
       min_y: minY,
-      max_x: Math.min(minX + own.max_x, profileBed?.max_x ?? Infinity),
-      max_y: Math.min(minY + own.max_y, profileBed?.max_y ?? Infinity),
-      height: Math.min(own.height, profileBed?.height ?? Infinity),
+      max_x: Math.min(minX + own.max_x, preset?.max_x ?? Infinity),
+      max_y: Math.min(minY + own.max_y, preset?.max_y ?? Infinity),
+      height: Math.min(own.height, preset?.height ?? Infinity),
     };
   });
-  const bedNote = $derived(
-    printer?.bed && profileBed && !sameSize(profileBed, printer.bed)
-      ? t('slicer.plate.bedDiffers', {
-          width: String(profileBed.max_x - profileBed.min_x),
-          depth: String(profileBed.max_y - profileBed.min_y),
-        })
-      : undefined,
-  );
   const plate = new Plate(() => bed);
   const destination = $derived(
     destinations.find((one) => one.name === choices.storage) ?? destinations[0],
   );
   const storage = $derived(destination?.name ?? '');
-  const settings = $derived(
-    unchanged(choices.settings) ? undefined : checkedSettings(choices.settings),
-  );
   const meshes = $derived(
     plate.parts.map((part) => ({
       id: part.id,
@@ -242,13 +314,13 @@
   );
   const key = $derived(String(plate.revision));
   const signature = $derived(
-    signatureOf({ meshKey: key, profile: profile ?? '', settings, storage }),
+    signatureOf({ meshKey: key, presets: selection, overrides, storage }),
   );
   const sliced = $derived(flow.slicedFor(signature));
   const readiness = $derived({
     parts: plate.parts.length,
     outside: plate.outside.length,
-    profile: profile !== undefined,
+    profile: selection !== undefined,
     slicer: hasSlicer,
     // The plate is sliced as a 3MF project, so the storage must take one.
     storage: destination?.takes.project === true,
@@ -295,8 +367,8 @@
     meshes,
     project: () => makeProject(plate.parts),
     storage,
-    profile: profile ?? '',
-    settings,
+    presets: selection,
+    overrides,
   });
 
   // A choice the store did not keep still applies to this plate. It is gone
@@ -330,6 +402,97 @@
   const keep = (next: PlateChoices): void => {
     changeChoices(changeOf(choices, next));
   };
+
+  /** Sets one setting, or gives the presets' value back with undefined. */
+  const setSetting = (key: string, value: string | undefined): void => {
+    keep({
+      ...choices,
+      changes: withChange(choices.changes, presetValues, key, value),
+    });
+  };
+
+  const setSimple = (settings: PrintSettings): void => {
+    let changes: Values = choices.changes;
+    for (const [key, value] of Object.entries(simpleValues(settings)))
+      changes = withChange(changes, presetValues, key, value);
+    keep({ ...choices, changes });
+  };
+
+  /** The changes of the plate without those of one preset. */
+  const withoutSection = (section: SettingSection): Values =>
+    Object.fromEntries(
+      Object.entries(choices.changes).filter(
+        ([key]) => SETTINGS[key]?.section !== section,
+      ),
+    );
+
+  const chosenOf = (section: SettingSection) =>
+    section === 'print'
+      ? { id: printId, base: printBase, own: ownPrint }
+      : { id: filamentId, base: filamentBase, own: ownFilament };
+
+  const pickPreset = (section: SettingSection, id: string): void => {
+    keep({ ...choices, [section]: id });
+  };
+
+  const saveAs = (
+    section: SettingSection,
+    name: string,
+  ): PresetRefusal | undefined => {
+    const chosen = chosenOf(section);
+    if (!chosen.base) return 'name';
+    const saved = own.save(section, name, chosen.base, {
+      ...sectionOf(chosen.own?.values ?? {}, section),
+      ...sectionOf(choices.changes, section),
+    });
+    if ('refused' in saved) return saved.refused;
+    keep({
+      ...choices,
+      [section]: USER_PREFIX + saved.id,
+      changes: withoutSection(section),
+    });
+    return undefined;
+  };
+
+  const saveInto = (section: SettingSection): void => {
+    const chosen = chosenOf(section);
+    if (!chosen.own) return;
+    own.update(chosen.own.id, {
+      ...chosen.own.values,
+      ...sectionOf(choices.changes, section),
+    });
+    keep({ ...choices, changes: withoutSection(section) });
+  };
+
+  const removeOwn = (section: SettingSection): void => {
+    const chosen = chosenOf(section);
+    if (!chosen.own) return;
+    own.remove(chosen.own.id);
+    keep({ ...choices, [section]: chosen.base });
+  };
+
+  const backToVendor = (section: SettingSection): void => {
+    const chosen = chosenOf(section);
+    keep({
+      ...choices,
+      [section]: chosen.base,
+      changes: withoutSection(section),
+    });
+  };
+
+  const settingsSummary = $derived(
+    [
+      shownSimple.layer_height_mm === undefined
+        ? undefined
+        : `${String(shownSimple.layer_height_mm)} mm`,
+      filaments.find((one) => one.id === filamentId)?.detail,
+      shownSimple.infill_percent === undefined
+        ? undefined
+        : `${String(shownSimple.infill_percent)} %`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  );
 
   /**
    * Reads files onto the plate as one batch, in the order given. A batch that
@@ -683,6 +846,7 @@
 
   onMount(() => {
     const { signal } = controller;
+    void presetStore.load(signal);
     // The list opens where it leaves the plate room: the workspace is at
     // least as wide as the container size its layout switches at (@4xl).
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -808,22 +972,18 @@
         </div>
       {/if}
       <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
-      <PrintSettingsMenu
-        {choices}
-        {profile}
-        profiles={Object.fromEntries(
-          profileNames.map((name) => [name, profileSettings[name] ?? {}]),
-        )}
-        {destinations}
-        printerName={printer?.name}
-        {bedNote}
-        {t}
-        onChange={keep}
-        onReset={() => {
-          // Every setting goes, including one stored but not read yet.
-          changeChoices((base) => ({ ...base, settings: {} }));
-        }}
-      />
+      {#key loadKey}
+        <SettingsToggle
+          open={drawerOpen}
+          controls="{id}-settings"
+          summary={settingsSummary}
+          {t}
+          onToggle={() => {
+            remember.write(DRAWER_KEY, drawerOpen ? 'closed' : 'open');
+          }}
+          onLoad={loadPresets}
+        />
+      {/key}
       {#key queueTarget}
         <PrintButton
           {decision}
@@ -862,11 +1022,7 @@
         aria-label={t('slicer.objects.title')}
       >
         <ObjectList {plate} {t} />
-        <ObjectSettings
-          {plate}
-          profile={profile ? profileSettings[profile] : undefined}
-          {t}
-        />
+        <ObjectSettings {plate} profile={shownSimple} {t} />
       </aside>
     {/if}
     <div
@@ -1028,6 +1184,88 @@
         </div>
       </div>
     </div>
+    {#if view === 'prepare' && drawerOpen}
+      <SettingsDrawer
+        id="{id}-settings"
+        {mode}
+        {values}
+        {modified}
+        extruders={printerDetails?.extruders ?? 1}
+        {t}
+        onMode={(next: DrawerMode) => {
+          remember.write(MODE_KEY, next);
+        }}
+        onChange={setSetting}
+        onResetAll={() => {
+          // Every change goes, including one stored but not read yet.
+          changeChoices((base) => ({ ...base, changes: {} }));
+        }}
+        onClose={() => {
+          remember.write(DRAWER_KEY, 'closed');
+        }}
+      >
+        {#snippet presets()}
+          <PresetPickers
+            printers={printerPresets}
+            chosenPrinter={choices.printer}
+            {autoPrinter}
+            {prints}
+            print={printId}
+            {filaments}
+            filament={filamentId}
+            loading={presetStore.loadingFor(printerPreset)}
+            fault={presetStore.listFault ??
+              presetStore.faultFor(printerPreset, selection)}
+            {t}
+            onPrinter={(next: string | undefined) => {
+              keep({ ...choices, printer: next });
+            }}
+            onPrint={(next: string) => {
+              pickPreset('print', next);
+            }}
+            onFilament={(next: string) => {
+              pickPreset('filament', next);
+            }}
+          >
+            {#snippet actions(section: SettingSection)}
+              {@const chosen = chosenOf(section)}
+              <PresetActions
+                {section}
+                ownName={chosen.own?.name}
+                changed={Object.keys(sectionOf(choices.changes, section))
+                  .length}
+                {t}
+                onSaveAs={(name: string) => saveAs(section, name)}
+                onSave={() => {
+                  saveInto(section);
+                }}
+                onRename={(name: string) =>
+                  chosen.own ? own.rename(chosen.own.id, name) : 'name'}
+                onDelete={() => {
+                  removeOwn(section);
+                }}
+                onReset={() => {
+                  backToVendor(section);
+                }}
+              />
+            {/snippet}
+          </PresetPickers>
+        {/snippet}
+        {#snippet simple()}
+          <SimpleSettings
+            shown={shownSimple}
+            presetBrimMM={simpleOf(presetValues).brim_width_mm}
+            {destinations}
+            storage={destination}
+            {t}
+            onChange={setSimple}
+            onStorage={(name: string) => {
+              keep({ ...choices, storage: name });
+            }}
+          />
+        {/snippet}
+      </SettingsDrawer>
+    {/if}
   </div>
 
   <PlateStatus

@@ -180,8 +180,6 @@
     {#if workspace && prepare}
       {#key pageState.model}
         <PreparePanel
-          beds={slicers.prepare_beds}
-          profileSettings={slicers.prepare_settings}
           hasSlicer={slicers.installed.some((one) =>
             one.version.startsWith('2.'),
           )}

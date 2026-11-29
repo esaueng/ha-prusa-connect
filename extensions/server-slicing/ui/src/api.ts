@@ -17,6 +17,9 @@ export type SlicerApi = Pick<
   | 'readJob'
   | 'checkPrintQueue'
   | 'enqueueJob'
+  | 'listPresets'
+  | 'listCompatiblePresets'
+  | 'readPresetValues'
 >;
 export type Slicers = components['schemas']['Slicers'];
 export type Offer = components['schemas']['Offer'];
@@ -29,6 +32,13 @@ export type JobList = components['schemas']['JobList'];
 export type STLBed = components['schemas']['STLBed'];
 export type SubmitBody = components['schemas']['SubmitBody'];
 export type ProfileSettings = components['schemas']['ProfileSettings'];
+export type PresetList = components['schemas']['PresetList'];
+export type PrinterPreset = components['schemas']['PrinterPreset'];
+export type PrintPreset = components['schemas']['PrintPreset'];
+export type FilamentPreset = components['schemas']['FilamentPreset'];
+export type CompatiblePresets = components['schemas']['CompatiblePresets'];
+export type PresetValues = components['schemas']['PresetValues'];
+export type PresetSelection = components['schemas']['PresetSelection'];
 
 /** The module's routes, on the host's client. */
 export const apiOn = (host: Pick<ModuleHost, 'client'>): SlicerApi =>

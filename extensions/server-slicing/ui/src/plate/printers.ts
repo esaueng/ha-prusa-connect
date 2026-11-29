@@ -8,6 +8,7 @@ import {
   printerStateOf,
   STATE_PATH,
   textAt,
+  toolsOf,
 } from '@prusa/connect-ui/domain';
 
 import { START_PRINT_VERB } from '@prusa/connect-ui/data';
@@ -30,12 +31,17 @@ export interface PrinterChoice {
   readonly bed: STLBed | undefined;
   /** The printer takes prints and this person may start one. */
   readonly mayPrint: boolean;
+  /** The diameter of the first nozzle, in mm, when the printer reports it. */
+  readonly nozzleMM: number | undefined;
+  /** The first nozzle is a high-flow one, when the printer reports it. */
+  readonly highFlow: boolean | undefined;
 }
 
 /** The fleet's rows carry no live telemetry, so material is read from the snapshot. */
 const SNAPSHOT_ONLY = { value: (): undefined => undefined };
 
 export const printerChoiceOf = (device: Device): PrinterChoice => {
+  const nozzle = toolsOf(SNAPSHOT_ONLY, device)[0]?.features;
   const state = device.connected
     ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
@@ -64,6 +70,8 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
     mayPrint:
       (device.capabilities ?? []).includes(START_PRINT_VERB) &&
       (device.verbs ?? []).includes(START_PRINT_VERB),
+    nozzleMM: nozzle?.diameter,
+    highFlow: nozzle?.highFlow,
   };
 };
 

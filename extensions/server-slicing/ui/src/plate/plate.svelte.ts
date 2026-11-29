@@ -180,6 +180,8 @@ const collide = (a: Part, b: Part): boolean => {
 export class Plate {
   #parts = $state.raw<readonly Part[]>([]);
   #selected = $state.raw<readonly string[]>([]);
+  /** The part pressed last, whose settings are edited while it is selected. */
+  #focus = $state<string>();
   #history = $state.raw<readonly (readonly Part[])[]>([]);
   #mode = $state<PlateMode>('move');
   #modifier = $state.raw<ModifierRef | undefined>(undefined);
@@ -232,6 +234,18 @@ export class Plate {
 
   get selection(): readonly Part[] {
     return this.#parts.filter((part) => this.#selected.includes(part.id));
+  }
+
+  /**
+   * The part whose settings are edited: the one pressed last while it is
+   * selected, or the one part selected. A press on a part of a selection
+   * keeps the selection, so it can be dragged whole, and still edits that
+   * part.
+   */
+  get editing(): string | undefined {
+    if (this.#focus !== undefined && this.#selected.includes(this.#focus))
+      return this.#focus;
+    return this.#selected.length === 1 ? this.#selected[0] : undefined;
   }
 
   /** The parts that stand outside the print volume, or every part without one. */
@@ -425,6 +439,7 @@ export class Plate {
       return;
     }
     if (!this.#parts.some((part) => part.id === id)) return;
+    this.#focus = id;
     if (additive) {
       this.#selected = this.#selected.includes(id)
         ? this.#selected.filter((one) => one !== id)
@@ -432,6 +447,15 @@ export class Plate {
       return;
     }
     if (!this.#selected.includes(id)) this.#selected = [id];
+  }
+
+  /** Selects one part alone, as a row of the object list does. */
+  choose(id: string): void {
+    if (!this.#parts.some((part) => part.id === id)) return;
+    if (this.#modifier) this.#modifier = undefined;
+    this.#focus = id;
+    if (this.#selected.length !== 1 || this.#selected[0] !== id)
+      this.#selected = [id];
   }
 
   selectAll(): void {
@@ -442,6 +466,7 @@ export class Plate {
   /** Selects one modifier, and its part alone. */
   pressModifier(part: string, modifier: string): void {
     if (!this.#modifierOf({ part, modifier })) return;
+    this.#focus = part;
     if (this.#selected.length !== 1 || this.#selected[0] !== part)
       this.#selected = [part];
     if (this.#modifier?.part !== part || this.#modifier.modifier !== modifier)

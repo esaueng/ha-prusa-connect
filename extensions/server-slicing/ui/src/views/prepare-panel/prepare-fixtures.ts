@@ -5,6 +5,7 @@ import type { Device } from '@prusa/connect-ui/domain';
 import { BoxGeometry, Matrix4 } from 'three';
 
 import type { Job, ProfileSettings, STLBed } from '../../api';
+import { compatibleOf, presetList, valuesOf } from '../../test/presets';
 import { threeMF, WEDGE_MODEL, zip } from '../../test/zip';
 import { makeSTL } from './model';
 import type { PrepareApi } from './prepare-api';
@@ -165,6 +166,9 @@ export const testPrepare: PrepareApi = {
   read: () => Promise.resolve(modelFile()),
   save: (_storage, name) => Promise.resolve(name),
   submit: () => Promise.resolve(placedJob),
+  presets: () => Promise.resolve(presetList),
+  compatible: (printer) => Promise.resolve(compatibleOf(printer)),
+  values: (selection) => Promise.resolve(valuesOf(selection)),
   job: () => Promise.resolve(slicedJob),
   download: () => Promise.resolve(new Blob(['G28\n'])),
   print: () => Promise.resolve(),

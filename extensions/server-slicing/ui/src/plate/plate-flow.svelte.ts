@@ -16,7 +16,8 @@ import {
   queueBlockOf,
   type PrepareApi,
 } from '../views/prepare-panel/prepare-api';
-import type { PrintSettings } from './print-settings';
+import type { PresetSelection } from '../api';
+import type { Values } from './presets';
 import { canRecheckQueue, type QueueBlock } from './printers';
 import {
   PageClosed,
@@ -46,8 +47,10 @@ export interface PlateInput {
   /** Writes the plate as the project it is sliced as. */
   readonly project: () => Promise<Blob>;
   readonly storage: string;
-  readonly profile: string;
-  readonly settings: PrintSettings | undefined;
+  /** The presets the plate is sliced with, once each one is known. */
+  readonly presets: PresetSelection | undefined;
+  /** The settings changed over the presets. */
+  readonly overrides: Values;
 }
 
 /** A sentence the page shows once a step has ended, as a catalogue key. */
@@ -81,12 +84,12 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> =>
 
 /** A text that changes whenever the G-code of the plate would. */
 export const signatureOf = (
-  input: Pick<PlateInput, 'meshKey' | 'profile' | 'settings' | 'storage'>,
+  input: Pick<PlateInput, 'meshKey' | 'presets' | 'overrides' | 'storage'>,
 ): string =>
   JSON.stringify([
     input.meshKey,
-    input.profile,
-    input.settings ?? {},
+    input.presets ?? null,
+    Object.entries(input.overrides).sort(([a], [b]) => a.localeCompare(b)),
     input.storage,
   ]);
 
@@ -444,16 +447,13 @@ export class PlateFlow {
     const known = this.slicedFor(signature);
     if (known) return known;
 
+    const presets = input.presets;
+    if (!presets) throw new Error('The plate has no presets to slice with');
     const path = await this.#projectPath(input, send);
     send.guard();
     this.#step = 'slicing';
     let job = await this.#api.submit(
-      {
-        storage: input.storage,
-        path,
-        profile: input.profile,
-        settings: input.settings,
-      },
+      { storage: input.storage, path, presets, overrides: input.overrides },
       send.signal,
     );
     send.guard();

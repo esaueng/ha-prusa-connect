@@ -8,14 +8,7 @@ import { t } from '../../test/fakes';
 import { fixtureSource } from '../../preview/fixtures';
 import { fixtureJob } from '../../preview/preview-fixtures';
 import type { PrepareApi } from './prepare-api';
-import {
-  bed,
-  charlie,
-  henry,
-  memory,
-  profileSettings,
-  testPrepare,
-} from './prepare-fixtures';
+import { charlie, henry, memory, testPrepare } from './prepare-fixtures';
 import PreparePanel from './prepare-panel.svelte';
 
 const workspace = (more: Partial<PrepareApi> = {}) => {
@@ -37,8 +30,6 @@ const workspace = (more: Partial<PrepareApi> = {}) => {
     api,
     props: {
       api,
-      beds: { 'core-one-petg': bed },
-      profileSettings,
       hasSlicer: true,
       devices: [henry, charlie],
       remember: memory(),

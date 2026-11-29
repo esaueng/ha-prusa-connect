@@ -26,6 +26,11 @@ export interface SettingDefinition {
   readonly unit?: string;
   /** The catalogue holds a tooltip for the setting. */
   readonly tooltip?: true;
+  /**
+   * The catalogue holds a full label, which names the setting out of its
+   * group: Nozzle temperature for the label Other layers.
+   */
+  readonly full?: true;
   /** The names an enum setting offers. Each one's text is slicer.ps.setting.<key>.choice.<name>. */
   readonly choices?: readonly string[];
   /** PrusaSlicer's own value, when a preset sets none. */
