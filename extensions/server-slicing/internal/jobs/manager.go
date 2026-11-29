@@ -22,6 +22,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/storageapi"
 
 	"github.com/prusa3d/server-slicing/internal/install"
+	"github.com/prusa3d/server-slicing/internal/presets"
 	"github.com/prusa3d/server-slicing/internal/project"
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
@@ -60,9 +61,12 @@ type Deps struct {
 	Preparer project.Preparer
 	// STLProfiles are the administrator's checked config exports, by name.
 	STLProfiles map[string]string
-	Run         RunFunc
-	Log         *slog.Logger
-	Now         func() time.Time
+	// Bundles reads the vendor bundle of each installed slicer. Without it a
+	// job takes only the saved profiles as presets.
+	Bundles *presets.Library
+	Run     RunFunc
+	Log     *slog.Logger
+	Now     func() time.Time
 }
 
 // Limits bound the work.
@@ -96,6 +100,11 @@ type Request struct {
 	Overwrite     bool
 	KeepPlacement bool
 	Settings      *settings.PrintSettings
+	// Presets are the printer, print and filament presets a job is sliced
+	// with, and Overrides the settings the person changed over them. A job
+	// names presets or a saved profile, never both.
+	Presets   *presets.Selection
+	Overrides map[string]string
 }
 
 // RefusalError is a request the jobs did not take.
@@ -138,6 +147,9 @@ type Manager struct {
 	jobs    map[string]*Job
 	order   []string
 	cancels map[string]context.CancelFunc
+	// catalogs are the presets of each vendor bundle read, with the saved
+	// profiles, so a catalog's answers are kept while its bundle is.
+	catalogs map[*presets.Bundle]*presets.Catalog
 	// canceled is the running jobs a person canceled, so the worker tells a
 	// cancel from a stop of the whole module.
 	canceled map[string]bool
@@ -294,8 +306,15 @@ func (m *Manager) check(ctx context.Context, request Request) (*Job, error) {
 		return nil, refuse(CodeOutputDenied, "you may not write files into the storage %s", output.Storage)
 	}
 
-	if slicerErr := m.checkSlicer(request.Slicer, request.Profile); slicerErr != nil {
+	slicer, slicerErr := m.checkSlicer(request.Slicer, request.configured())
+	if slicerErr != nil {
 		return nil, slicerErr
+	}
+
+	// A job with presets is sliced by the slicer whose bundle they were
+	// checked against.
+	if request.Presets != nil {
+		request.Slicer = slicer
 	}
 
 	now := m.deps.Now().UTC()
@@ -304,36 +323,44 @@ func (m *Manager) check(ctx context.Context, request Request) (*Job, error) {
 		ID: newID(), State: Queued, Progress: 0, By: request.By,
 		Source: source, Output: output, Slicer: request.Slicer, Profile: request.Profile, Selection: request.Selection,
 		Format: request.Format, Overwrite: request.Overwrite, KeepPlacement: request.KeepPlacement,
-		Settings: request.Settings, CreatedAt: now,
+		Settings: request.Settings, Presets: request.Presets, Overrides: request.Overrides, CreatedAt: now,
 	}, nil
 }
+
+// configured reports a request sliced with settings the module writes: a
+// saved profile or presets.
+func (r Request) configured() bool { return r.Profile != "" || r.Presets != nil }
 
 const (
 	stlSlicerMajor    = 2
 	stlSlicerRequired = "STL jobs with saved INI profiles need an installed PrusaSlicer 2.x"
 )
 
-func (m *Manager) checkSlicer(requested, profile string) error {
-	if _, err := m.chooseSlicer(requested, profile, 0); err != nil {
+func (m *Manager) checkSlicer(requested string, configured bool) (string, error) {
+	chosen, err := m.chooseSlicer(requested, configured, 0)
+	if err != nil {
 		switch {
-		case profile != "":
-			return refuse(CodeNoSlicer, "%s", stlSlicerRequired)
+		case configured:
+			return "", refuse(CodeNoSlicer, "%s", stlSlicerRequired)
 		case requested != "":
-			return refuse(CodeNoSlicer, "PrusaSlicer %s is not installed", requested)
+			return "", refuse(CodeNoSlicer, "PrusaSlicer %s is not installed", requested)
 		default:
-			return refuse(
+			return "", refuse(
 				CodeNoSlicer,
 				"no PrusaSlicer is installed. An administrator installs one on the Slicing page",
 			)
 		}
 	}
 
-	return nil
+	return chosen.Name(), nil
 }
 
-func (m *Manager) chooseSlicer(requested, profile string, needMajor int) (install.Slicer, error) {
+// chooseSlicer picks the slicer of a job. A job sliced with a saved profile
+// or presets needs PrusaSlicer 2, which reads the INI config the module
+// writes.
+func (m *Manager) chooseSlicer(requested string, configured bool, needMajor int) (install.Slicer, error) {
 	installed := m.deps.Slicers.Installed()
-	if profile != "" {
+	if configured {
 		// PrusaSlicer 3 reads JSON where PrusaSlicer 2 reads the saved INI.
 		installed = slices.DeleteFunc(slices.Clone(installed), func(held install.Slicer) bool {
 			return held.Version.Major != stlSlicerMajor
@@ -403,7 +430,7 @@ func (m *Manager) places(ctx context.Context, request Request) (Source, Target, 
 		source = Source{Storage: source.Storage, Path: source.Path}
 	}
 
-	if err := m.checkSourceFormat(source, request); err != nil {
+	if err := m.checkSourceFormat(ctx, source, request); err != nil {
 		return Source{}, Target{}, err
 	}
 
@@ -431,31 +458,31 @@ func (m *Manager) places(ctx context.Context, request Request) (Source, Target, 
 	return source, output, nil
 }
 
-func (m *Manager) checkSourceFormat(source Source, request Request) error {
+func (m *Manager) checkSourceFormat(ctx context.Context, source Source, request Request) error {
 	switch strings.ToLower(path.Ext(source.Name())) {
 	case ".3mf":
-		// A project with a profile is a plate the page wrote: its objects
-		// and their own settings, sliced with the saved profile.
-		if request.Profile != "" {
+		// A project with a profile or presets is a plate the page wrote: its
+		// objects and their own settings, sliced with those settings.
+		if request.configured() {
 			if !request.Selection.Whole() {
-				return refuse(CodeInvalid, "a project sliced with a saved profile is sliced whole")
+				return refuse(CodeInvalid, "a project sliced with a saved profile or presets is sliced whole")
 			}
 
-			return m.checkProfile(request)
+			return m.checkProfile(ctx, request)
 		}
-		if request.KeepPlacement || request.Settings != nil {
+		if request.KeepPlacement || request.Settings != nil || request.Overrides != nil {
 			return refuse(CodeInvalid, "a 3MF project carries its own settings and placement. "+
-				"Name a saved profile to slice it with that profile")
+				"Name a saved profile or presets to slice it with those")
 		}
 	case ".stl":
-		if _, found := m.deps.STLProfiles[request.Profile]; !found {
-			return refuse(CodeInvalid, "choose a saved STL profile")
+		if !request.configured() {
+			return refuse(CodeInvalid, "choose a saved STL profile or presets")
 		}
 		if !request.Selection.Whole() {
 			return refuse(CodeInvalid, "an STL file has no setup, bed or item selection")
 		}
 
-		return m.checkProfile(request)
+		return m.checkProfile(ctx, request)
 	default:
 		return refuse(CodeNotAProject, "%s is not a .3mf or .stl file", source.Name())
 	}
@@ -464,8 +491,18 @@ func (m *Manager) checkSourceFormat(source Source, request Request) error {
 }
 
 // checkProfile holds a job that slices with a saved profile to that profile
-// and to the bounds of its settings.
-func (m *Manager) checkProfile(request Request) error {
+// and to the bounds of its settings, and a job that slices with presets to
+// presets that fit together and settings a job may change.
+func (m *Manager) checkProfile(ctx context.Context, request Request) error {
+	switch {
+	case request.Presets != nil && (request.Profile != "" || request.Settings != nil):
+		return refuse(CodeInvalid, "a job names presets or a saved profile with its settings, never both")
+	case request.Presets == nil && request.Overrides != nil:
+		return refuse(CodeInvalid, "overrides change presets. Name the presets, or use settings with a saved profile")
+	case request.Presets != nil:
+		return m.checkPresets(ctx, request)
+	}
+
 	if _, found := m.deps.STLProfiles[request.Profile]; !found {
 		return refuse(CodeInvalid, "choose a saved STL profile")
 	}

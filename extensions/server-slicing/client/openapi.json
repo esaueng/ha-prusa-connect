@@ -533,7 +533,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts."
+            "description": "The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts. A job names a profile or presets, never both."
           },
           "keep_placement": {
             "type": "boolean",
@@ -541,6 +541,18 @@
           },
           "settings": {
             "$ref": "#/components/schemas/PrintSettings"
+          },
+          "presets": {
+            "$ref": "#/components/schemas/PresetSelection"
+          },
+          "overrides": {
+            "type": "object",
+            "maxProperties": 512,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Settings of the print and filament presets changed for this job, by PrusaSlicer key, written as a PrusaSlicer config writes them. Only a number, a switch or a choice of a print or filament preset is taken: never G-code, a script, a file name or a printer setting."
           }
         },
         "required": [
@@ -888,6 +900,18 @@
           },
           "settings": {
             "$ref": "#/components/schemas/PrintSettings"
+          },
+          "presets": {
+            "$ref": "#/components/schemas/PresetSelection"
+          },
+          "overrides": {
+            "type": "object",
+            "maxProperties": 512,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Settings of the print and filament presets changed for this job, by PrusaSlicer key, written as a PrusaSlicer config writes them. Only a number, a switch or a choice of a print or filament preset is taken: never G-code, a script, a file name or a printer setting."
           }
         },
         "required": [
@@ -1112,6 +1136,269 @@
             "description": "The number of waiting entries when Print queue returns its updated queue."
           }
         }
+      },
+      "Vendor": {
+        "type": "object",
+        "description": "A vendor bundle.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "The bundle’s config_version."
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ]
+      },
+      "PrinterPreset": {
+        "type": "object",
+        "description": "A printer preset. Only an operator changes its settings.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The preset’s name, as PrusaSlicer shows it."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vendor",
+              "profile"
+            ],
+            "description": "vendor for a preset of the vendor bundle, profile for a part of a saved profile."
+          },
+          "alias": {
+            "type": "string",
+            "description": "The shorter name PrusaSlicer shows for a vendor filament."
+          },
+          "model": {
+            "type": "string",
+            "description": "The printer model, such as MK4S."
+          },
+          "variant": {
+            "type": "string",
+            "description": "The nozzle variant of the model, such as HF0.4."
+          },
+          "nozzle_mm": {
+            "type": "number"
+          },
+          "high_flow": {
+            "type": "boolean",
+            "description": "The nozzle is a high-flow one."
+          },
+          "extruders": {
+            "type": "integer"
+          },
+          "bed": {
+            "$ref": "#/components/schemas/STLBed"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "extruders"
+        ]
+      },
+      "PrintPreset": {
+        "type": "object",
+        "description": "A print preset, the quality.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The preset’s name, as PrusaSlicer shows it."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vendor",
+              "profile"
+            ],
+            "description": "vendor for a preset of the vendor bundle, profile for a part of a saved profile."
+          },
+          "alias": {
+            "type": "string",
+            "description": "The shorter name PrusaSlicer shows for a vendor filament."
+          },
+          "layer_height_mm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source"
+        ]
+      },
+      "FilamentPreset": {
+        "type": "object",
+        "description": "A filament preset.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name."
+          },
+          "name": {
+            "type": "string",
+            "description": "The preset’s name, as PrusaSlicer shows it."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vendor",
+              "profile"
+            ],
+            "description": "vendor for a preset of the vendor bundle, profile for a part of a saved profile."
+          },
+          "alias": {
+            "type": "string",
+            "description": "The shorter name PrusaSlicer shows for a vendor filament."
+          },
+          "type": {
+            "type": "string",
+            "description": "The material, such as PETG."
+          },
+          "vendor": {
+            "type": "string"
+          },
+          "not_with": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the listed print presets this filament does not fit."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source"
+        ]
+      },
+      "PresetList": {
+        "type": "object",
+        "description": "The printer presets to slice with.",
+        "properties": {
+          "slicer": {
+            "type": "string",
+            "description": "The PrusaSlicer the presets come from, which slices a job with presets."
+          },
+          "vendor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Vendor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The vendor bundle, or null when the module could not read one."
+          },
+          "problem": {
+            "type": "string",
+            "description": "Why the vendor bundle is missing."
+          },
+          "printers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrinterPreset"
+            }
+          }
+        },
+        "required": [
+          "slicer",
+          "vendor",
+          "printers"
+        ]
+      },
+      "CompatiblePresets": {
+        "type": "object",
+        "description": "What fits one printer preset.",
+        "properties": {
+          "printer": {
+            "type": "string"
+          },
+          "prints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintPreset"
+            }
+          },
+          "filaments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilamentPreset"
+            }
+          },
+          "default_print": {
+            "type": "string",
+            "description": "The print preset the printer preset names as its own, or the first that fits."
+          },
+          "default_filament": {
+            "type": "string",
+            "description": "The filament preset the printer preset names as its own, or the first that fits the default print."
+          }
+        },
+        "required": [
+          "printer",
+          "prints",
+          "filaments"
+        ]
+      },
+      "PresetValues": {
+        "type": "object",
+        "description": "Each setting a job may change, by its PrusaSlicer key, written as a PrusaSlicer config writes it.",
+        "properties": {
+          "print": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The settings of the print preset."
+          },
+          "filament": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The settings of the filament preset."
+          }
+        },
+        "required": [
+          "print",
+          "filament"
+        ]
+      },
+      "PresetSelection": {
+        "type": "object",
+        "description": "The printer, print and filament presets a job is sliced with, by id. They must fit together.",
+        "properties": {
+          "printer": {
+            "type": "string"
+          },
+          "print": {
+            "type": "string"
+          },
+          "filament": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "printer",
+          "print",
+          "filament"
+        ]
       }
     },
     "securitySchemes": {
@@ -2537,6 +2824,459 @@
           "server-slicing/PRINT_QUEUE_FULL",
           "server-slicing/PRINT_QUEUE_FILE_NOT_FOUND"
         ]
+      }
+    },
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets": {
+      "get": {
+        "operationId": "list-presets",
+        "summary": "The printer presets to slice with",
+        "description": "The printer presets of the vendor bundle the installed PrusaSlicer ships, and the saved profiles, each as a printer preset. A job with presets is sliced by the same PrusaSlicer. When the module cannot read the bundle, only the saved profiles are listed and problem says why.",
+        "x-scope": "read",
+        "x-codes": [
+          "server-slicing/NOT_READY",
+          "server-slicing/NO_DATA_DIRECTORY",
+          "server-slicing/NO_PRINCIPAL",
+          "server-slicing/NO_SLICER"
+        ],
+        "parameters": [
+          {
+            "name": "slicer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The printer presets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetList"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "server-slicing/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_SLICER": {
+                    "summary": "no installed slicer can take the job",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "server-slicing/NO_SLICER",
+                      "title": "no installed slicer can take the job",
+                      "detail": "no installed slicer can take the job",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "server-slicing/NO_DATA_DIRECTORY": {
+                    "summary": "the module was granted no data directory, so it cannot slice",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NO_DATA_DIRECTORY",
+                      "title": "the module was granted no data directory, so it cannot slice",
+                      "detail": "the module was granted no data directory, so it cannot slice",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/compatible": {
+      "get": {
+        "operationId": "list-compatible-presets",
+        "summary": "The print and filament presets that fit a printer preset",
+        "description": "The print presets that fit the printer preset, and the filament presets that fit it and at least one of those prints, as PrusaSlicer answers it from compatible_printers_condition and compatible_prints_condition.",
+        "x-scope": "read",
+        "x-codes": [
+          "server-slicing/INVALID",
+          "server-slicing/NOT_READY",
+          "server-slicing/NO_DATA_DIRECTORY",
+          "server-slicing/NO_PRINCIPAL",
+          "server-slicing/NO_SLICER"
+        ],
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The id of the printer preset."
+          },
+          {
+            "name": "slicer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What fits the printer preset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompatiblePresets"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/INVALID": {
+                    "summary": "the module did not accept what was sent",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 400,
+                      "code": "server-slicing/INVALID",
+                      "title": "the module did not accept what was sent",
+                      "detail": "the module did not accept what was sent",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "server-slicing/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_SLICER": {
+                    "summary": "no installed slicer can take the job",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "server-slicing/NO_SLICER",
+                      "title": "no installed slicer can take the job",
+                      "detail": "no installed slicer can take the job",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "server-slicing/NO_DATA_DIRECTORY": {
+                    "summary": "the module was granted no data directory, so it cannot slice",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NO_DATA_DIRECTORY",
+                      "title": "the module was granted no data directory, so it cannot slice",
+                      "detail": "the module was granted no data directory, so it cannot slice",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/values": {
+      "get": {
+        "operationId": "read-preset-values",
+        "summary": "The settings of a print and a filament preset",
+        "description": "Each setting a job may change, as the print and the filament preset set it after inheritance, with PrusaSlicer’s default where they set none.",
+        "x-scope": "read",
+        "x-codes": [
+          "server-slicing/INVALID",
+          "server-slicing/NOT_READY",
+          "server-slicing/NO_DATA_DIRECTORY",
+          "server-slicing/NO_PRINCIPAL",
+          "server-slicing/NO_SLICER"
+        ],
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The id of the printer preset."
+          },
+          {
+            "name": "print",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The id of the print preset."
+          },
+          {
+            "name": "filament",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The id of the filament preset."
+          },
+          {
+            "name": "slicer",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetValues"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/INVALID": {
+                    "summary": "the module did not accept what was sent",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 400,
+                      "code": "server-slicing/INVALID",
+                      "title": "the module did not accept what was sent",
+                      "detail": "the module did not accept what was sent",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "server-slicing/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NO_SLICER": {
+                    "summary": "no installed slicer can take the job",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "server-slicing/NO_SLICER",
+                      "title": "no installed slicer can take the job",
+                      "detail": "no installed slicer can take the job",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "server-slicing/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "server-slicing/NO_DATA_DIRECTORY": {
+                    "summary": "the module was granted no data directory, so it cannot slice",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/NO_DATA_DIRECTORY",
+                      "title": "the module was granted no data directory, so it cannot slice",
+                      "detail": "the module was granted no data directory, so it cannot slice",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/modules/com.github.aux.prusa3d.server-slicing/print-queue/{device}": {

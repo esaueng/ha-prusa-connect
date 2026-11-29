@@ -6,6 +6,12 @@ What changed in this module, newest first. The top heading is the version
 
 ## 0.12.0 - 2026-11-29
 
+### Added
+
+- A job may name a printer, a print and a filament preset with `presets` in the body of `POST /jobs`, and change their settings for that job with `overrides`. The presets come from the vendor bundle of the installed PrusaSlicer 2, and a print or filament preset fits a printer exactly when PrusaSlicer says it does.
+- `GET /presets` lists the printer presets, `GET /presets/compatible` the print and filament presets that fit one, and `GET /presets/values` the settings a job may change. Each saved profile is offered as a printer, a print and a filament preset that together slice as the profile does.
+- An override takes a number, a switch or a choice of a print or filament preset, checked against PrusaSlicer 2.9.2's definition. G-code, scripts, file names, notes and printer settings are refused.
+
 ### Fixed
 
 - An object may set `support_material_contact_distance` and `support_material_bottom_contact_distance` below 0, as PrusaSlicer allows. The module refused it.

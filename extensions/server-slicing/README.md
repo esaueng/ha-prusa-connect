@@ -153,13 +153,63 @@ setting:
 The list of settings is generated from the `PrintConfig.hpp` and
 `PrintConfig.cpp` of the PrusaSlicer 2.9.2 release tag, by
 `go generate ./internal/options`, and `internal/options/table.go` names the
-release and the digest of both files. A setting that a later release adds is
+release and the digest of each file. A setting that a later release adds is
 refused until the list is generated again from that release. A project sliced
 with a profile is sliced whole, and its selection names no bed or item.
 
 Profiles take a complete config for a filament printer. Clear any
 post-processing scripts before exporting. Keep a PrusaSlicer 2.x binary
 installed to run STL jobs with these profiles.
+
+### Printer, print and filament presets
+
+A job may name three presets in place of a saved profile, as PrusaSlicer
+does: a printer preset, a print preset (the quality) and a filament preset.
+The module reads them from the vendor bundle the installed PrusaSlicer 2
+ships, `PrusaResearch.ini`. It finds the file beside the executable, or
+unpacks it once from an AppImage into `bundles/` in its data folder. The job
+is sliced by that same PrusaSlicer.
+
+A preset may inherit from others, and the module resolves that as PrusaSlicer
+does. A print or filament preset fits a printer when PrusaSlicer says it
+does: the module evaluates `compatible_printers_condition` and
+`compatible_prints_condition` the same way. A test compares its answers with
+those of a real PrusaSlicer on every printer of the CORE One, MK4S and MINI.
+
+| route | answers |
+|---|---|
+| `GET /presets` | the printer presets, the PrusaSlicer they come from and the bundle's version |
+| `GET /presets/compatible?printer=<id>` | the print and filament presets that fit the printer, and its defaults |
+| `GET /presets/values?printer=<id>&print=<id>&filament=<id>` | each setting a job may change, as the two presets set it |
+
+Each saved profile of `stl_profiles` is offered as three presets too, a
+printer, a print and a filament named `profile:<name>`. Chosen together they
+slice exactly as the profile does. A vendor preset is named `vendor:<name>`.
+A job names the three presets as `presets`, and the settings the person
+changed over them as `overrides`:
+
+```json
+{"source": {"storage": "local", "path": "plates/bracket.3mf"},
+ "presets": {"printer": "vendor:Original Prusa MK4S HF0.4 nozzle",
+             "print": "vendor:0.20mm SPEED @MK4S HF0.4",
+             "filament": "vendor:Prusament PLA @MK4S HF0.4"},
+ "overrides": {"fill_density": "25%", "temperature": "220"}}
+```
+
+An override names a PrusaSlicer setting and gives its value as a PrusaSlicer
+config writes it. The module takes a setting of a print or filament preset
+that is a number, a switch or a choice, and checks the value against
+PrusaSlicer's definition. It never takes text, which is where G-code, scripts,
+file names and notes are, and never a setting of the printer preset, which
+only an administrator changes. A job that names presets that do not fit
+together, or a setting it may not change, is refused with
+`server-slicing/INVALID`. A job names presets or a saved profile, never both.
+
+The Slicing page keeps a person's own presets in that person's module store.
+Each one is a base preset and the settings changed over it, so the server
+never reads it, and nobody else sees or changes it.
+[ADR-20261129-qy3](../../docs/decisions/20261129-qy3-presets-come-from-the-vendor-bundle-of-the-installed-slicer.md)
+records these rules.
 
 ### Prepare a plate and print it
 
@@ -502,6 +552,9 @@ takes `operate_resource`, which a token with the `operate` scope reaches.
 | `POST /jobs/{id}/cancel` | operate | stop one job |
 | `POST /jobs/{id}/enqueue` | operate | add the caller's finished job to a printer's queue |
 | `GET /print-queue/{device}` | read | check whether the caller may add to a printer's queue |
+| `GET /presets` | read | the printer presets of the installed slicer and the saved profiles |
+| `GET /presets/compatible` | read | the print and filament presets that fit a printer preset |
+| `GET /presets/values` | read | the settings a job may change, as a print and a filament preset set them |
 
 Send `{"device_id":"mk4"}` to `POST /jobs/{id}/enqueue`. The job must belong
 to the caller and have a finished print file. Slicing sends the file's storage

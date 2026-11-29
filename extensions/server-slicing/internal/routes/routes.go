@@ -29,6 +29,7 @@ import (
 	"github.com/prusa3d/server-slicing/internal/feed"
 	"github.com/prusa3d/server-slicing/internal/install"
 	"github.com/prusa3d/server-slicing/internal/jobs"
+	"github.com/prusa3d/server-slicing/internal/presets"
 	"github.com/prusa3d/server-slicing/internal/project"
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
@@ -119,6 +120,9 @@ func New(s Service) http.Handler {
 	mux.HandleFunc("POST /jobs/{id}/cancel", s.acting(s.cancel, true))
 	mux.HandleFunc("POST /jobs/{id}/enqueue", s.acting(s.enqueue, true))
 	mux.HandleFunc("GET /print-queue/{device}", s.acting(s.checkPrintQueue, false))
+	mux.HandleFunc("GET /presets", s.acting(s.listPresets, true))
+	mux.HandleFunc("GET /presets/compatible", s.acting(s.compatiblePresets, true))
+	mux.HandleFunc("GET /presets/values", s.acting(s.presetValues, true))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusNotFound, map[string]string{"module_saw": r.URL.Path})
@@ -358,6 +362,10 @@ type SubmitBody struct {
 	KeepPlacement bool              `json:"keep_placement"`
 	// Settings change the saved STL profile for this job alone.
 	Settings *settings.PrintSettings `json:"settings"`
+	// Presets are the printer, print and filament presets to slice with, in
+	// place of a saved profile, and Overrides the settings changed over them.
+	Presets   *presets.Selection `json:"presets"`
+	Overrides map[string]string  `json:"overrides"`
 }
 
 func (s Service) submit(w http.ResponseWriter, r *http.Request, state State, by string) {
@@ -375,7 +383,7 @@ func (s Service) submit(w http.ResponseWriter, r *http.Request, state State, by 
 	job, err := state.Jobs.Submit(r.Context(), jobs.Request{
 		By: by, Source: body.Source, Output: body.Output, Slicer: body.Slicer, Profile: body.Profile,
 		Selection: body.Selection, Format: body.Format, Overwrite: body.Overwrite, KeepPlacement: body.KeepPlacement,
-		Settings: body.Settings,
+		Settings: body.Settings, Presets: body.Presets, Overrides: body.Overrides,
 	})
 	taken(w, job, err)
 }
@@ -538,4 +546,96 @@ func readJSON(w http.ResponseWriter, r *http.Request, into any) bool {
 	}
 
 	return true
+}
+
+// PresetList is what GET /presets answers.
+type PresetList struct {
+	// Slicer is the PrusaSlicer the presets come from, the one a job with
+	// presets is sliced by.
+	Slicer string `json:"slicer"`
+	// Vendor is the vendor bundle of that slicer, and nil when the module
+	// could not read one. Problem says why.
+	Vendor   *Vendor                 `json:"vendor"`
+	Problem  string                  `json:"problem,omitempty"`
+	Printers []presets.PrinterPreset `json:"printers"`
+}
+
+// Vendor is one vendor bundle.
+type Vendor struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// offer answers the presets of the slicer the query names, or of the default.
+func (s Service) offer(w http.ResponseWriter, r *http.Request, state State) (jobs.Offer, bool) {
+	offer, err := state.Jobs.Presets(r.Context(), r.URL.Query().Get("slicer"))
+
+	var refusal *jobs.RefusalError
+
+	switch {
+	case errors.As(err, &refusal):
+		refuse(w, byJobCode(refusal.Code), refusal.Message)
+
+		return jobs.Offer{}, false
+	case err != nil:
+		refuse(w, NoSlicer, err.Error())
+
+		return jobs.Offer{}, false
+	}
+
+	return offer, true
+}
+
+func (s Service) listPresets(w http.ResponseWriter, r *http.Request, state State, _ string) {
+	offer, ok := s.offer(w, r, state)
+	if !ok {
+		return
+	}
+
+	out := PresetList{Slicer: offer.Slicer, Problem: offer.Problem, Printers: offer.Catalog.Printers()}
+	if bundle := offer.Catalog.Bundle(); bundle != nil {
+		out.Vendor = &Vendor{Name: bundle.Vendor, Version: bundle.Version}
+	}
+
+	if out.Printers == nil {
+		out.Printers = []presets.PrinterPreset{}
+	}
+
+	answer(w, http.StatusOK, out)
+}
+
+func (s Service) compatiblePresets(w http.ResponseWriter, r *http.Request, state State, _ string) {
+	offer, ok := s.offer(w, r, state)
+	if !ok {
+		return
+	}
+
+	fits, err := offer.Catalog.Compatible(r.URL.Query().Get("printer"))
+	if err != nil {
+		refuse(w, Invalid, strings.TrimPrefix(err.Error(), presets.ErrPreset.Error()+": "))
+
+		return
+	}
+
+	answer(w, http.StatusOK, fits)
+}
+
+func (s Service) presetValues(w http.ResponseWriter, r *http.Request, state State, _ string) {
+	offer, ok := s.offer(w, r, state)
+	if !ok {
+		return
+	}
+
+	query := r.URL.Query()
+
+	values, err := offer.Catalog.Values(presets.Selection{
+		Printer: query.Get("printer"), Print: query.Get("print"), Filament: query.Get("filament"),
+	})
+	if err != nil {
+		refuse(w, Invalid, strings.TrimPrefix(err.Error(), presets.ErrPreset.Error()+": "))
+
+		return
+	}
+
+	answer(w, http.StatusOK, values)
 }

@@ -108,6 +108,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The printer presets to slice with
+         * @description The printer presets of the vendor bundle the installed PrusaSlicer ships, and the saved profiles, each as a printer preset. A job with presets is sliced by the same PrusaSlicer. When the module cannot read the bundle, only the saved profiles are listed and problem says why.
+         */
+        get: operations["list-presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/compatible": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The print and filament presets that fit a printer preset
+         * @description The print presets that fit the printer preset, and the filament presets that fit it and at least one of those prints, as PrusaSlicer answers it from compatible_printers_condition and compatible_prints_condition.
+         */
+        get: operations["list-compatible-presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/modules/com.github.aux.prusa3d.server-slicing/presets/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The settings of a print and a filament preset
+         * @description Each setting a job may change, as the print and the filament preset set it after inheritance, with PrusaSlicer’s default where they set none.
+         */
+        get: operations["read-preset-values"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.prusa3d.server-slicing/print-queue/{device}": {
         parameters: {
             query?: never;
@@ -487,11 +547,16 @@ export interface components {
             format?: "" | "bgcode" | "gcode";
             /** @description Replace a file of the same name. Without it, a job whose file exists fails. */
             overwrite?: boolean;
-            /** @description The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts. */
+            /** @description The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts. A job names a profile or presets, never both. */
             profile?: string;
             /** @description Keep the XY coordinates of an STL model on the build plate. A 3MF project always keeps the placement it stores. */
             keep_placement?: boolean;
             settings?: components["schemas"]["PrintSettings"];
+            presets?: components["schemas"]["PresetSelection"];
+            /** @description Settings of the print and filament presets changed for this job, by PrusaSlicer key, written as a PrusaSlicer config writes them. Only a number, a switch or a choice of a print or filament preset is taken: never G-code, a script, a file name or a printer setting. */
+            overrides?: {
+                [key: string]: string;
+            };
         };
         /** @description Why a job failed. */
         JobError: {
@@ -637,6 +702,11 @@ export interface components {
             /** @description Keep the XY coordinates of an STL model on the build plate. */
             keep_placement?: boolean;
             settings?: components["schemas"]["PrintSettings"];
+            presets?: components["schemas"]["PresetSelection"];
+            /** @description Settings of the print and filament presets changed for this job, by PrusaSlicer key, written as a PrusaSlicer config writes them. Only a number, a switch or a choice of a print or filament preset is taken: never G-code, a script, a file name or a printer setting. */
+            overrides?: {
+                [key: string]: string;
+            };
         };
         /** @description One page of jobs, newest first. */
         JobList: {
@@ -705,6 +775,106 @@ export interface components {
         EnqueueResult: {
             /** @description The number of waiting entries when Print queue returns its updated queue. */
             waiting?: number;
+        };
+        /** @description A vendor bundle. */
+        Vendor: {
+            name: string;
+            /** @description The bundle’s config_version. */
+            version: string;
+        };
+        /** @description A printer preset. Only an operator changes its settings. */
+        PrinterPreset: {
+            /** @description The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name. */
+            id: string;
+            /** @description The preset’s name, as PrusaSlicer shows it. */
+            name: string;
+            /**
+             * @description vendor for a preset of the vendor bundle, profile for a part of a saved profile.
+             * @enum {string}
+             */
+            source: "vendor" | "profile";
+            /** @description The shorter name PrusaSlicer shows for a vendor filament. */
+            alias?: string;
+            /** @description The printer model, such as MK4S. */
+            model?: string;
+            /** @description The nozzle variant of the model, such as HF0.4. */
+            variant?: string;
+            nozzle_mm?: number;
+            /** @description The nozzle is a high-flow one. */
+            high_flow?: boolean;
+            extruders: number;
+            bed?: components["schemas"]["STLBed"];
+        };
+        /** @description A print preset, the quality. */
+        PrintPreset: {
+            /** @description The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name. */
+            id: string;
+            /** @description The preset’s name, as PrusaSlicer shows it. */
+            name: string;
+            /**
+             * @description vendor for a preset of the vendor bundle, profile for a part of a saved profile.
+             * @enum {string}
+             */
+            source: "vendor" | "profile";
+            /** @description The shorter name PrusaSlicer shows for a vendor filament. */
+            alias?: string;
+            layer_height_mm?: number;
+        };
+        /** @description A filament preset. */
+        FilamentPreset: {
+            /** @description The id a job names the preset by: vendor: and the preset’s name, or profile: and the saved profile’s name. */
+            id: string;
+            /** @description The preset’s name, as PrusaSlicer shows it. */
+            name: string;
+            /**
+             * @description vendor for a preset of the vendor bundle, profile for a part of a saved profile.
+             * @enum {string}
+             */
+            source: "vendor" | "profile";
+            /** @description The shorter name PrusaSlicer shows for a vendor filament. */
+            alias?: string;
+            /** @description The material, such as PETG. */
+            type?: string;
+            vendor?: string;
+            /** @description The ids of the listed print presets this filament does not fit. */
+            not_with?: string[];
+        };
+        /** @description The printer presets to slice with. */
+        PresetList: {
+            /** @description The PrusaSlicer the presets come from, which slices a job with presets. */
+            slicer: string;
+            /** @description The vendor bundle, or null when the module could not read one. */
+            vendor: components["schemas"]["Vendor"] | null;
+            /** @description Why the vendor bundle is missing. */
+            problem?: string;
+            printers: components["schemas"]["PrinterPreset"][];
+        };
+        /** @description What fits one printer preset. */
+        CompatiblePresets: {
+            printer: string;
+            prints: components["schemas"]["PrintPreset"][];
+            filaments: components["schemas"]["FilamentPreset"][];
+            /** @description The print preset the printer preset names as its own, or the first that fits. */
+            default_print?: string;
+            /** @description The filament preset the printer preset names as its own, or the first that fits the default print. */
+            default_filament?: string;
+        };
+        /** @description Each setting a job may change, by its PrusaSlicer key, written as a PrusaSlicer config writes it. */
+        PresetValues: {
+            /** @description The settings of the print preset. */
+            print: {
+                [key: string]: string;
+            };
+            /** @description The settings of the filament preset. */
+            filament: {
+                [key: string]: string;
+            };
+        };
+        /** @description The printer, print and filament presets a job is sliced with, by id. They must fit together. */
+        PresetSelection: {
+            printer: string;
+            print: string;
+            filament: string;
         };
     };
     responses: never;
@@ -1160,6 +1330,182 @@ export interface operations {
             };
             /** @description Bad Gateway */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    "list-presets": {
+        parameters: {
+            query?: {
+                /** @description The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes. */
+                slicer?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The printer presets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetList"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    "list-compatible-presets": {
+        parameters: {
+            query: {
+                /** @description The id of the printer preset. */
+                printer: string;
+                /** @description The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes. */
+                slicer?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What fits the printer preset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompatiblePresets"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+        };
+    };
+    "read-preset-values": {
+        parameters: {
+            query: {
+                /** @description The id of the printer preset. */
+                printer: string;
+                /** @description The id of the print preset. */
+                print: string;
+                /** @description The id of the filament preset. */
+                filament: string;
+                /** @description The installed PrusaSlicer whose vendor bundle to read. Empty is the one a job with presets takes. */
+                slicer?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetValues"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Refusal"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

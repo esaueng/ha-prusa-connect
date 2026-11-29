@@ -20,6 +20,7 @@ import (
 	"github.com/prusa3d/threemf/threemf"
 
 	"github.com/prusa3d/server-slicing/internal/gcodemeta"
+	"github.com/prusa3d/server-slicing/internal/presets"
 	"github.com/prusa3d/server-slicing/internal/project"
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
@@ -172,6 +173,10 @@ type Job struct {
 	KeepPlacement bool              `json:"keep_placement,omitempty"`
 	// Settings change the saved STL profile for this job alone.
 	Settings *settings.PrintSettings `json:"settings,omitempty"`
+	// Presets are the printer, print and filament presets the job is sliced
+	// with, and Overrides the settings changed over them for this job.
+	Presets   *presets.Selection `json:"presets,omitempty"`
+	Overrides map[string]string  `json:"overrides,omitempty"`
 
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
@@ -237,4 +242,18 @@ func Stem(name string) string {
 	}
 
 	return name
+}
+
+// configured reports a job sliced with settings the module writes: a saved
+// profile or presets.
+func (j Job) configured() bool { return j.Profile != "" || j.Presets != nil }
+
+// settingsName names what a configured job is sliced with, for a person to
+// read.
+func (j Job) settingsName() string {
+	if j.Presets != nil {
+		return "the printer preset " + j.Presets.Printer
+	}
+
+	return "the profile " + j.Profile
 }
