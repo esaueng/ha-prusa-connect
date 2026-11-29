@@ -222,7 +222,9 @@ or saves the placed STL. A saved STL keeps its position when it is opened again.
 Slicing uses the selected profile. A 3MF project's print settings, colours,
 material assignments, support and seam painting, and plate definitions are
 dropped. Its objects keep their own settings and their modifiers, negative
-volumes and support tools, when PrusaSlicer 2 saved the project. A Bambu
+volumes and support tools, when PrusaSlicer 2 saved the project. An object
+made of several solid volumes keeps each one, with its own settings, and the
+list shows each under its object. A Bambu
 Studio project brings its solid parts only. Export one plate at a time if the
 project has several plates. If the page cannot read the part roles, including
 those in PrusaSlicer 3 projects, export the solid model as STL or
@@ -273,7 +275,8 @@ type its centre and its size in millimetres. Delete removes the selected
 modifier, and Undo takes back every change in this section.
 
 The plate is sliced as one 3MF project, `<name>-plate-<hex>.3mf`, beside the
-G-code. Each object of the plate is one object of the project, and the
+G-code, so the storage must take `.3mf` files. **Save STL** lists the
+storages that take `.stl` files. Each object of the plate is one object of the project, and the
 G-code labels each with `M486`, so a printer can cancel one object.
 
 A plate holds files up to 20 MiB each and 300,000 triangles in all, copies

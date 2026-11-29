@@ -62,7 +62,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "server-slicing"
-	release = extension.Version("0.10.0")
+	release = extension.Version("0.11.0")
 )
 
 // mebibyte is the unit the settings count memory in.
