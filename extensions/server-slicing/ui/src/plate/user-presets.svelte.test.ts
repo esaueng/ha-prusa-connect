@@ -162,3 +162,46 @@ describe("a person's own presets", () => {
     expect(new UserPresets(remember).list).toEqual([]);
   });
 });
+
+// One write the core refused lost a preset: an index that names a preset
+// whose record was not kept counted it among the 32, and a preset whose
+// index write was refused was kept and never listed.
+describe('a write of the presets the core refuses', () => {
+  it('shows the refusal, lists no preset without its record, and does not count it', async () => {
+    const core = new StateBackend();
+    const first = await core.open();
+    const presets = new UserPresets(first.remembered);
+    for (let at = 0; at < MAX_PRESETS - 1; at += 1)
+      presets.save('print', `Kept ${String(at)}`, BASE, {});
+    await core.settled();
+
+    // The record of the next one is refused, and its id reaches the index.
+    core.refuse = (key) => (key === storeKey(INDEX_KEY) ? undefined : 500);
+    const lost = presets.save('print', 'Lost record', BASE, {});
+    if (!('id' in lost)) throw new Error('the preset was refused');
+    await expect.poll(() => presets.unsaved()).toBe(true);
+    core.refuse = undefined;
+
+    const again = new UserPresets((await core.open()).remembered);
+    expect(again.list.map((one) => one.name)).not.toContain('Lost record');
+    expect(again.list).toHaveLength(MAX_PRESETS - 1);
+    // The id with no record takes no place: one more preset fits.
+    expect(again.save('print', 'Last', BASE, {})).toHaveProperty('id');
+    await core.settled();
+    const third = new UserPresets((await core.open()).remembered);
+    expect(third.list).toHaveLength(MAX_PRESETS);
+  });
+
+  it('shows a refused index write, and the preset is not kept', async () => {
+    const core = new StateBackend();
+    const { remembered } = await core.open();
+    const presets = new UserPresets(remembered);
+    core.refuse = (key) => (key === storeKey(INDEX_KEY) ? 500 : undefined);
+    const saved = presets.save('filament', 'No index', BASE, {});
+    if (!('id' in saved)) throw new Error('the preset was refused');
+    await expect.poll(() => presets.unsaved(saved.id)).toBe(true);
+    core.refuse = undefined;
+
+    expect(new UserPresets((await core.open()).remembered).list).toEqual([]);
+  });
+});

@@ -120,13 +120,16 @@ export class UserPresets {
     if (this.#remember.reading) return { refused: 'reading' };
     const trimmed = name.trim();
     if (trimmed === '' || trimmed.length > MAX_NAME) return { refused: 'name' };
-    if (idsOf(this.#remember.read(INDEX_KEY)).length >= MAX_PRESETS)
-      return { refused: 'full' };
+    // An id whose record the core did not keep is no preset and takes no
+    // place among the ones kept.
+    if (this.list.length >= MAX_PRESETS) return { refused: 'full' };
     const id = newId();
+    // The record first, then the index, so the index never names a record
+    // that was not written. A write the core refuses shows in unsaved.
     const refused = this.#put({ id, kind, name: trimmed, base, values });
     if (refused) return { refused };
     this.#remember.update(INDEX_KEY, (stored) =>
-      JSON.stringify([...idsOf(stored), id]),
+      JSON.stringify([...this.#kept(stored), id]),
     );
     return { id };
   }
@@ -142,6 +145,13 @@ export class UserPresets {
     if (trimmed === '' || trimmed.length > MAX_NAME) return 'name';
     const preset = this.get(id);
     return preset ? this.#put({ ...preset, name: trimmed }) : 'name';
+  }
+
+  /** The ids of an index whose record is there. */
+  #kept(stored: string | null): string[] {
+    return idsOf(stored).filter(
+      (id) => presetOf(id, this.#remember.read(presetKey(id))) !== undefined,
+    );
   }
 
   /** Removes a preset. Its record is left empty. */
