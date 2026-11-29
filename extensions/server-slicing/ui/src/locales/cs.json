@@ -342,6 +342,7 @@
   "slicer.prepare.damaged": "Soubor je poškozený nebo to není archiv ZIP, takže nemůže být 3MF.",
   "slicer.prepare.drop": "Přetáhněte soubor STL, 3MF nebo STEP na podložku",
   "slicer.prepare.geometryOnly": "Import 3MF načte každý objekt s modifikátory, nastavením objektů a malováním podpěr a švu z projektu PrusaSlicer. Tiskové nastavení projektu, malování barev a podložky nenačte.",
+  "slicer.prepare.paintMirrored": "Zrcadlení odstranilo malování podpěr nebo švu {count, plural, one {# objektu} few {# objektů} other {# objektů}}: zrcadlené trojúhelníky ho dělí tak, že ho nelze přesně zachovat.",
   "slicer.prepare.limit.expanded": "Archiv 3MF se rozbalí na více než 64 MiB.",
   "slicer.prepare.limit.fileSize": "Soubor je větší než 20 MiB.",
   "slicer.prepare.limit.triangles": "Model má více než 300 000 trojúhelníků.",

@@ -34,21 +34,20 @@ export const withPaint = (
   return painted(next) ? next : undefined;
 };
 
-type Bary = readonly [number, number, number];
+/** A corner of a split triangle: a corner of the painted triangle, or a midpoint. */
+type Corner = string;
+type Corners = readonly [Corner, Corner, Corner];
 
-const midOf = (a: Bary, b: Bary): Bary => [
-  (a[0] + b[0]) / 2,
-  (a[1] + b[1]) / 2,
-  (a[2] + b[2]) / 2,
-];
+const midOf = (a: Corner, b: Corner): Corner =>
+  a < b ? `(${a} ${b})` : `(${b} ${a})`;
 
 /** The children of a split as perform_split makes them, by their corners. */
 const childrenOf = (
-  corners: readonly [Bary, Bary, Bary],
+  corners: Corners,
   sides: number,
   side: number,
-): (readonly [Bary, Bary, Bary])[] => {
-  const v = (k: number): Bary => corners[(side + k) % 3] ?? [0, 0, 0];
+): Corners[] => {
+  const v = (k: number): Corner => corners[(side + k) % 3] ?? '';
   if (sides === 1) {
     const m = midOf(v(2), v(1));
     return [
@@ -73,169 +72,83 @@ const childrenOf = (
   ];
 };
 
-const same = (a: Bary, b: Bary): boolean =>
-  Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 1e-12;
+const sameSet = (a: Corners, b: Corners): boolean =>
+  a.every((corner) => b.includes(corner));
 
-const centre = (corners: readonly [Bary, Bary, Bary]): Bary => [
-  (corners[0][0] + corners[1][0] + corners[2][0]) / 3,
-  (corners[0][1] + corners[1][1] + corners[2][1]) / 3,
-  (corners[0][2] + corners[1][2] + corners[2][2]) / 3,
-];
-
-/** How many times a resampled triangle is split to follow the old painting. */
-const RESAMPLE_DEPTH = 6;
-
-/** One leaf of a subdivision: its corners and its state. */
-interface Leaf {
-  readonly corners: readonly [Bary, Bary, Bary];
-  readonly state: number;
-}
-
-/** The leaves of a subdivision of the corners. */
-const leavesOf = (
-  node: PaintNode,
-  corners: readonly [Bary, Bary, Bary],
-): Leaf[] => {
-  const out: Leaf[] = [];
-  const pending: [PaintNode, readonly [Bary, Bary, Bary]][] = [[node, corners]];
-  for (let pair = pending.pop(); pair; pair = pending.pop()) {
-    const [one, at] = pair;
+/** The one state of every leaf under a node, or undefined for several. */
+const stateOf = (node: PaintNode): number | undefined => {
+  let state: number | undefined;
+  const pending = [node];
+  for (let one = pending.pop(); one; one = pending.pop()) {
     if (one.sides === 0 || !one.children) {
-      out.push({ corners: at, state: one.state });
-      continue;
-    }
-    const children = childrenOf(at, one.sides, one.side);
-    one.children.forEach((child, index) => {
-      const place = children[index];
-      if (place) pending.push([child, place]);
-    });
+      if (state !== undefined && state !== one.state) return undefined;
+      state = one.state;
+    } else pending.push(...one.children);
   }
-  return out;
-};
-
-/** A place in the triangle as a point of the plane, by its last two weights. */
-const flat = (point: Bary): readonly [number, number] => [point[1], point[2]];
-
-/** Twice the area of a triangle of places, in the triangle's own measure. */
-const area2 = (corners: readonly [Bary, Bary, Bary]): number => {
-  const [a, b, c] = corners.map(flat);
-  if (!a || !b || !c) return 0;
-  return Math.abs(
-    (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]),
-  );
+  return state;
 };
 
 /**
- * Whether two triangles of places overlap in more than a side or a corner:
- * no side of either separates them.
- */
-const overlaps = (
-  one: readonly [Bary, Bary, Bary],
-  other: readonly [Bary, Bary, Bary],
-): boolean => {
-  const a = one.map(flat);
-  const b = other.map(flat);
-  for (const shape of [a, b])
-    for (let side = 0; side < 3; side += 1) {
-      const p = shape[side];
-      const q = shape[(side + 1) % 3];
-      if (!p || !q) continue;
-      const nx = q[1] - p[1];
-      const ny = p[0] - q[0];
-      const project = (
-        points: (readonly [number, number])[],
-      ): [number, number] => {
-        const values = points.map(([x, y]) => x * nx + y * ny);
-        return [Math.min(...values), Math.max(...values)];
-      };
-      const [minA, maxA] = project(a);
-      const [minB, maxB] = project(b);
-      const slack = 1e-12 * (Math.abs(nx) + Math.abs(ny));
-      if (maxA <= minB + slack || maxB <= minA + slack) return false;
-    }
-  return true;
-};
-
-/**
- * A subdivision of the corners that follows the leaves of another one, which
- * splits the same triangle another way. A triangle the old leaves cover with
- * one state takes that state. One they cover with several is split on three
- * sides, down to a depth, and the smallest triangles take the painted state
- * of the largest painted leaf over them, so painted area never vanishes.
- */
-const resample = (
-  corners: readonly [Bary, Bary, Bary],
-  leaves: readonly Leaf[],
-  depth: number,
-): PaintNode => {
-  const over = leaves.filter((leaf) => overlaps(leaf.corners, corners));
-  const states = new Set(over.map((leaf) => leaf.state));
-  if (states.size <= 1)
-    return { sides: 0, side: 0, state: [...states][0] ?? 0 };
-  if (depth === 0) {
-    const painted = over
-      .filter((leaf) => leaf.state !== 0)
-      .sort((one, other) => area2(other.corners) - area2(one.corners));
-    return { sides: 0, side: 0, state: painted[0]?.state ?? 0 };
-  }
-  return {
-    sides: 3,
-    side: 0,
-    state: 0,
-    children: childrenOf(corners, 3, 0).map((one) =>
-      resample(one, over, depth - 1),
-    ),
-  };
-};
-
-/**
- * The same subdivision for the triangle's corners in another order: `old`
- * and `next` are the corners before and after, as places inside the
- * triangle. A split names its sides by its corners, so a triangle written
- * with its corners in another order needs its subdivision written again.
- * Most splits cover the same triangles in either order. A split of two
- * sides cuts the four-sided rest by a diagonal that depends on the order,
- * and the painting there is laid over the new triangles again.
+ * The same subdivision for the triangle's corners in another order, or
+ * undefined where no subdivision covers the same painting. `old` and `next`
+ * name the corners before and after. A split names its sides by its corners,
+ * and its children are the same triangles in either order, but for a split
+ * of two sides: it cuts its four-sided rest by a diagonal that depends on the
+ * order. That rest maps exactly only when it is painted all one way, and it
+ * then becomes two leaves of that state. The tree is walked with a stack of
+ * its own, so a deep subdivision needs no deep recursion.
  */
 const reorder = (
-  node: PaintNode,
-  old: readonly [Bary, Bary, Bary],
-  next: readonly [Bary, Bary, Bary],
-): PaintNode => {
-  if (node.sides === 0 || !node.children) return { ...node };
-  const pinned = old[node.side] ?? old[0];
-  const side =
-    node.sides === 3
-      ? 0
-      : Math.max(
-          0,
-          next.findIndex((one) => same(one, pinned)),
-        );
-  const before = childrenOf(old, node.sides, node.side);
-  const after = childrenOf(next, node.sides, side);
-  const children = after.map((corners) => {
-    const middle = centre(corners);
-    const at = before.findIndex((one) => same(centre(one), middle));
-    const child = node.children?.[at];
-    const was = before[at];
-    return child && was
-      ? reorder(child, was, corners)
-      : resample(corners, leavesOf(node, old), RESAMPLE_DEPTH);
-  });
-  return { sides: node.sides, side, state: 0, children };
+  root: PaintNode,
+  old: Corners,
+  next: Corners,
+): PaintNode | undefined => {
+  const top: PaintNode = { sides: 0, side: 0, state: 0 };
+  const pending: [PaintNode, Corners, Corners, PaintNode][] = [
+    [root, old, next, top],
+  ];
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    const [node, before, after, out] = item;
+    if (node.sides === 0 || !node.children) {
+      out.state = node.state;
+      continue;
+    }
+    const pinned = before[node.side] ?? before[0];
+    const side = node.sides === 3 ? 0 : after.indexOf(pinned);
+    if (side < 0) return undefined;
+    const was = childrenOf(before, node.sides, node.side);
+    const now = childrenOf(after, node.sides, side);
+    out.sides = node.sides;
+    out.side = side;
+    out.children = [];
+    for (const corners of now) {
+      const child: PaintNode = { sides: 0, side: 0, state: 0 };
+      out.children.push(child);
+      const at = was.findIndex((one) => sameSet(one, corners));
+      const from = node.children[at];
+      const place = was[at];
+      if (from && place) {
+        pending.push([from, place, corners, child]);
+        continue;
+      }
+      // A child of the rest, which the diagonal cuts another way.
+      if (node.sides !== 2) return undefined;
+      const rest = node.children.slice(1).map(stateOf);
+      if (rest[0] === undefined || rest[0] !== rest[1]) return undefined;
+      child.state = rest[0];
+    }
+  }
+  return top;
 };
 
-const CORNERS: readonly [Bary, Bary, Bary] = [
-  [1, 0, 0],
-  [0, 1, 0],
-  [0, 0, 1],
-];
+const CORNERS: Corners = ['0', '1', '2'];
 
 /**
  * The painting of a triangle whose corners are written in another order:
  * corner j of the new order is corner `order[j]` of the old one. A mirrored
- * mesh keeps its faces outward by writing its corners as 0, 2, 1, and so
- * does PrusaSlicer for a mesh that it reads inside out.
+ * mesh keeps its faces outward by writing its corners as 0, 2, 1. It answers
+ * undefined for text that does not read, and for a painting no subdivision
+ * in the new order covers exactly.
  */
 export const reorderPaint = (
   text: string,
@@ -243,23 +156,28 @@ export const reorderPaint = (
 ): string | undefined => {
   const node = decodePaint(text);
   if (!node) return undefined;
-  const next: [Bary, Bary, Bary] = [
-    CORNERS[order[0]] ?? CORNERS[0],
-    CORNERS[order[1]] ?? CORNERS[1],
-    CORNERS[order[2]] ?? CORNERS[2],
+  const next: Corners = [
+    CORNERS[order[0]] ?? '0',
+    CORNERS[order[1]] ?? '1',
+    CORNERS[order[2]] ?? '2',
   ];
-  return encodePaint(reorder(node, CORNERS, next));
+  const moved = reorder(node, CORNERS, next);
+  return moved ? encodePaint(moved) : undefined;
 };
 
-/** Every triangle's painting in a map reordered the same way. */
+/**
+ * Every triangle's painting in a map reordered the same way, or undefined
+ * when one triangle's painting cannot be.
+ */
 export const reorderMap = (
   map: ReadonlyMap<number, string>,
   order: readonly [number, number, number],
-): Map<number, string> => {
+): Map<number, string> | undefined => {
   const out = new Map<number, string>();
   for (const [facet, text] of map) {
     const moved = reorderPaint(text, order);
-    if (moved !== undefined) out.set(facet, moved);
+    if (moved === undefined) return undefined;
+    out.set(facet, moved);
   }
   return out;
 };

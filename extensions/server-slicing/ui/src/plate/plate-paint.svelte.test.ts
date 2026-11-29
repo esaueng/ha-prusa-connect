@@ -261,6 +261,78 @@ describe('the painting of a part', () => {
     expect(plate.parts[0]?.paint?.supports.size).toBeGreaterThan(0);
   });
 
+  it('is left out of a mirrored part, and counted, where no subdivision follows the mirror', () => {
+    const plate = new Plate(() => bed);
+    plate.add(
+      {
+        parts: [
+          {
+            geometry: new BoxGeometry(20, 20, 20).toNonIndexed(),
+            transform: new Matrix4().makeScale(-1, 1, 1),
+            // A split of two sides whose rest is painted two ways, and a
+            // seam on a whole triangle.
+            paint: {
+              supports: new Map([[0, '4486']]),
+              seam: new Map([[3, '4']]),
+            },
+          },
+        ],
+        preservePlacement: false,
+      },
+      'mirrored.3mf',
+    );
+    expect(plate.mirrorDropped).toBe(1);
+    expect(plate.parts[0]?.paint?.supports.size).toBe(0);
+    expect(plate.parts[0]?.paint?.seam).toEqual(new Map([[3, '4']]));
+
+    const { plate: other } = onePart();
+    expect(other.mirrorDropped).toBe(0);
+  });
+
+  it('takes a painting 24,001 digits deep through Smart Fill, the brush and Undo', () => {
+    // A chain of 12,000 splits of one side, deeper than a call stack goes.
+    const deep = '0'.repeat(12_001) + '1'.repeat(12_000);
+    const { plate, id } = onePart();
+    plate.paint(id, 'supports', new Map([[0, deep]]));
+    const part = plate.parts[0];
+    if (!part) throw new Error('no part');
+    const world = worldMatrix(part);
+    const corners = part.geometry.getAttribute('position');
+    const middle = new Vector3();
+    for (let corner = 0; corner < 3; corner += 1)
+      middle.add(new Vector3().fromBufferAttribute(corners, corner));
+    middle.divideScalar(3);
+    const where = {
+      face: 0,
+      point: middle.clone().applyMatrix4(world),
+      eye: middle.clone().setX(30).applyMatrix4(world),
+    };
+    const brush = (cursor: StrokeBrush['cursor']): StrokeBrush => ({
+      tool: 'supports',
+      cursor,
+      state: PAINT_STATES.block,
+      radius: 2,
+      angle: 30,
+    });
+
+    const brushed = new PaintStroke(part, brush('sphere'));
+    expect(brushed.at(where)).toBe(true);
+    expect(brushed.finish(plate)).toBe('kept');
+    expect(plate.parts[0]?.paint?.supports.get(0)).not.toBe(deep);
+    plate.undo();
+    expect(plate.parts[0]?.paint?.supports.get(0)).toBe(deep);
+
+    const again = plate.parts[0];
+    if (!again) throw new Error('no part');
+    const filled = new PaintStroke(again, brush('fill'));
+    expect(filled.at(where)).toBe(true);
+    expect(filled.finish(plate)).toBe('kept');
+    // The fill paints the whole face, and the chain is one leaf again.
+    expect(plate.parts[0]?.paint?.supports.get(0)).toBe('8');
+    plate.undo();
+    expect(plate.parts[0]?.paint?.supports.get(0)).toBe(deep);
+  });
+
   it('is the painted project the Go tests slice', async () => {
     const written = await modelOf(await makeProject(paintedFixture().parts));
     expect(written).toContain('slic3rpe:custom_supports=');

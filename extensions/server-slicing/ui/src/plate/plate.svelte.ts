@@ -138,16 +138,24 @@ const orderOf = (
 
 /** The name a project gives an object, or the file's when it gives none. */
 /**
- * The painting a read part brings. A transform that mirrors writes each
- * triangle's corners in another order, so the painting is reordered too.
+ * The painting a read part brings, and whether some of it was left out. A
+ * transform that mirrors writes each triangle's corners in another order, so
+ * the painting is written again for that order. A tool's painting that no
+ * subdivision in the new order covers exactly is left out whole.
  */
-const paintOf = (source: MeshPart | undefined): Part['paint'] => {
+const paintOf = (
+  source: MeshPart | undefined,
+): { paint: Part['paint']; dropped: boolean } => {
   const paint = source?.paint;
-  if (!painted(paint) || !paint) return undefined;
-  if ((source.transform?.determinant() ?? 1) >= 0) return paint;
+  if (!painted(paint) || !paint) return { paint: undefined, dropped: false };
+  if ((source.transform?.determinant() ?? 1) >= 0)
+    return { paint, dropped: false };
+  const supports = reorderMap(paint.supports, [0, 2, 1]);
+  const seam = reorderMap(paint.seam, [0, 2, 1]);
+  const kept = { supports: supports ?? new Map(), seam: seam ?? new Map() };
   return {
-    supports: reorderMap(paint.supports, [0, 2, 1]),
-    seam: reorderMap(paint.seam, [0, 2, 1]),
+    paint: painted(kept) ? kept : undefined,
+    dropped: !supports || !seam,
   };
 };
 
@@ -243,6 +251,7 @@ export class Plate {
    * place in its part's order of volumes.
    */
   #nextModifier = 1;
+  #mirrorDropped = 0;
   /** Every mesh the plate took, so dispose frees one that only Undo held. */
   readonly #meshes: BufferGeometry[] = [];
 
@@ -331,6 +340,14 @@ export class Plate {
     return this.#hidden;
   }
 
+  /**
+   * How many parts the last `add` left painting out of, because a mirror
+   * wrote their corners in an order no subdivision follows exactly.
+   */
+  get mirrorDropped(): number {
+    return this.#mirrorDropped;
+  }
+
   /** True when there is something to print and every part fits. */
   get printable(): boolean {
     return this.#parts.length > 0 && this.#outside.length === 0;
@@ -342,6 +359,7 @@ export class Plate {
    * the free spot nearest the centre. The plate takes the meshes.
    */
   add(imported: ImportedMesh, name: string): AddRefusal | undefined {
+    this.#mirrorDropped = 0;
     const incoming = imported.parts.reduce(
       (total, part) =>
         total +
@@ -429,7 +447,8 @@ export class Plate {
       let at: [number, number] = centre;
       if (!imported.preservePlacement && bed)
         at = findFree(size, taken, bed) ?? bedCentre(bed);
-      const paint = paintOf(source);
+      const { paint, dropped } = paintOf(source);
+      if (dropped) this.#mirrorDropped += 1;
       const part: Part = {
         id: `part-${String(this.#next++)}`,
         name: nameOf(source?.name, name),

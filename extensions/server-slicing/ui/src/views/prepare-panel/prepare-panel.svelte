@@ -741,6 +741,16 @@
             }),
             parts,
           });
+        if (plate.mirrorDropped > 0)
+          notes.push({
+            text: t('slicer.plate.fileFault', {
+              file: loaded.name,
+              reason: t('slicer.prepare.paintMirrored', {
+                count: plate.mirrorDropped,
+              }),
+            }),
+            parts,
+          });
       } catch (error) {
         if (closed()) return;
         const reason = reasonOf(error, reading);

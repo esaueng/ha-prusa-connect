@@ -572,24 +572,32 @@ export class PaintSelector {
     return true;
   }
 
-  // select_triangle_recursive of TriangleSelector.cpp.
-  #selectRecursive(tri: Tri, brush: Brush, state: PaintState): boolean {
-    let inside = 0;
-    for (let corner = 0; corner < 3; corner += 1)
-      if (brush.inside(tri.p, corner * 3)) inside += 1;
-    if (inside === 0 && !brush.pointerIn(tri.p) && !brush.edgeInside(tri.p))
-      return false;
-    if (inside === 3) {
-      delete tri.children;
-      tri.sides = 0;
-      tri.side = 0;
-      tri.state = state;
-      return true;
+  /**
+   * select_triangle_recursive of TriangleSelector.cpp, with a stack of its
+   * own, so a deep subdivision needs no deep recursion. It answers whether
+   * the brush reaches the triangle.
+   */
+  #selectRecursive(root: Tri, brush: Brush, state: PaintState): boolean {
+    const pending = [root];
+    for (let tri = pending.pop(); tri; tri = pending.pop()) {
+      let inside = 0;
+      for (let corner = 0; corner < 3; corner += 1)
+        if (brush.inside(tri.p, corner * 3)) inside += 1;
+      if (inside === 0 && !brush.pointerIn(tri.p) && !brush.edgeInside(tri.p)) {
+        if (tri === root) return false;
+        continue;
+      }
+      if (inside === 3) {
+        delete tri.children;
+        tri.sides = 0;
+        tri.side = 0;
+        tri.state = state;
+        continue;
+      }
+      if (!tri.children && tri.state === state) continue;
+      if (!tri.children) this.#splitByLength(tri, brush.edgeLimitSqr);
+      pending.push(...(tri.children ?? []));
     }
-    if (!tri.children && tri.state === state) return true;
-    if (!tri.children) this.#splitByLength(tri, brush.edgeLimitSqr);
-    for (const child of tri.children ?? [])
-      this.#selectRecursive(child, brush, state);
     return true;
   }
 
@@ -659,25 +667,39 @@ export class PaintSelector {
     }));
   }
 
-  // remove_useless_children: children that are leaves of one state go.
-  #removeUseless(tri: Tri): boolean {
-    if (!tri.children) return false;
+  /**
+   * remove_useless_children: children that are leaves of one state go. The
+   * splits are visited children first, from a list of their own, so a deep
+   * subdivision needs no deep recursion.
+   */
+  #removeUseless(root: Tri): boolean {
+    const splits: Tri[] = [];
+    const pending = [root];
+    for (let tri = pending.pop(); tri; tri = pending.pop())
+      if (tri.children) {
+        splits.push(tri);
+        pending.push(...tri.children);
+      }
     let removed = false;
-    for (const child of tri.children)
-      if (child.children) removed = this.#removeUseless(child) || removed;
-    const [first] = tri.children;
-    if (
-      !first ||
-      tri.children.some(
-        (child) => child.children !== undefined || child.state !== first.state,
+    for (let at = splits.length - 1; at >= 0; at -= 1) {
+      const tri = splits[at];
+      const [first] = tri?.children ?? [];
+      if (
+        !tri?.children ||
+        !first ||
+        tri.children.some(
+          (child) =>
+            child.children !== undefined || child.state !== first.state,
+        )
       )
-    )
-      return removed;
-    tri.state = first.state;
-    delete tri.children;
-    tri.sides = 0;
-    tri.side = 0;
-    return true;
+        continue;
+      tri.state = first.state;
+      delete tri.children;
+      tri.sides = 0;
+      tri.side = 0;
+      removed = true;
+    }
+    return removed;
   }
 
   // seed_fill_fill_gaps: a small unfilled area next to the fill joins it.

@@ -5,11 +5,23 @@ import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
+import { BoxGeometry } from 'three';
+
+import { Plate } from '../../plate/plate.svelte';
+import { makeProject } from '../../plate/project-3mf';
+import { writeZip } from '../../plate/zip-writer';
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
 import { ThreeMFArchive } from './three-mf-archive';
 import type { PrepareApi } from './prepare-api';
-import { charlie, henry, memory, testPrepare, xl } from './prepare-fixtures';
+import {
+  bed,
+  charlie,
+  henry,
+  memory,
+  testPrepare,
+  xl,
+} from './prepare-fixtures';
 import PreparePanel from './prepare-panel.svelte';
 
 const recording = () => ({
@@ -58,6 +70,52 @@ const painted = () => page.getByTestId('object-painted');
 const modelOf = async (blob: Blob): Promise<string> => {
   const archive = new ThreeMFArchive(new Uint8Array(await blob.arrayBuffer()));
   return new TextDecoder().decode(await archive.read('3D/3dmodel.model'));
+};
+
+/**
+ * A project of one cube placed through a mirror, painted with a split of two
+ * sides whose rest is painted two ways, which no subdivision of the mirrored
+ * corners follows.
+ */
+const mirroredProject = async (): Promise<File> => {
+  const plate = new Plate(() => bed);
+  plate.add(
+    {
+      parts: [{ geometry: new BoxGeometry(20, 20, 20).toNonIndexed() }],
+      preservePlacement: false,
+    },
+    'cube.stl',
+  );
+  plate.paint(plate.parts[0]?.id ?? '', 'supports', new Map([[0, '4486']]));
+  const archive = new ThreeMFArchive(
+    new Uint8Array(await (await makeProject(plate.parts)).arrayBuffer()),
+  );
+  const entries = [];
+  for (const name of [
+    '[Content_Types].xml',
+    '_rels/.rels',
+    '3D/3dmodel.model',
+    'Metadata/Slic3r_PE_model.config',
+  ]) {
+    let data = await archive.read(name);
+    if (!data) continue;
+    if (name === '3D/3dmodel.model')
+      data = new TextEncoder().encode(
+        new TextDecoder()
+          .decode(data)
+          .replace(/(<item [^>]*transform=")(\S+)/u, '$1-$2'),
+      );
+    entries.push({ name, data: [new Uint8Array(data)] });
+  }
+  return new File([await writeZip(entries)], 'mirrored.3mf');
+};
+
+const drop = (file: File): void => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  canvas().dispatchEvent(
+    new DragEvent('drop', { bubbles: true, dataTransfer }),
+  );
 };
 
 describe('the Paint tool', () => {
@@ -186,6 +244,32 @@ describe('the Paint tool', () => {
     pointer('pointerup', 6);
     pointer('lostpointercapture', 6);
     await new Promise((done) => setTimeout(done, 200));
+    await expect.element(painted()).not.toBeInTheDocument();
+  });
+
+  it('says so when a mirror removed the painting of an object it opened', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: {
+        api: recording() as PrepareApi,
+        hasSlicer: true,
+        devices: [henry, charlie, xl],
+        remember: memory(),
+        t,
+      },
+    });
+    drop(await mirroredProject());
+    await expect
+      .element(page.getByTestId('plate-status'))
+      .toMatchTextContent('1 part');
+    await expect
+      .element(
+        page.getByText(
+          /^mirrored\.3mf: Mirroring removed the support or seam painting of 1 object/u,
+        ),
+      )
+      .toBeVisible();
+    await page.getByRole('radio', { name: 'Paint' }).click();
     await expect.element(painted()).not.toBeInTheDocument();
   });
 
