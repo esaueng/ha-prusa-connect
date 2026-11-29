@@ -31,6 +31,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `make -C extensions check EXT=server-slicing` | test both halves, pack a release, install it into a demo and slice a project with a stand-in slicer |
 | `make test` | build, vet and test the Go half, in this folder |
 | `SLICER_INTEGRATION=1 go test -run TestTheRealSlicer -v .` | install PrusaSlicer 2.9.6 and 3.0.0-alpha12 from GitHub and slice small projects with them, on macOS |
+| `SLICER_INTEGRATION=1 SLICER_BINARY=<path> go test -run TestTheRealSlicerSlicesAPlate -v .` | slice two plates with objects that have their own settings, with a PrusaSlicer 2 on this machine |
 | `pnpm run check` in `ui/` | lint, type-check and test the browser half in Chromium |
 | `pnpm run storybook` in `ui/` | draw every component of the page in every state |
 
@@ -38,6 +39,8 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 |---|---|---|---|
 | `SLICER_INTEGRATION` | no | empty | `1` runs the integration test, which downloads about 280 MB |
 | `SLICER_INTEGRATION_CACHE` | no | a temporary folder | where the integration test keeps the download, named by its SHA-256 |
+| `SLICER_BINARY` | no | empty | the PrusaSlicer 2 executable the plate test runs |
+| `SLICER_PLATE_OUT` | no | empty | a folder the plate test writes the projects it slices into |
 
 | path | purpose |
 |---|---|
@@ -48,6 +51,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/runner/` | one run of the slicer, with its bounds |
 | `internal/gcodemeta/` | what a G-code file says about its print |
 | `internal/project/` | the project prepared for one selection, with the reader of the threemf module |
+| `internal/options/` | the settings an object and a part may change, generated from PrusaSlicer's config definitions |
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
@@ -100,6 +104,57 @@ the profile's value.
 
 `GET /slicers` answers what each profile prints with before a change, under
 `prepare_settings`, with the material of its first extruder.
+
+#### A 3MF project with a saved profile
+
+A job may name a saved profile for a 3MF project too. The Slicing page sends
+its plate this way. The project then holds the geometry: one object for each
+part of the plate, where it stands, and its modifiers. The profile holds the
+printer, the material and the print settings, with the job's `settings` over
+them. The module also sets `gcode_label_objects = firmware`, so the G-code
+labels each object with `M486` and a printer can cancel one object alone.
+
+An object and each of its parts may change settings of their own, as
+PrusaSlicer does. They are stored as `metadata` lines in
+`Metadata/Slic3r_PE_model.config`, such as
+`<metadata type="object" key="fill_density" value="40%"/>`. An object's own
+setting wins over the profile and over the job's `settings`. The slicer is
+given a copy of the project that holds its model files and
+`Slic3r_PE_model.config` alone. The project's own print, filament and printer
+settings, its bed, its custom G-code and its layer ranges are dropped. A
+setting the profile leaves out takes PrusaSlicer's default and never the
+project's value.
+
+Every object of such a project is printed. A project that marks an object as
+not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer
+leaves out an object that stands outside the profile's print volume. So the
+module counts the object copies the G-code labels, and a job whose G-code
+labels fewer copies than the project prints fails and names the objects.
+PrusaSlicer gives the labels names of its own, so they are counted and never
+compared. An object of modifiers alone prints nothing and has
+no label.
+
+PrusaSlicer stops reading a project at a setting it does not know. So before
+the slicer runs, the module checks each setting of each object and part
+against PrusaSlicer's own definitions. An object takes the settings of
+PrusaSlicer's `PrintObjectConfig` and `PrintRegionConfig`. A model part or a
+modifier takes those of `PrintRegionConfig` only, and a negative volume or a
+support tool takes none. A value must have the kind and the bounds
+PrusaSlicer gives it. A job that fails the check fails with
+`server-slicing/SETTING_INVALID`, and its message names the object and the
+setting:
+
+```json
+{"code": "server-slicing/SETTING_INVALID",
+ "message": "the object \"Bracket\": fill_density is from 0 to 100, and the value is 140"}
+```
+
+The list of settings is generated from the `PrintConfig.hpp` and
+`PrintConfig.cpp` of the PrusaSlicer 2.9.2 release tag, by
+`go generate ./internal/options`, and `internal/options/table.go` names the
+release and the digest of both files. A setting that a later release adds is
+refused until the list is generated again from that release. A project sliced
+with a profile is sliced whole, and its selection names no bed or item.
 
 Profiles take a complete config for a filament printer. Clear any
 post-processing scripts before exporting. Keep a PrusaSlicer 2.x binary
@@ -473,6 +528,7 @@ and the job then carries a warning.
 | `server-slicing/NO_SLICER` | no installed slicer can slice it. A project saved by PrusaSlicer 3 needs PrusaSlicer 3 |
 | `server-slicing/SLICER_TOO_OLD` | the version the job named is older than the one that saved the project |
 | `server-slicing/SELECTION_INVALID` | the project has no such bed or setup, or a chosen item does not stand whole on the bed |
+| `server-slicing/SETTING_INVALID` | an object or a part has a setting PrusaSlicer does not read there, or a value it does not read |
 | `server-slicing/NOTHING_TO_PRINT` | every object is off the bed, or none is printable |
 | `server-slicing/NO_OUTPUT` | the slicer ended and wrote no file, or an empty one |
 | `server-slicing/SLICER_FAILED` | the slicer stopped with an error |
@@ -497,8 +553,9 @@ exists and is not empty, and reads its first bytes to tell binary from text.
 - its arguments are a list, and no shell ever reads them
 - its environment holds `PATH`, a locale of `C`, and a home in the job's own
   folder. No other variable of the server's environment reaches it
-- `--datadir` points it at an empty folder, so it reads no profile and slices
-  with the settings saved in the project
+- `--datadir` points it at an empty folder, so it reads no profile of the
+  server's user. It slices with the settings saved in the project, or with
+  the saved profile the job names, which `--load` reads after the project
 - on Linux and macOS a watch reads the memory of its process group twice a
   second and stops it over the memory one run may hold. Windows has no such watch
 - what it prints is read line by line, each line cut at 2 KiB, and the last

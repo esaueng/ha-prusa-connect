@@ -90,3 +90,36 @@ func TestPrepareSettingsReadsWhatEachProfilePrintsWith(t *testing.T) {
 		t.Fatalf("the profile settings are %+v, want %+v", got, want)
 	}
 }
+
+func TestForProjectLabelsEveryObjectOverTheJobsSettings(t *testing.T) {
+	t.Parallel()
+
+	const profile = "layer_height = 0.2\ngcode_label_objects = octoprint\nfill_density = 15%\n"
+	walls := 4
+
+	cases := []struct {
+		name string
+		job  *settings.PrintSettings
+		want string
+	}{
+		{"no settings", nil, "layer_height = 0.2\ngcode_label_objects = firmware\nfill_density = 15%\n"},
+		{"walls", &settings.PrintSettings{Walls: &walls},
+			"layer_height = 0.2\ngcode_label_objects = firmware\nfill_density = 15%\nperimeters = 4\n"},
+		{"a profile with no labels", nil, "gcode_label_objects = firmware\n"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			held := profile
+			if c.name == "a profile with no labels" {
+				held = ""
+			}
+
+			if got := settings.ForProject(held, c.job); got != c.want {
+				t.Fatalf("ForProject =\n%s\nwant\n%s", got, c.want)
+			}
+		})
+	}
+}

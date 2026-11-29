@@ -434,8 +434,18 @@ func (m *Manager) places(ctx context.Context, request Request) (Source, Target, 
 func (m *Manager) checkSourceFormat(source Source, request Request) error {
 	switch strings.ToLower(path.Ext(source.Name())) {
 	case ".3mf":
-		if request.Profile != "" || request.KeepPlacement || request.Settings != nil {
-			return refuse(CodeInvalid, "a 3MF project carries its own settings and placement")
+		// A project with a profile is a plate the page wrote: its objects
+		// and their own settings, sliced with the saved profile.
+		if request.Profile != "" {
+			if !request.Selection.Whole() {
+				return refuse(CodeInvalid, "a project sliced with a saved profile is sliced whole")
+			}
+
+			return m.checkProfile(request)
+		}
+		if request.KeepPlacement || request.Settings != nil {
+			return refuse(CodeInvalid, "a 3MF project carries its own settings and placement. "+
+				"Name a saved profile to slice it with that profile")
 		}
 	case ".stl":
 		if _, found := m.deps.STLProfiles[request.Profile]; !found {
@@ -444,13 +454,26 @@ func (m *Manager) checkSourceFormat(source Source, request Request) error {
 		if !request.Selection.Whole() {
 			return refuse(CodeInvalid, "an STL file has no setup, bed or item selection")
 		}
-		if request.Settings != nil {
-			if err := request.Settings.Check(); err != nil {
-				return refuse(CodeInvalid, "%s", strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": "))
-			}
-		}
+
+		return m.checkProfile(request)
 	default:
 		return refuse(CodeNotAProject, "%s is not a .3mf or .stl file", source.Name())
+	}
+
+	return nil
+}
+
+// checkProfile holds a job that slices with a saved profile to that profile
+// and to the bounds of its settings.
+func (m *Manager) checkProfile(request Request) error {
+	if _, found := m.deps.STLProfiles[request.Profile]; !found {
+		return refuse(CodeInvalid, "choose a saved STL profile")
+	}
+
+	if request.Settings != nil {
+		if err := request.Settings.Check(); err != nil {
+			return refuse(CodeInvalid, "%s", strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": "))
+		}
 	}
 
 	return nil

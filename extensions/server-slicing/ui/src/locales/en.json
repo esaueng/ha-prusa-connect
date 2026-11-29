@@ -33,6 +33,7 @@
   "error.server-slicing/QUEUE_FULL": "Too many jobs are waiting",
   "error.server-slicing/REFRESH_TOO_SOON": "The release list was read a moment ago",
   "error.server-slicing/SELECTION_INVALID": "The project has no such bed or object",
+  "error.server-slicing/SETTING_INVALID": "An object has a setting PrusaSlicer does not read",
   "error.server-slicing/SLICER_FAILED": "PrusaSlicer stopped with an error",
   "error.server-slicing/SLICER_TOO_OLD": "The chosen slicer is older than the project",
   "error.server-slicing/SOURCE_DENIED": "Reading the project is not allowed",

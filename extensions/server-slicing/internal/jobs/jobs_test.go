@@ -1,6 +1,7 @@
 package jobs_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -992,5 +993,433 @@ func TestALongOutputNameFitsThePrinter(t *testing.T) {
 			strings.Contains(name, "..") {
 			t.Fatalf("a %d-byte stem gave %q, %d bytes", len(stem), name, len(name))
 		}
+	}
+}
+
+// twoObjects is a plate as the Slicing page writes it: two cubes with their
+// own infill, and a modifier with its own walls in the second.
+func twoObjects(t *testing.T, edit func(*fixture.Plate)) []byte {
+	t.Helper()
+
+	cube := fixture.Box{Max: [3]float64{20, 20, 10}}
+	plate := fixture.Plate{Mode: "text", Objects: []fixture.Object{
+		{Name: "Sparse", Solid: []fixture.Box{cube}, At: [2]float64{60, 100},
+			Settings: map[string]string{"fill_density": "10%"}},
+		{Name: "Dense", Solid: []fixture.Box{cube}, At: [2]float64{120, 100},
+			Settings: map[string]string{"fill_density": "60%", "fill_pattern": "gyroid"},
+			Volumes: []fixture.Volume{{Name: "Walls", Type: "ParameterModifier",
+				Box:      fixture.Box{Min: [3]float64{0, 0, 5}, Max: [3]float64{20, 20, 10}},
+				Settings: map[string]string{"perimeters": "5"}}}},
+	}}
+
+	if edit != nil {
+		edit(&plate)
+	}
+
+	data, err := plate.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+func TestAProjectWithAProfileIsSlicedWithItsObjectsSettings(t *testing.T) {
+	t.Parallel()
+
+	const profile = "layer_height = 0.15\nfill_density = 20%\nfilament_type = PETG\ngcode_label_objects = disabled\n"
+	type ran struct{ input, config string }
+	runs := make(chan ran, 1)
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": profile},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			config, err := os.ReadFile(spec.Config)
+			if err != nil {
+				return runner.Result{}, err
+			}
+			runs <- ran{input: spec.Input, config: string(config)}
+
+			return labelledGcode(spec, "Sparse", "Dense")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, nil))
+
+	for name, refused := range map[string]jobs.Request{
+		"an unknown profile": {By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "pla"},
+		"a bed of its own": {By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+			Selection: project.Selection{Bed: 1}},
+	} {
+		_, err := w.manager.Submit(t.Context(), refused)
+		var refusal *jobs.RefusalError
+		if !errors.As(err, &refusal) || refusal.Code != jobs.CodeInvalid {
+			t.Errorf("%s: Submit answered %v, want %s", name, err, jobs.CodeInvalid)
+		}
+	}
+
+	w.manager.Start(t.Context())
+	infill := 15
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg", KeepPlacement: true,
+		Settings: &settings.PrintSettings{InfillPercent: &infill},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := w.wait(t, queued.ID)
+	if done.State != jobs.Done || !strings.HasSuffix(done.Result.Path, "plate-petg.gcode") {
+		t.Fatalf("the job ended as %s %+v %+v", done.State, done.Error, done.Result)
+	}
+
+	got := <-runs
+	if filepath.Ext(got.input) != ".3mf" {
+		t.Errorf("the slicer read %s, and it reads the project", got.input)
+	}
+
+	want := "layer_height = 0.15\nfill_density = 15%\nfilament_type = PETG\ngcode_label_objects = firmware\n"
+	if got.config != want {
+		t.Errorf("the slicer read the profile\n%s\nwant\n%s", got.config, want)
+	}
+}
+
+func TestAProjectSettingPrusaSlicerDoesNotReadFailsTheJob(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		edit func(*fixture.Plate)
+		want string
+	}{
+		{"a misspelt setting", func(p *fixture.Plate) {
+			p.Objects[0].Settings = map[string]string{"fill_densty": "10%"}
+		}, `the object "Sparse": PrusaSlicer 2.9.2 has no setting "fill_densty"`},
+		{"a value out of bounds", func(p *fixture.Plate) {
+			p.Objects[1].Settings["fill_density"] = "160%"
+		}, `the object "Dense": fill_density is from 0 to 100`},
+		{"an object setting on a modifier", func(p *fixture.Plate) {
+			p.Objects[1].Volumes[0].Settings = map[string]string{"layer_height": "0.1"}
+		}, `the object "Dense / Walls": layer_height is a setting of the whole object`},
+		{"settings on a support blocker", func(p *fixture.Plate) {
+			p.Objects[1].Volumes[0].Type = "SupportBlocker"
+		}, `the SupportBlocker "Walls" of the object "Dense" has settings`},
+		{"a printer setting", func(p *fixture.Plate) {
+			p.Objects[0].Settings = map[string]string{"bed_temperature": "110"}
+		}, `has no setting "bed_temperature"`},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := setUp(t, jobs.Deps{STLProfiles: map[string]string{"petg": "filament_type = PETG\n"}})
+			w.shelf.put("plate.3mf", twoObjects(t, c.edit))
+			w.manager.Start(t.Context())
+
+			queued, err := w.manager.Submit(t.Context(), jobs.Request{
+				By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			done := w.wait(t, queued.ID)
+			if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSettingInvalid ||
+				!strings.Contains(done.Error.Message, c.want) {
+				t.Fatalf("the job ended as %s %+v, and it fails with %s: %s",
+					done.State, done.Error, jobs.CodeSettingInvalid, c.want)
+			}
+		})
+	}
+}
+
+// footprints are where twoObjects puts each object on the bed.
+var footprints = map[string][2]float64{"Sparse": {60, 100}, "Dense": {120, 100}}
+
+// labelledGcode writes a text G-code that labels the objects named, each
+// with its footprint as twoObjects puts it, as PrusaSlicer labels them.
+func labelledGcode(spec runner.Spec, names ...string) (runner.Result, error) {
+	return shiftedGcode(spec, 0, names...)
+}
+
+// shiftedGcode is labelledGcode with every outline moved shift mm in X, as a
+// negative volume or a modifier moves the outline PrusaSlicer labels.
+func shiftedGcode(spec runner.Spec, shift float64, names ...string) (runner.Result, error) {
+	objects := make([]string, 0, len(names))
+
+	for _, name := range names {
+		at := footprints[name]
+		at[0] += shift
+		objects = append(objects, fmt.Sprintf(`{"name":%q,"polygon":[[%g,%g],[%g,%g],[%g,%g],[%g,%g]]}`, name,
+			at[0]+20, at[1]+20, at[0], at[1]+20, at[0], at[1], at[0]+20, at[1]))
+	}
+
+	data := []byte("; generated by PrusaSlicer\nG28\n; objects_info = {\"objects\":[" +
+		strings.Join(objects, ",") + "]}\n")
+	out := filepath.Join(filepath.Dir(spec.Config), "result.gcode")
+
+	return runner.Result{Output: out, Size: int64(len(data)), Format: runner.Text}, os.WriteFile(out, data, 0o600)
+}
+
+// The project a job with a saved profile slices holds the objects and their
+// own settings, and none of the project's own: its print settings, its bed
+// and its custom G-code would otherwise reach the slicer for each key the
+// profile leaves out.
+func TestAProfileJobSlicesTheObjectsAloneWithTheProfile(t *testing.T) {
+	t.Parallel()
+
+	entries := make(chan []string, 1)
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			archive, err := zip.OpenReader(spec.Input)
+			if err != nil {
+				return runner.Result{}, err
+			}
+
+			names := make([]string, 0, len(archive.File))
+			for _, f := range archive.File {
+				names = append(names, f.Name)
+			}
+
+			_ = archive.Close() // read-only
+			slices.Sort(names)
+			entries <- names
+
+			return labelledGcode(spec, "Sparse", "Dense")
+		},
+	})
+	// The project's own bed is 100 mm wide, and Dense stands at X 120 to 140:
+	// on the profile's bed, and off the project's.
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.Extra = []fixture.Entry{
+			{Name: "Metadata/Slic3r_PE.config", Body: "; temperature = 205\n" +
+				"; bed_shape = 0x0,100x0,100x100,0x100\n; start_gcode = M117 FROM THE PROJECT\n"},
+			{Name: "Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml", Body: `<?xml version="1.0"?>` +
+				`<custom_gcodes_per_print_z><code print_z="2" type="4" extruder="1" color="" ` +
+				`extra="" gcode="M117 EMBEDDED"/><mode value="SingleExtruder"/></custom_gcodes_per_print_z>`},
+			{Name: "Metadata/Prusa_Slicer_layer_config_ranges.xml", Body: "<objects/>"},
+		}
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done := w.wait(t, queued.ID); done.State != jobs.Done || len(done.Result.Objects) != 2 {
+		t.Fatalf("the job ended as %s %+v %+v", done.State, done.Error, done.Result)
+	}
+
+	want := []string{"3D/3dmodel.model", "Metadata/Slic3r_PE_model.config", "[Content_Types].xml", "_rels/.rels"}
+	if got := <-entries; !slices.Equal(got, want) {
+		t.Fatalf("the slicer read a project of %v, and it reads %v", got, want)
+	}
+}
+
+// PrusaSlicer leaves out an object that stands outside the profile's print
+// volume and writes the rest. The job says so and fails.
+func TestAProfileJobFailsWhenTheGcodeLeavesAnObjectOut(t *testing.T) {
+	t.Parallel()
+
+	for name, labelled := range map[string][]string{"one left out": {"Sparse"}, "none labelled": {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			w := setUp(t, jobs.Deps{
+				STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+				Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+					return labelledGcode(spec, labelled...)
+				},
+			})
+			w.shelf.put("plate.3mf", twoObjects(t, nil))
+			w.manager.Start(t.Context())
+
+			queued, err := w.manager.Submit(t.Context(), jobs.Request{
+				By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			done := w.wait(t, queued.ID)
+			if done.State != jobs.Failed || done.Error == nil || !strings.Contains(done.Error.Message, `"Dense"`) {
+				t.Fatalf("the job ended as %s %+v, and it fails naming Dense", done.State, done.Error)
+			}
+		})
+	}
+}
+
+func TestAProfileJobRefusesAnObjectMarkedNotToPrint(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			return labelledGcode(spec, "Sparse")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) { p.Objects[1].Unprintable = true }))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := w.wait(t, queued.ID)
+	if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSelection ||
+		!strings.Contains(done.Error.Message, `"Dense" is marked not to print`) {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+}
+
+// PrusaSlicer names each label after its object, and the outline it labels
+// moves with a negative volume or a modifier. A job matches the labels by
+// name, so an outline moved 5 mm still accounts for its object, and an
+// object of modifiers alone, which prints nothing and has no label, is not
+// looked for.
+func TestAProfileJobMatchesTheLabelsByName(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			return shiftedGcode(spec, 5, "Sparse", "Dense")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.Objects[1].Volumes = append(p.Objects[1].Volumes, fixture.Volume{Name: "Cut", Type: "NegativeVolume",
+			Box: fixture.Box{Min: [3]float64{-1, -1, -1}, Max: [3]float64{10, 21, 11}}})
+		p.Objects = append(p.Objects, fixture.Object{Name: "Region", At: [2]float64{180, 100},
+			Volumes: []fixture.Volume{{Name: "Only", Type: "ParameterModifier",
+				Box: fixture.Box{Max: [3]float64{10, 10, 10}}, Settings: map[string]string{"perimeters": "4"}}}})
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done := w.wait(t, queued.ID); done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+}
+
+// PrusaSlicer reads each metadata entry of the model config by its type
+// attribute, wherever the entry stands. An entry hidden inside an element
+// that a reader following the nesting skips still reaches the check.
+func TestAProfileJobChecksASettingHiddenInTheModelConfig(t *testing.T) {
+	t.Parallel()
+
+	ran := false
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			ran = true
+
+			return labelledGcode(spec, "Sparse", "Dense")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.EditConfig = func(config string) string {
+			return strings.Replace(config, "</object>",
+				`<hidden><metadata type="object" key="start_gcode" value="M117 HIDDEN"/></hidden></object>`, 1)
+		}
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := w.wait(t, queued.ID)
+	if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSettingInvalid ||
+		!strings.Contains(done.Error.Message, "start_gcode") || ran {
+		t.Fatalf("the job ended as %s %+v, ran %v, and it fails on start_gcode before the slicer runs",
+			done.State, done.Error, ran)
+	}
+}
+
+// rawLabels writes a text G-code whose objects_info names the objects as
+// given, unescaped, as PrusaSlicer writes them.
+func rawLabels(spec runner.Spec, names ...string) (runner.Result, error) {
+	objects := make([]string, 0, len(names))
+	for _, name := range names {
+		objects = append(objects, `{"name":"`+name+`","polygon":[[0,0],[1,0],[1,1]]}`)
+	}
+
+	data := []byte("; generated by PrusaSlicer\nG28\n; objects_info = {\"objects\":[" +
+		strings.Join(objects, ",") + "]}\n")
+	out := filepath.Join(filepath.Dir(spec.Config), "result.gcode")
+
+	return runner.Result{Output: out, Size: int64(len(data)), Format: runner.Text}, os.WriteFile(out, data, 0o600)
+}
+
+// PrusaSlicer names its labels in its own way: an object with no name is
+// prepared_1, and a backslash in a name is written as it is. A job counts
+// the labels and never compares the names, and fails only when the G-code
+// labels fewer copies than the project prints.
+func TestAProfileJobCountsTheLabels(t *testing.T) {
+	t.Parallel()
+
+	cube := fixture.Box{Max: [3]float64{20, 20, 10}}
+	plate := func(p *fixture.Plate) {
+		p.Objects = []fixture.Object{
+			{Name: "", Solid: []fixture.Box{cube}, At: [2]float64{10, 10}},
+			{Name: `Bracket\tab`, Solid: []fixture.Box{cube}, At: [2]float64{40, 10}},
+			{Name: "Twin", Solid: []fixture.Box{cube}, At: [2]float64{70, 10}},
+			{Name: "Twin", Solid: []fixture.Box{cube}, At: [2]float64{100, 10}},
+		}
+	}
+
+	cases := []struct {
+		name   string
+		labels []string
+		fails  bool
+	}{
+		{"every object, named PrusaSlicer's way", []string{"prepared_1", `Bracket\tab`, "Twin", "Twin"}, false},
+		{"one object left out", []string{"prepared_1", `Bracket\tab`, "Twin"}, true},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := setUp(t, jobs.Deps{
+				STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+				Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+					return rawLabels(spec, c.labels...)
+				},
+			})
+			w.shelf.put("plate.3mf", twoObjects(t, plate))
+			w.manager.Start(t.Context())
+
+			queued, err := w.manager.Submit(t.Context(), jobs.Request{
+				By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			done := w.wait(t, queued.ID)
+			switch {
+			case !c.fails && done.State != jobs.Done:
+				t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+			case c.fails && (done.State != jobs.Failed || done.Error.Code != jobs.CodeSelection ||
+				!strings.Contains(done.Error.Message, "labels 3 of the project's 4 objects")):
+				t.Fatalf("the job ended as %s %+v, and it fails on 3 labels of 4", done.State, done.Error)
+			}
+		})
 	}
 }

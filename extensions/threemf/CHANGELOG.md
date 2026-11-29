@@ -4,6 +4,13 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.14 - 2026-11-28
+
+### Added
+
+- `ModelSettings` reads each metadata entry by its type, wherever it stands in the file, as PrusaSlicer does. It reads the settings a PrusaSlicer 2 project gives each object and each part of an object, from every entry PrusaSlicer takes for its model config. A caller checks them before the slicer runs, because PrusaSlicer stops reading a project at a setting it does not know.
+- `GeometryOnly` writes a copy of a project that holds its models and `Slic3r_PE_model.config` alone, for a slicer that takes its settings from elsewhere. The project's print settings, bed, custom G-code and layer ranges are left out. It keeps the root model `_rels/.rels` names, and writes the model config again with each entry where PrusaSlicer applies it.
+
 ## 0.1.13 - 2026-11-21
 
 ### Added

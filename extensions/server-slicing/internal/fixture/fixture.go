@@ -5,7 +5,10 @@ package fixture
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"fmt"
+	"html"
+	"slices"
 	"strings"
 )
 
@@ -147,3 +150,235 @@ const relationships = `<?xml version="1.0" encoding="UTF-8"?>` +
 	`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
 	`<Relationship Target="/3D/3dmodel.model" Id="rel-1" ` +
 	`Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`
+
+// Box is a box between two corners, in millimetres.
+type Box struct {
+	Min, Max [3]float64
+}
+
+// Volume is one part of a Plate object beside its solid: a modifier, a
+// negative volume or a support tool, as PrusaSlicer names its type.
+type Volume struct {
+	Name     string
+	Type     string
+	Box      Box
+	Settings map[string]string
+}
+
+// Object is one object of a Plate. Its solid is the boxes of its model part,
+// in the object's own coordinates, and At moves it on the bed.
+type Object struct {
+	Name     string
+	Solid    []Box
+	At       [2]float64
+	Settings map[string]string
+	Volumes  []Volume
+	// Unprintable marks the object's build item as one the slicer leaves out.
+	Unprintable bool
+}
+
+// Entry is one more file of a Plate's archive, such as a project's own
+// Metadata/Slic3r_PE.config.
+type Entry struct {
+	Name, Body string
+}
+
+// Plate is a project in the shape the Slicing page writes: one object per
+// part of the plate, each with its own settings and volumes, and no
+// Slic3r_PE.config, as the saved profile gives the rest.
+type Plate struct {
+	Objects []Object
+	// Mode is the stand-in slicer's word, as in Project.
+	Mode string
+	// Extra are files written into the archive after the plate's own.
+	Extra []Entry
+	// EditConfig changes the Slic3r_PE_model.config the plate writes, for a
+	// test that needs one no slicer writes.
+	EditConfig func(string) string
+	// ModelName is the root model's entry, which _rels/.rels names. Empty is
+	// 3D/3dmodel.model.
+	ModelName string
+}
+
+// Bytes writes the plate as a 3MF file.
+func (p Plate) Bytes() ([]byte, error) {
+	var (
+		buffer    bytes.Buffer
+		resources strings.Builder
+		build     strings.Builder
+		config    strings.Builder
+	)
+
+	config.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n<config>\n")
+
+	for at, object := range p.Objects {
+		id := at + 1
+		mesh := &meshWriter{}
+		volumes := make([][2]int, 0, 1+len(object.Volumes))
+
+		first := mesh.triangles
+		for _, box := range object.Solid {
+			mesh.box(box)
+		}
+
+		// An object of modifiers alone has no model part.
+		if len(object.Solid) > 0 {
+			volumes = append(volumes, [2]int{first, mesh.triangles - 1})
+		}
+
+		for _, volume := range object.Volumes {
+			first = mesh.triangles
+			mesh.box(volume.Box)
+			volumes = append(volumes, [2]int{first, mesh.triangles - 1})
+		}
+
+		fmt.Fprintf(&resources, `<object id="%d" type="model"><mesh><vertices>%s</vertices>`+
+			`<triangles>%s</triangles></mesh></object>`, id, mesh.vertices.String(), mesh.faces.String())
+		printable := 1
+		if object.Unprintable {
+			printable = 0
+		}
+
+		fmt.Fprintf(&build, `<item objectid="%d" transform="1 0 0 0 1 0 0 0 1 %g %g 0" printable="%d"/>`,
+			id, object.At[0], object.At[1], printable)
+
+		writeObjectConfig(&config, id, object, volumes, len(object.Solid) > 0)
+	}
+
+	config.WriteString("</config>\n")
+
+	model := `<?xml version="1.0" encoding="UTF-8"?>` +
+		`<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ` +
+		`xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">` +
+		`<metadata name="slic3rpe:Version3mf">1</metadata><metadata name="Application">Prusa Connect</metadata>` +
+		`<resources>` + resources.String() + `</resources><build>` + build.String() + `</build></model>`
+
+	writer := zip.NewWriter(&buffer)
+
+	modelConfig := p.editedConfig(config.String())
+
+	modelName := cmp.Or(p.ModelName, "3D/3dmodel.model")
+
+	entries := []Entry{
+		{"[Content_Types].xml", contentTypes},
+		{"_rels/.rels", strings.Replace(relationships, "/3D/3dmodel.model", "/"+modelName, 1)},
+		{modelName, model},
+		{"Metadata/Slic3r_PE_model.config", modelConfig},
+	}
+
+	for _, entry := range append(entries, p.Extra...) {
+		file, err := writer.Create(entry.Name)
+		if err != nil {
+			return nil, err
+		}
+
+		if _, err = file.Write([]byte(entry.Body)); err != nil {
+			return nil, err
+		}
+	}
+
+	if p.Mode != "" {
+		marker, err := writer.CreateHeader(&zip.FileHeader{Name: "Metadata/mode.txt", Method: zip.Store})
+		if err != nil {
+			return nil, err
+		}
+
+		if _, err = marker.Write([]byte("mode:" + p.Mode)); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+
+	return buffer.Bytes(), nil
+}
+
+// editedConfig is the model config after the plate's EditConfig, if any.
+func (p Plate) editedConfig(config string) string {
+	if p.EditConfig == nil {
+		return config
+	}
+
+	return p.EditConfig(config)
+}
+
+// writeObjectConfig writes one object of Slic3r_PE_model.config: its name
+// and settings, then each volume with the run of triangles it takes.
+func writeObjectConfig(config *strings.Builder, id int, object Object, volumes [][2]int, solid bool) {
+	fmt.Fprintf(config, " <object id=\"%d\" instances_count=\"1\">\n", id)
+	writeMeta(config, "object", map[string]string{"name": object.Name})
+	writeMeta(config, "object", object.Settings)
+
+	first := 0
+	if solid {
+		first = 1
+	}
+
+	for v, run := range volumes {
+		name, kind, settings := object.Name, "ModelPart", map[string]string(nil)
+		if v >= first {
+			volume := object.Volumes[v-first]
+			name, kind, settings = volume.Name, volume.Type, volume.Settings
+		}
+
+		fmt.Fprintf(config, "  <volume firstid=\"%d\" lastid=\"%d\">\n", run[0], run[1])
+		writeMeta(config, "volume", map[string]string{"name": name, "volume_type": kind})
+		writeMeta(config, "volume", settings)
+		config.WriteString("  </volume>\n")
+	}
+
+	config.WriteString(" </object>\n")
+}
+
+// writeMeta writes one metadata line per key, in the order of the keys.
+func writeMeta(out *strings.Builder, kind string, values map[string]string) {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+
+	slices.Sort(keys)
+
+	indent := " "
+	if kind == "volume" {
+		indent = "  "
+	}
+
+	for _, key := range keys {
+		fmt.Fprintf(out, "%s <metadata type=\"%s\" key=\"%s\" value=\"%s\"/>\n",
+			indent, kind, html.EscapeString(key), html.EscapeString(values[key]))
+	}
+}
+
+// meshWriter collects the boxes of one object into one mesh, as PrusaSlicer
+// keeps every volume of an object in the object's single mesh.
+type meshWriter struct {
+	vertices, faces strings.Builder
+	count           int
+	triangles       int
+}
+
+func (m *meshWriter) box(b Box) {
+	base := m.count
+
+	for _, z := range []float64{b.Min[2], b.Max[2]} {
+		for _, y := range []float64{b.Min[1], b.Max[1]} {
+			for _, x := range []float64{b.Min[0], b.Max[0]} {
+				fmt.Fprintf(&m.vertices, `<vertex x="%g" y="%g" z="%g"/>`, x, y, z)
+			}
+		}
+	}
+
+	m.count += 8
+
+	for _, tri := range [][3]int{
+		{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+		{2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5},
+	} {
+		fmt.Fprintf(&m.faces, `<triangle v1="%d" v2="%d" v3="%d"/>`, base+tri[0], base+tri[1], base+tri[2])
+	}
+
+	m.triangles += 12
+}
