@@ -8,7 +8,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/server-slicing/internal/presets"
 )
@@ -518,4 +520,109 @@ func sameFile(t *testing.T, a, b string) bool {
 	}
 
 	return os.SameFile(first, second)
+}
+
+// appImage writes a stand-in AppImage that unpacks a bundle of the vendor
+// version given, after a pause, and counts its runs.
+func appImage(t *testing.T, dir, version string, pause string) (string, string) {
+	t.Helper()
+
+	count := filepath.Join(dir, "runs")
+	bundle := filepath.Join(dir, "bundle-"+version+".ini")
+
+	if err := os.WriteFile(bundle, []byte("[vendor]\nname = Test Vendor\nconfig_version = "+version+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	binary := filepath.Join(dir, "prusa-slicer")
+	script := "#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 2\necho run >> '" + count + "'\nsleep " + pause + "\n" +
+		"mkdir -p squashfs-root/usr/resources/profiles\ncp '" + bundle + "' squashfs-root/usr/resources/profiles/" +
+		presets.VendorFile + "\n"
+
+	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	return binary, count
+}
+
+func TestAnAppImageReplacedAtItsPathIsUnpackedAgain(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in AppImage is a shell script")
+	}
+
+	dir := t.TempDir()
+	library := &presets.Library{Dir: filepath.Join(dir, "bundles")}
+	binary, _ := appImage(t, dir, "1.0.0", "0")
+
+	first, err := library.Bundle(t.Context(), binary, []string{"--appimage-extract-and-run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A newer release installed over the old one, at the same path.
+	_, _ = appImage(t, dir, "2.0.0", "0.01")
+	later := time.Now().Add(time.Minute)
+
+	if err = os.Chtimes(binary, later, later); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := library.Bundle(t.Context(), binary, []string{"--appimage-extract-and-run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first.Version != "1.0.0" || second.Version != "2.0.0" {
+		t.Fatalf("the bundles are %s and %s, and the AppImage was replaced by 2.0.0", first.Version, second.Version)
+	}
+}
+
+func TestRequestsAtOnceUnpackAnAppImageOnce(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in AppImage is a shell script")
+	}
+
+	dir := t.TempDir()
+	library := &presets.Library{Dir: filepath.Join(dir, "bundles")}
+	binary, count := appImage(t, dir, "1.0.0", "0.3")
+
+	const requests = 8
+
+	errs := make(chan error, requests)
+
+	var wait sync.WaitGroup
+
+	for range requests {
+		wait.Go(func() {
+			bundle, err := library.Bundle(t.Context(), binary, []string{"--appimage-extract-and-run"})
+			if err == nil && bundle.Version != "1.0.0" {
+				err = errors.New("the bundle is of another version")
+			}
+
+			errs <- err
+		})
+	}
+
+	wait.Wait()
+	close(errs)
+
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runs, err := os.ReadFile(count)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := strings.Count(string(runs), "run"); n != 1 {
+		t.Errorf("the AppImage ran %d times for %d requests at once, and once unpacks it", n, requests)
+	}
 }

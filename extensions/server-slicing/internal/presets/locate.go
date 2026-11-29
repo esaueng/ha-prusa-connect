@@ -124,6 +124,9 @@ type Library struct {
 
 	mu   sync.Mutex
 	held map[string]cached
+	// unpacking is held while an AppImage is unpacked, so two first
+	// requests never unpack into one folder.
+	unpacking sync.Mutex
 }
 
 type cached struct {
@@ -137,14 +140,9 @@ type cached struct {
 func (l *Library) Bundle(ctx context.Context, binary string, args []string) (*Bundle, error) {
 	path, found := Locate(binary)
 	if !found && slices.Contains(args, "--appimage-extract-and-run") && l.Dir != "" {
-		sum := sha256.Sum256([]byte(binary))
-		dir := filepath.Join(l.Dir, hex.EncodeToString(sum[:8]))
-
 		var err error
-		if path, found = extracted(dir); !found {
-			if path, err = l.extract(ctx, binary, dir); err != nil {
-				return nil, err
-			}
+		if path, err = l.unpacked(ctx, binary); err != nil {
+			return nil, err
 		}
 	} else if !found {
 		return nil, fmt.Errorf("%w: no profiles/%s beside %s", ErrNoBundle, VendorFile, filepath.Base(binary))
@@ -153,12 +151,60 @@ func (l *Library) Bundle(ctx context.Context, binary string, args []string) (*Bu
 	return l.read(path)
 }
 
-func (l *Library) extract(ctx context.Context, binary, dir string) (string, error) {
-	if err := os.RemoveAll(dir); err != nil {
+// unpacked answers the bundle of an AppImage, unpacked once. The folder is
+// named by the AppImage's path, size and time, so an AppImage replaced at
+// the same path is unpacked again. It is unpacked into a folder of its own
+// and renamed into place whole, so no request reads half of it.
+func (l *Library) unpacked(ctx context.Context, binary string) (string, error) {
+	info, err := os.Stat(binary)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNoBundle, err)
+	}
+
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d", binary, info.Size(), info.ModTime().UnixNano()))
+	dir := filepath.Join(l.Dir, hex.EncodeToString(sum[:8]))
+
+	if path, found := extracted(dir); found {
+		return path, nil
+	}
+
+	l.unpacking.Lock()
+	defer l.unpacking.Unlock()
+
+	if path, found := extracted(dir); found {
+		return path, nil
+	}
+
+	if err = os.MkdirAll(l.Dir, 0o750); err != nil {
+		return "", fmt.Errorf("make the folder for the vendor bundles: %w", err)
+	}
+
+	work, err := os.MkdirTemp(l.Dir, "unpacking-")
+	if err != nil {
+		return "", fmt.Errorf("make the folder for the vendor bundle: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(work) }() // what is left when the rename did not take it
+
+	if _, err = Extract(ctx, binary, work); err != nil {
+		return "", err
+	}
+
+	// A folder left by a run that stopped halfway is replaced.
+	if err = os.RemoveAll(dir); err != nil {
 		return "", fmt.Errorf("clear the folder for the vendor bundle: %w", err)
 	}
 
-	return Extract(ctx, binary, dir)
+	if err = os.Rename(work, dir); err != nil {
+		return "", fmt.Errorf("keep the vendor bundle: %w", err)
+	}
+
+	path, found := extracted(dir)
+	if !found {
+		return "", fmt.Errorf("%w: the AppImage holds no profiles/%s", ErrNoBundle, VendorFile)
+	}
+
+	return path, nil
 }
 
 func (l *Library) read(path string) (*Bundle, error) {
