@@ -1,7 +1,12 @@
 // A part's true outline on the bed, and Arrange by it: an L-shaped part
 // leaves its corner free, so a cube fits in it, a bar too long for the bed
 // fits once it may be turned, and no two arranged parts ever meet.
-import { BoxGeometry, type BufferGeometry, Vector3 } from 'three';
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  TorusGeometry,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { ARRANGE_GAP_MM } from './arrange';
@@ -289,3 +294,56 @@ const nearestGap = (parts: readonly Part[]): number => {
   });
   return nearest;
 };
+
+describe('the overlap warning on large parts', () => {
+  /** A ring lying flat: 17,408 triangles, `radius` to the middle of its tube. */
+  const ring = (radius: number): BufferGeometry => {
+    const torus = new TorusGeometry(radius, 5, 64, 136);
+    for (const name of Object.keys(torus.attributes))
+      if (name !== 'position') torus.deleteAttribute(name);
+    return torus.toNonIndexed().translate(125, 105, 5);
+  };
+
+  const nested = (): Plate => {
+    const plate = new Plate(() => ({
+      min_x: 0,
+      min_y: 0,
+      max_x: 250,
+      max_y: 210,
+      height: 100,
+    }));
+    // The inner ring reaches 24.5 mm from the middle and the outer ring's
+    // hole 25 mm, so their outlines share cells and their shadows do not.
+    for (const geometry of [ring(30), ring(19.5)])
+      plate.add({ parts: [{ geometry }], preservePlacement: true }, 'ring.stl');
+    return plate;
+  };
+
+  it('reads two nested rings of 17,000 triangles quickly, and finds no overlap', () => {
+    const plate = nested();
+    const id = plate.parts[1]?.id ?? '';
+    expect(plate.overlapping).toEqual([]);
+    const started = performance.now();
+    plate.place(id, { x: 125.3 });
+    expect(plate.overlapping).toEqual([]);
+    plate.place(id, { x: 126 });
+    expect(plate.overlapping).toHaveLength(2);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it('waits for a drag to end before it reads the overlap again', () => {
+    const plate = nested();
+    const id = plate.parts[1]?.id ?? '';
+    plate.press(id, false);
+    plate.beginMove();
+    const started = performance.now();
+    for (let step = 1; step <= 20; step += 1) {
+      plate.moveBy(step * 0.1, 0);
+      // The warning is the plate's as it was when the drag began.
+      expect(plate.overlapping).toEqual([]);
+    }
+    expect(performance.now() - started).toBeLessThan(200);
+    plate.endMove();
+    expect(plate.overlapping).toHaveLength(2);
+  });
+});

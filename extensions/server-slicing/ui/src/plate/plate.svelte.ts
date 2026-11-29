@@ -323,13 +323,22 @@ export class Plate {
       .filter((part) => !bed || !insideBed(part, bed))
       .map((part) => part.id);
   });
+  /**
+   * The parts as they stand while no drag is open. The overlap warning reads
+   * the triangles of the parts, too slow to run on every step of a drag, so
+   * it waits for the drag to end.
+   */
+  #resting = $state.raw<readonly Part[]>([]);
   #overlapping = $derived.by(() => {
-    const parts = this.#parts;
-    return parts
-      .filter((part) =>
-        parts.some((other) => other !== part && collide(part, other)),
-      )
-      .map((part) => part.id);
+    const parts = this.#resting;
+    const hit = parts.map(() => false);
+    for (const [at, part] of parts.entries())
+      for (const [other, them] of parts.slice(at + 1).entries())
+        if (collide(part, them)) {
+          hit[at] = true;
+          hit[at + 1 + other] = true;
+        }
+    return parts.filter((_, at) => hit[at]).map((part) => part.id);
   });
   #gesture: { before: readonly Part[]; modifier?: ModifierRef } | undefined;
   #revision = $state(0);
@@ -821,6 +830,7 @@ export class Plate {
     // A drag that ends where it began changes nothing, whatever it passed.
     if (gesture && !samePlate(this.#parts, gesture.before))
       this.#push(gesture.before);
+    if (this.#resting !== this.#parts) this.#resting = this.#parts;
   }
 
   /**
@@ -1397,6 +1407,7 @@ export class Plate {
     for (const mesh of this.#meshes) mesh.dispose();
     this.#meshes.length = 0;
     this.#parts = [];
+    this.#resting = [];
     this.#history = [];
     this.#future = [];
     this.#selected = [];
@@ -1407,6 +1418,7 @@ export class Plate {
   /** Puts back a plate Undo or Redo kept, and the selection of what is on it. */
   #restore(parts: readonly Part[]): void {
     this.#setParts(parts);
+    if (this.#resting !== this.#parts) this.#resting = this.#parts;
     const present = parts.map((part) => part.id);
     const kept = this.#selected.filter((id) => present.includes(id));
     if (kept.length !== this.#selected.length) this.#selected = kept;
@@ -1507,6 +1519,7 @@ export class Plate {
     if (samePlate(parts, this.#parts)) return;
     this.#parts = parts;
     this.#revision += 1;
+    if (!this.#gesture) this.#resting = parts;
   }
 
   /** Records a step for Undo. A new step ends what Redo could bring back. */

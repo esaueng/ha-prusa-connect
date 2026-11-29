@@ -266,8 +266,52 @@ export const shadowsMeet = (
   };
   const mine = near(first, a);
   const theirs = near(second, b);
-  return mine.some((tri) => theirs.some((that) => !separates(tri, that)));
+  if (mine.length === 0 || theirs.length === 0) return false;
+  // The other's triangles in a grid over the shared area, so each triangle
+  // is tested only against those in the cells it reaches.
+  const across = Math.max(1, Math.ceil(Math.sqrt(theirs.length)));
+  const columns = Math.min(BUCKETS, across);
+  const rows = Math.min(BUCKETS, across);
+  const width = (maxX - minX) / columns;
+  const height = (maxY - minY) / rows;
+  const cellsOf = (
+    tri: readonly number[],
+  ): [number, number, number, number] => {
+    const xs = [tri[0] ?? 0, tri[2] ?? 0, tri[4] ?? 0];
+    const ys = [tri[1] ?? 0, tri[3] ?? 0, tri[5] ?? 0];
+    const clamp = (value: number, most: number): number =>
+      Math.min(most - 1, Math.max(0, Math.floor(value)));
+    return [
+      clamp((Math.min(...xs) - minX) / width, columns),
+      clamp((Math.max(...xs) - minX) / width, columns),
+      clamp((Math.min(...ys) - minY) / height, rows),
+      clamp((Math.max(...ys) - minY) / height, rows),
+    ];
+  };
+  const buckets: number[][] = Array.from({ length: columns * rows }, () => []);
+  theirs.forEach((tri, index) => {
+    const [left, right, low, high] = cellsOf(tri);
+    for (let row = low; row <= high; row += 1)
+      for (let column = left; column <= right; column += 1)
+        buckets[row * columns + column]?.push(index);
+  });
+  const tested = new Int32Array(theirs.length).fill(-1);
+  for (const [index, tri] of mine.entries()) {
+    const [left, right, low, high] = cellsOf(tri);
+    for (let row = low; row <= high; row += 1)
+      for (let column = left; column <= right; column += 1)
+        for (const other of buckets[row * columns + column] ?? []) {
+          if (tested[other] === index) continue;
+          tested[other] = index;
+          const that = theirs[other];
+          if (that && !separates(tri, that)) return true;
+        }
+  }
+  return false;
 };
+
+/** The most cells a side of the grid the overlap test buckets triangles in. */
+const BUCKETS = 128;
 
 /** The outline grown by `by` cells on every side, a square at each corner. */
 export const grown = (outline: Outline, by: number): Outline => {
