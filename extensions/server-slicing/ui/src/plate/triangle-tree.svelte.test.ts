@@ -148,7 +148,7 @@ describe('the triangle tree', () => {
     expect(treeOf(geometry)).not.toBe(first);
   });
 
-  it('builds the tree of two million triangles in well under a second', () => {
+  it('builds the tree of two million triangles in under two seconds', () => {
     const big = new SphereGeometry(50, 1000, 1000);
     const started = performance.now();
     const tree = buildTree(big);
