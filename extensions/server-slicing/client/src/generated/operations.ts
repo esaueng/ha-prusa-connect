@@ -166,6 +166,7 @@ export interface Operations {
   putUserPreset(
     request: {
       path: operations["put-user-preset"]["parameters"]["path"];
+      query?: operations["put-user-preset"]["parameters"]["query"];
       body: NonNullable<operations["put-user-preset"]["requestBody"]>["content"]["application/json"];
     },
     signal?: AbortSignal,

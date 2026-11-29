@@ -4654,7 +4654,7 @@
       "put": {
         "operationId": "put-user-preset",
         "summary": "Save a preset of your own",
-        "description": "Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
+        "description": "Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
         "x-scope": "operate",
         "x-codes": [
           "server-slicing/BODY_TOO_LARGE",
@@ -4681,6 +4681,18 @@
               "maxLength": 64,
               "pattern": "^[A-Za-z0-9._-]+$"
             }
+          },
+          {
+            "name": "create",
+            "in": "query",
+            "required": false,
+            "description": "only makes the put create-only: a preset the person has under the id is answered as it is, with 200, and nothing is written. A client moving a preset from elsewhere sends it, so a move that arrives late leaves alone what the person changed since.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "only"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -4695,7 +4707,7 @@
         },
         "responses": {
           "200": {
-            "description": "The preset as it is now, written over the one the person had.",
+            "description": "The preset as it is now: written over the one the person had, or, with create=only, the one the person had, untouched.",
             "content": {
               "application/json": {
                 "schema": {

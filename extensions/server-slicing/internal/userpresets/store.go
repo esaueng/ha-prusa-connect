@@ -18,6 +18,7 @@
 package userpresets
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,7 +118,16 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
 
-	if err = json.Unmarshal(data, &store.held); err != nil {
+	// A build before the deleted ids were kept wrote the presets alone, as
+	// an array. It is read as presets with no deleted ids, and the next
+	// write writes the file as it is now.
+	if trimmed := bytes.TrimSpace(data); len(trimmed) > 0 && trimmed[0] == '[' {
+		err = json.Unmarshal(trimmed, &store.held.Presets)
+	} else {
+		err = json.Unmarshal(data, &store.held)
+	}
+
+	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
 
@@ -185,7 +195,11 @@ func (s *Store) List(by string) []Preset {
 // made the preset now. An id the person has no preset under is made, unless
 // the person deleted it or keeps as many presets as there may be. Writing
 // the same draft again changes nothing, so a retry is safe.
-func (s *Store) Put(by, id string, draft Draft) (Preset, bool, error) {
+//
+// With createOnly, an id the person has a preset under is answered as it is
+// and nothing is written. A preset moved from elsewhere is put so, and a
+// move that arrives late leaves alone what the person changed since.
+func (s *Store) Put(by, id string, draft Draft, createOnly bool) (Preset, bool, error) {
 	if err := CheckID(id); err != nil {
 		return Preset{}, false, err
 	}
@@ -202,6 +216,10 @@ func (s *Store) Put(by, id string, draft Draft) (Preset, bool, error) {
 	next.Presets = slices.Clone(s.held.Presets)
 
 	if at := s.find(by, id); at >= 0 {
+		if createOnly {
+			return s.held.Presets[at].copied(), false, nil
+		}
+
 		next.Presets[at].Draft = draft
 
 		if err = s.save(next); err != nil {

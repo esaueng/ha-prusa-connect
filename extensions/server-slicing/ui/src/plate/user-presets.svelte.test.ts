@@ -277,6 +277,40 @@ describe('the presets kept in the module store before', () => {
     expect(remember.read(MOVED_KEY)).toBe('1');
   });
 
+  // A tab that moved its presets late put the old draft back over a rename
+  // made in another tab since.
+  it('leaves alone a moved preset the person changed since, when another tab moves it late', async () => {
+    const server = new OwnPresetServer();
+    const first = oldStore(1);
+    const late = oldStore(1);
+    const a = await loaded(server, first.remember);
+    const id = movedId(first.ids[0]!);
+    expect(await a.presets.rename(id, 'Renamed', signal)).toBeUndefined();
+
+    const b = await loaded(server, late.remember);
+    expect(server.presets.map((one) => one.name)).toEqual(['Renamed']);
+    expect(b.presets.get(id)?.name).toBe('Renamed');
+    expect(late.remember.read(MOVED_KEY)).toBe('1');
+  });
+
+  // A plate that chose a preset moved before and deleted since was written
+  // to choose the moved id, which names nothing.
+  it('takes the vendor preset back for a plate whose preset was deleted since, and says so', async () => {
+    const { remember, ids } = oldStore(1);
+    remember.write(
+      choicesKey('henry'),
+      JSON.stringify({ print: `user:${ids[0]!}`, changes: { infill: '1' } }),
+    );
+    const server = new OwnPresetServer();
+    server.deleted.add(movedId(ids[0]!));
+    const { presets } = await loaded(server, remember, [choicesKey('henry')]);
+    expect(JSON.parse(remember.read(choicesKey('henry')) ?? '')).toEqual({
+      changes: { infill: '1' },
+    });
+    expect(presets.dropped).toBe(1);
+    expect(presets.resolve(`user:${ids[0]!}`)).toBe(`user:${ids[0]!}`);
+  });
+
   it('keeps them for the next time when the server fails, and makes none twice', async () => {
     const { remember, ids } = oldStore(2);
     const server = new OwnPresetServer();

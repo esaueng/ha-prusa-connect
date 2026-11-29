@@ -338,7 +338,7 @@ export interface paths {
         get?: never;
         /**
          * Save a preset of your own
-         * @description Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
+         * @description Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. With create=only, a preset the person has is answered as it is. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
          */
         put: operations["put-user-preset"];
         post?: never;
@@ -2071,7 +2071,10 @@ export interface operations {
     };
     "put-user-preset": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description only makes the put create-only: a preset the person has under the id is answered as it is, with 200, and nothing is written. A client moving a preset from elsewhere sends it, so a move that arrives late leaves alone what the person changed since. */
+                create?: "only";
+            };
             header?: never;
             path: {
                 /** @description The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset. */
@@ -2085,7 +2088,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The preset as it is now, written over the one the person had. */
+            /** @description The preset as it is now: written over the one the person had, or, with create=only, the one the person had, untouched. */
             200: {
                 headers: {
                     [name: string]: unknown;

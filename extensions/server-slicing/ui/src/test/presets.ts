@@ -184,6 +184,8 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
   readonly put = (
     id: string,
     draft: UserPresetDraft,
+    _signal?: AbortSignal,
+    createOnly = false,
   ): Promise<ServerUserPreset> =>
     this.#answer(() => {
       this.puts.push(id);
@@ -197,6 +199,8 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
         values: { ...draft.values },
       };
       const at = this.presets.findIndex((one) => one.id === id);
+      const kept = this.presets[at];
+      if (kept && createOnly) return { ...kept, values: { ...kept.values } };
       if (at >= 0) this.presets[at] = written;
       else if (this.deleted.has(id))
         throw refusalOf('server-slicing/PRESET_DELETED', 410);
@@ -240,8 +244,17 @@ export const presetOperations = {
   readPresetValues: (request: { query: PresetSelection }) =>
     Promise.resolve(valuesOf(request.query)),
   listUserPresets: () => storyPresets.list(),
-  putUserPreset: (request: { path: { id: string }; body: UserPresetDraft }) =>
-    storyPresets.put(request.path.id, request.body),
+  putUserPreset: (request: {
+    path: { id: string };
+    query?: { create?: 'only' };
+    body: UserPresetDraft;
+  }) =>
+    storyPresets.put(
+      request.path.id,
+      request.body,
+      undefined,
+      request.query?.create === 'only',
+    ),
   deleteUserPreset: (request: { path: { id: string } }) =>
     storyPresets.remove(request.path.id),
 };

@@ -107,10 +107,15 @@ export interface PrepareApi {
    */
   readonly ownPresets: {
     readonly list: (signal: AbortSignal) => Promise<UserPresetList>;
+    /**
+     * With `createOnly`, a preset the person has under the id is answered as
+     * it is and nothing is written.
+     */
     readonly put: (
       id: string,
       draft: UserPresetDraft,
       signal: AbortSignal,
+      createOnly?: boolean,
     ) => Promise<ServerUserPreset>;
     readonly remove: (id: string, signal: AbortSignal) => Promise<void>;
   };
@@ -278,8 +283,15 @@ export const prepareOn = (
   },
   ownPresets: {
     list: (signal) => api.listUserPresets({}, signal),
-    put: (id, draft, signal) =>
-      api.putUserPreset({ path: { id }, body: draft }, signal),
+    put: (id, draft, signal, createOnly = false) =>
+      api.putUserPreset(
+        {
+          path: { id },
+          ...(createOnly ? { query: { create: 'only' as const } } : {}),
+          body: draft,
+        },
+        signal,
+      ),
     remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
   },
   job(id, signal) {

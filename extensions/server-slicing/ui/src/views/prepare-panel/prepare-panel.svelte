@@ -495,6 +495,12 @@
         detail: t(`slicer.presets.refused.${ownRefusal}`),
       };
     if (own.fault) return own.fault;
+    if (own.dropped > 0)
+      return {
+        code: undefined,
+        title: t('slicer.presets.dropped', { count: own.dropped }),
+        detail: t('slicer.presets.droppedDetail'),
+      };
     return own.unmoved.length > 0
       ? {
           code: undefined,

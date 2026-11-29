@@ -230,14 +230,18 @@ has writes over it, answered `200`. So the same put sent again after a lost
 answer makes nothing twice. A person keeps at most 32, and the module makes a
 preset and counts the caller's presets in one step. The module remembers the
 last 256 ids each person deleted, and a put of one is refused with `410`
-`server-slicing/PRESET_DELETED`.
+`server-slicing/PRESET_DELETED`. A put with `?create=only` makes the preset or answers
+the caller's own as it is, and writes nothing over it.
 
 The Slicing page kept these presets in the person's module store before
 0.13.0. The first time it reads the presets, it puts each one it finds there
-as `moved-<old id>`. It empties a record once the server has that id, or says
-it was deleted. A refusal that may pass leaves the record for the next visit.
+as `moved-<old id>` with `?create=only`, so a late move changes no preset
+edited since. It empties a record once the server has that id, or says it was
+deleted. A refusal that may pass leaves the record for the next visit.
 A preset the server does not take is left too, and the drawer says why. A
-plate that chose an old preset is written over to choose it by its new id.
+plate that chose an old preset is written over to choose it by its new id. A
+plate that chose one deleted since takes its vendor preset again, and the
+drawer says so.
 [ADR-20261129-qy3](../../docs/decisions/20261129-qy3-presets-come-from-the-vendor-bundle-of-the-installed-slicer.md)
 records these rules.
 

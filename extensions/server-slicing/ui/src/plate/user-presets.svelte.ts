@@ -10,13 +10,15 @@
 //
 // The presets were once kept in the person's module store, one record each
 // beside an index of their ids. The first time the page reads the presets,
-// it puts each one found there on the server as `moved-<old id>`. A record is
-// emptied only once the server says that id is there, or that the person
-// deleted it. A refusal that may pass leaves the record for the next time the
+// it puts each one found there on the server as `moved-<old id>`, create-only,
+// so a move that arrives late leaves alone what the person changed since. A
+// record is emptied only once the server says that id is there, or that the
+// person deleted it. A refusal that may pass leaves the record for the next time the
 // page opens; one that says the preset itself is not valid leaves it too, and
 // the page says it could not be moved. A plate that chose `user:<old id>` is
 // written over to choose `user:moved-<old id>`, and an old choice read later
-// is taken as that too.
+// is taken as that too. A plate that chose one the person deleted since takes
+// the preset it was made from, and the page says so.
 import { describeFault, type FaultText } from '@prusa/connect-ui/i18n';
 
 import type { ServerUserPreset, UserPresetDraft } from '../api';
@@ -125,11 +127,13 @@ const nameOf = (name: string): string | undefined => {
 
 /**
  * A stored plate choice with each `user:<old id>` of a moved preset written
- * as `user:moved-<old id>`, or undefined when it names none.
+ * as `user:moved-<old id>` and each of a deleted one left out, so the plate
+ * takes the preset it was made from, or undefined when it names neither.
  */
 const movedChoice = (
   text: string | null,
   moved: readonly string[],
+  gone: readonly string[],
 ): string | undefined => {
   if (!text) return undefined;
   let value: unknown;
@@ -150,7 +154,8 @@ const movedChoice = (
     if (old !== undefined && moved.includes(old)) {
       out[key] = USER_PREFIX + movedId(old);
       changed = true;
-    } else out[key] = field;
+    } else if (old !== undefined && gone.includes(old)) changed = true;
+    else out[key] = field;
   }
   return changed ? JSON.stringify(out) : undefined;
 };
@@ -174,6 +179,7 @@ export class UserPresets {
   #loaded = $state(false);
   #fault = $state.raw<FaultText>();
   #unmoved = $state.raw<readonly UnmovedPreset[]>([]);
+  #dropped = $state(0);
   /** The last save the server did not answer, which a retry sends again. */
   #attempt: Attempt | undefined;
 
@@ -200,6 +206,14 @@ export class UserPresets {
   /** The presets of the module store the server would not take. */
   get unmoved(): readonly UnmovedPreset[] {
     return this.#unmoved;
+  }
+
+  /**
+   * How many stored plate choices named a preset the person deleted after
+   * it was moved, and take the preset it was made from now.
+   */
+  get dropped(): number {
+    return this.#dropped;
   }
 
   get(id: string): UserPreset | undefined {
@@ -349,20 +363,23 @@ export class UserPresets {
     const ids = idsOf(remember.read(OLD_INDEX_KEY));
     if (ids.length === 0) return;
     const moved: string[] = [];
+    const gone: string[] = [];
     const left: string[] = [];
     const unmoved: UnmovedPreset[] = [];
     for (const id of ids) {
       const draft = oldDraftOf(remember.read(oldPresetKey(id)));
       if (!draft) continue;
       try {
-        await this.#api.put(movedId(id), draft, signal);
+        // Create-only, so a move that arrives late leaves alone what the
+        // person changed since.
+        await this.#api.put(movedId(id), draft, signal, true);
         moved.push(id);
       } catch (error) {
         if (signal.aborted) throw error;
         const fault = describeFault(error);
         if (fault.code === DELETED) {
           // Moved before, and deleted since.
-          moved.push(id);
+          gone.push(id);
           continue;
         }
         left.push(id);
@@ -374,14 +391,19 @@ export class UserPresets {
       }
     }
     this.#unmoved = unmoved;
+    let dropped = 0;
     for (const name of choices) {
-      if (movedChoice(remember.read(name), moved) === undefined) continue;
+      const stored = remember.read(name);
+      const next = movedChoice(stored, moved, gone);
+      if (next === undefined) continue;
+      if (movedChoice(stored, [], gone) !== undefined) dropped += 1;
       remember.update(
         name,
-        (stored) => movedChoice(stored, moved) ?? stored ?? '',
+        (now) => movedChoice(now, moved, gone) ?? now ?? '',
       );
     }
-    for (const id of moved) remember.write(oldPresetKey(id), '');
+    this.#dropped = dropped;
+    for (const id of [...moved, ...gone]) remember.write(oldPresetKey(id), '');
     if (left.length > 0) {
       remember.write(OLD_INDEX_KEY, JSON.stringify(left));
       return;

@@ -194,3 +194,49 @@ func TestAVendorBaseWithNoBundleIsARefusalThatMayPass(t *testing.T) {
 			routes.PresetsUnavailable.Name)
 	}
 }
+
+// A move from the module store that arrived after the person renamed the
+// moved preset put the old draft back.
+func TestALateMoveLeavesARenamedPresetAlone(t *testing.T) {
+	t.Parallel()
+
+	r := presetRig(t)
+
+	move := func() (int, userpresets.Preset) {
+		response := r.call(t, routesapi.Request{
+			Method: http.MethodPut, Path: "/user-presets/moved-o1", Query: "create=only", Principal: alice,
+			Body:    []byte(strongPrint),
+			Headers: map[string][]string{"Content-Type": {"application/json"}},
+		})
+
+		var preset userpresets.Preset
+		if response.Status < 300 {
+			if err := json.Unmarshal(response.Body, &preset); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		return response.Status, preset
+	}
+
+	if status, _ := move(); status != http.StatusCreated {
+		t.Fatalf("the move answered %d, want 201", status)
+	}
+
+	if status, _, body := r.put(t, alice, "moved-o1", strings.Replace(strongPrint, "Strong", "Renamed", 1)); status !=
+		http.StatusOK {
+		t.Fatalf("the rename answered %d %s", status, body)
+	}
+
+	if status, preset := move(); status != http.StatusOK || preset.Name != "Renamed" {
+		t.Fatalf("a late move answered %d %+v, want 200 and the renamed preset untouched", status, preset)
+	}
+
+	if status := r.as(t, alice, http.MethodDelete, "/user-presets/moved-o1", nil, nil); status != http.StatusNoContent {
+		t.Fatalf("the delete answered %d", status)
+	}
+
+	if status, _ := move(); status != http.StatusGone {
+		t.Fatalf("a move of a deleted preset answered %d, want 410", status)
+	}
+}

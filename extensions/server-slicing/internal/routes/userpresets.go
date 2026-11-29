@@ -21,7 +21,8 @@ func (s Service) listOwnPresets(w http.ResponseWriter, _ *http.Request, state St
 }
 
 // putOwnPreset makes the person's preset under the id the page chose, or
-// writes over it. The same request sent again is the same write.
+// writes over it. The same request sent again is the same write. With
+// create=only, a preset the person has is answered as it is.
 func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
 	id := r.PathValue("id")
 	if err := userpresets.CheckID(id); err != nil {
@@ -35,7 +36,9 @@ func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state Stat
 		return
 	}
 
-	preset, made, err := state.Own.Put(by, id, draft)
+	createOnly := r.URL.Query().Get("create") == "only"
+
+	preset, made, err := state.Own.Put(by, id, draft, createOnly)
 	if err != nil {
 		refuseOwn(w, err)
 

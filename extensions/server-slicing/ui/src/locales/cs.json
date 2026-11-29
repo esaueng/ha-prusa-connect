@@ -1327,5 +1327,7 @@
   "slicer.ps.setting.xy_size_compensation.unit": "mm",
   "slicer.presets.refused.invalid": "Server nepřijal nastavení této předvolby.",
   "slicer.presets.refused.failed": "Server není dostupný. Zkuste to znovu.",
-  "slicer.presets.unmoved": "{count, plural, one {# vaši předvolbu se nepodařilo přesunout na server} few {# vaše předvolby se nepodařilo přesunout na server} other {# vašich předvoleb se nepodařilo přesunout na server}}"
+  "slicer.presets.unmoved": "{count, plural, one {# vaši předvolbu se nepodařilo přesunout na server} few {# vaše předvolby se nepodařilo přesunout na server} other {# vašich předvoleb se nepodařilo přesunout na server}}",
+  "slicer.presets.dropped": "{count, plural, one {# podložka používala vaši předvolbu, kterou jste smazali} few {# podložky používaly vaši předvolbu, kterou jste smazali} other {# podložek používalo vaši předvolbu, kterou jste smazali}}",
+  "slicer.presets.droppedDetail": "Teď používají předvolbu, ze které vznikla."
 }
