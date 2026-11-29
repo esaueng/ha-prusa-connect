@@ -180,6 +180,12 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		)
 	}
 
+	if job.Profile != "" && !job.stl() {
+		if err = everyObjectPrinted(meta.Objects, prepared, job.Profile); err != nil {
+			return nil, err
+		}
+	}
+
 	m.step(job.ID, runner.Finished, "writing the G-code", "")
 
 	written, err := m.deliver(ctx, job, ran)
@@ -229,14 +235,26 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 		}
 	}
 
-	prepared, err := m.deps.Preparer.Prepare(ctx, input, filepath.Join(dir, "prepared.3mf"), job.Selection)
+	var (
+		prepared project.Prepared
+		err      error
+	)
+
+	if job.Profile != "" {
+		prepared, err = project.ForProfile(ctx, input, filepath.Join(dir, "prepared.3mf"), threemf.Limits{})
+	} else {
+		prepared, err = m.deps.Preparer.Prepare(ctx, input, filepath.Join(dir, "prepared.3mf"), job.Selection)
+	}
 
 	var (
-		foreign *project.NotPrusaSlicerError
-		risky   *project.UnsafeSettingsError
+		foreign     *project.NotPrusaSlicerError
+		risky       *project.UnsafeSettingsError
+		unprintable *project.UnprintableError
 	)
 
 	switch {
+	case errors.As(err, &unprintable):
+		err = fail(CodeSelection, "%s", unprintable.Error())
 	case errors.As(err, &foreign):
 		err = fail(CodeNotPrusaSlicer, "%s", foreign.Error())
 	case errors.As(err, &risky):
@@ -336,6 +354,35 @@ func checkObject(object threemf.ObjectSettings) error {
 	}
 
 	return nil
+}
+
+// everyObjectPrinted refuses the G-code of a project sliced with a profile
+// when it leaves an object out. PrusaSlicer skips an object outside the
+// profile's print volume and still writes the rest, so a missing object is
+// found only by matching the G-code's labels to the project.
+func everyObjectPrinted(labels []threemf.LabelledObject, prepared project.Prepared, profile string) error {
+	missing := prepared.Missing(labels)
+	if len(missing) == 0 {
+		return nil
+	}
+
+	code := CodeSelection
+	if len(labels) == 0 {
+		code = CodeNothingToPrint
+	}
+
+	return fail(code, "the G-code holds %d of the project's %d objects. It leaves out %s, which may stand "+
+		"outside the print volume of the profile %s", prepared.Instances()-len(missing), prepared.Instances(),
+		strings.Join(quoted(missing), ", "), profile)
+}
+
+func quoted(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = fmt.Sprintf("%q", name)
+	}
+
+	return out
 }
 
 // settingsApply reports whether PrusaSlicer reads the settings of a part of

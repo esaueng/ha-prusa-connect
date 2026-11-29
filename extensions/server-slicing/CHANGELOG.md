@@ -9,6 +9,7 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - A job may slice a 3MF project with a saved profile. Each object and each of its parts keeps the settings the project gives it in `Slic3r_PE_model.config`, over the profile and the job's `settings`. The G-code labels every object with `M486`, so a printer can cancel one object.
+- A project sliced with a saved profile takes no print, filament or printer setting, bed or custom G-code of its own: the slicer reads a copy of its objects alone. A project that marks an object as not to print is refused, and a job whose G-code leaves an object out fails and names it.
 - A setting of an object or a part that PrusaSlicer does not read there, or a value it does not read, fails the job with `server-slicing/SETTING_INVALID` before the slicer runs. The message names the object and the setting. The list of settings is generated from the definitions of PrusaSlicer 2.9.2.
 
 ## 0.9.0 - 2026-11-28

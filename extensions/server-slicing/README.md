@@ -118,9 +118,18 @@ An object and each of its parts may change settings of their own, as
 PrusaSlicer does. They are stored as `metadata` lines in
 `Metadata/Slic3r_PE_model.config`, such as
 `<metadata type="object" key="fill_density" value="40%"/>`. An object's own
-setting wins over the profile and over the job's `settings`. PrusaSlicer
-loads the profile after the project, so the profile also wins over any print
-settings the project stores in `Metadata/Slic3r_PE.config`.
+setting wins over the profile and over the job's `settings`. The slicer is
+given a copy of the project that holds its model files and
+`Slic3r_PE_model.config` alone. The project's own print, filament and printer
+settings, its bed, its custom G-code and its layer ranges are dropped. A
+setting the profile leaves out takes PrusaSlicer's default and never the
+project's value.
+
+Every object of such a project is printed. A project that marks an object as
+not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer
+leaves out an object that stands outside the profile's print volume. So the
+module matches the labels of the G-code to the project's objects. A job whose
+G-code leaves one out fails and names it.
 
 PrusaSlicer stops reading a project at a setting it does not know. So before
 the slicer runs, the module checks each setting of each object and part

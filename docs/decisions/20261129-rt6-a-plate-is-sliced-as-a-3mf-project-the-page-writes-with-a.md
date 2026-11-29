@@ -25,11 +25,13 @@ and how the module slices it with a saved profile.
 1. Write the plate in the browser as a PrusaSlicer 2 project. Each object of the plate is one object of `3D/3dmodel.model`, placed by its build item. Its modifiers are further volumes of the same object.
 2. Store each object's name and settings, and each volume's name, type and settings, as `metadata` lines in `Metadata/Slic3r_PE_model.config`. Write no `Metadata/Slic3r_PE.config`.
 3. Save the project in Storage and slice it with `POST /jobs`, naming a saved profile and the plate's `settings`. Uploads go through Storage because a module request body takes 1 MiB.
-4. Give the slicer the profile with `--load`. The command line reads it after the project, so it wins over any settings the project stores. An object's or a volume's own settings win over the profile.
-5. Set `gcode_label_objects = firmware` on every project sliced with a profile, so the G-code labels each object with `M486` and a printer can cancel one.
-6. Before the slicer runs, check every setting of every object and volume. An object takes the settings of PrusaSlicer's `PrintObjectConfig` and `PrintRegionConfig`. A model part or a modifier takes those of `PrintRegionConfig`. A negative volume or a support tool takes none. A value has the kind and the bounds PrusaSlicer gives it. Fail the job with `server-slicing/SETTING_INVALID` and name the object and the setting.
-7. Generate the list of settings with `go generate ./internal/options` from the `PrintConfig.hpp` and `PrintConfig.cpp` of one PrusaSlicer release tag. Never edit `table.go` itself. Generate it again when the server's PrusaSlicer moves to a new minor release.
-8. Slice a project with a profile whole. Its selection names no bed and no item.
+4. Slice a copy of the project that holds its model files and `Slic3r_PE_model.config` alone (`threemf.GeometryOnly`). The project's own print, filament and printer settings, its bed, its custom G-code and its layer ranges never reach the slicer. A key the profile leaves out takes PrusaSlicer's default and never the project's value.
+5. Give the slicer the profile with `--load`. An object's or a volume's own settings win over the profile.
+6. Refuse a project that marks an object as not to print. Fail the job when the G-code's labels leave out any object of the project, as PrusaSlicer does with an object outside the profile's print volume.
+7. Set `gcode_label_objects = firmware` on every project sliced with a profile, so the G-code labels each object with `M486` and a printer can cancel one.
+8. Before the slicer runs, check every setting of every object and volume. An object takes the settings of PrusaSlicer's `PrintObjectConfig` and `PrintRegionConfig`. A model part or a modifier takes those of `PrintRegionConfig`. A negative volume or a support tool takes none. A value has the kind and the bounds PrusaSlicer gives it. Fail the job with `server-slicing/SETTING_INVALID` and name the object and the setting.
+9. Generate the list of settings with `go generate ./internal/options` from the `PrintConfig.hpp` and `PrintConfig.cpp` of one PrusaSlicer release tag. Never edit `table.go` itself. Generate it again when the server's PrusaSlicer moves to a new minor release.
+10. Slice a project with a profile whole. Its selection names no bed and no item.
 
 ## enforcement
 
@@ -40,7 +42,9 @@ the object labels. It also tests that each kind of wrong setting fails the job.
 `TestTheRealSlicerSlicesAPlateWithObjectSettings` slices plates with a real
 PrusaSlicer 2 when `SLICER_INTEGRATION` and `SLICER_BINARY` are set. It checks
 the infill of each object, a modifier's walls, a support blocker and a
-support enforcer in the G-code.
+support enforcer in the G-code. `TestTheRealSlicerTakesNoProjectSettingsWithAProfile`
+checks that a project's temperature, custom G-code and bed never reach the
+G-code of a profile that leaves the temperature out.
 
 ## rejected
 

@@ -172,6 +172,14 @@ type Object struct {
 	At       [2]float64
 	Settings map[string]string
 	Volumes  []Volume
+	// Unprintable marks the object's build item as one the slicer leaves out.
+	Unprintable bool
+}
+
+// Entry is one more file of a Plate's archive, such as a project's own
+// Metadata/Slic3r_PE.config.
+type Entry struct {
+	Name, Body string
 }
 
 // Plate is a project in the shape the Slicing page writes: one object per
@@ -181,6 +189,8 @@ type Plate struct {
 	Objects []Object
 	// Mode is the stand-in slicer's word, as in Project.
 	Mode string
+	// Extra are files written into the archive after the plate's own.
+	Extra []Entry
 }
 
 // Bytes writes the plate as a 3MF file.
@@ -214,8 +224,13 @@ func (p Plate) Bytes() ([]byte, error) {
 
 		fmt.Fprintf(&resources, `<object id="%d" type="model"><mesh><vertices>%s</vertices>`+
 			`<triangles>%s</triangles></mesh></object>`, id, mesh.vertices.String(), mesh.faces.String())
-		fmt.Fprintf(&build, `<item objectid="%d" transform="1 0 0 0 1 0 0 0 1 %g %g 0" printable="1"/>`,
-			id, object.At[0], object.At[1])
+		printable := 1
+		if object.Unprintable {
+			printable = 0
+		}
+
+		fmt.Fprintf(&build, `<item objectid="%d" transform="1 0 0 0 1 0 0 0 1 %g %g 0" printable="%d"/>`,
+			id, object.At[0], object.At[1], printable)
 
 		writeObjectConfig(&config, id, object, volumes)
 	}
@@ -230,18 +245,20 @@ func (p Plate) Bytes() ([]byte, error) {
 
 	writer := zip.NewWriter(&buffer)
 
-	for _, entry := range []struct{ name, body string }{
+	entries := []Entry{
 		{"[Content_Types].xml", contentTypes},
 		{"_rels/.rels", relationships},
 		{"3D/3dmodel.model", model},
 		{"Metadata/Slic3r_PE_model.config", config.String()},
-	} {
-		file, err := writer.Create(entry.name)
+	}
+
+	for _, entry := range append(entries, p.Extra...) {
+		file, err := writer.Create(entry.Name)
 		if err != nil {
 			return nil, err
 		}
 
-		if _, err = file.Write([]byte(entry.body)); err != nil {
+		if _, err = file.Write([]byte(entry.Body)); err != nil {
 			return nil, err
 		}
 	}
