@@ -1368,18 +1368,18 @@ func rawLabels(spec runner.Spec, names ...string) (runner.Result, error) {
 	return runner.Result{Output: out, Size: int64(len(data)), Format: runner.Text}, os.WriteFile(out, data, 0o600)
 }
 
-// PrusaSlicer names its labels in its own way: an object with no name is
-// prepared_1, and a backslash in a name is written as it is. A job counts
-// the labels and never compares the names, and fails only when the G-code
-// labels fewer copies than the project prints.
+// PrusaSlicer can substitute a name or write a name that breaks the JSON.
+// The job checks how many distinct instances the G-code labels.
 func TestAProfileJobCountsTheLabels(t *testing.T) {
 	t.Parallel()
+
+	const nameWithQuote = `x{"name":y`
 
 	cube := fixture.Box{Max: [3]float64{20, 20, 10}}
 	plate := func(p *fixture.Plate) {
 		p.Objects = []fixture.Object{
 			{Name: "", Solid: []fixture.Box{cube}, At: [2]float64{10, 10}},
-			{Name: `Bracket\q`, Solid: []fixture.Box{cube}, At: [2]float64{40, 10}},
+			{Name: nameWithQuote, Solid: []fixture.Box{cube}, At: [2]float64{40, 10}},
 			{Name: "Twin", Solid: []fixture.Box{cube}, At: [2]float64{70, 10}},
 			{Name: "Twin", Solid: []fixture.Box{cube}, At: [2]float64{100, 10}},
 		}
@@ -1390,8 +1390,8 @@ func TestAProfileJobCountsTheLabels(t *testing.T) {
 		labels []string
 		fails  bool
 	}{
-		{"every object, named PrusaSlicer's way", []string{"prepared_1", `Bracket\q`, "Twin", "Twin"}, false},
-		{"one object left out", []string{"prepared_1", `Bracket\q`, "Twin"}, true},
+		{"every object, named PrusaSlicer's way", []string{"prepared_1", nameWithQuote, "Twin", "Twin"}, false},
+		{"one object left out with unreadable metadata", []string{"prepared_1", nameWithQuote, "Twin"}, true},
 	}
 
 	for _, c := range cases {
@@ -1418,7 +1418,7 @@ func TestAProfileJobCountsTheLabels(t *testing.T) {
 			switch {
 			case !c.fails && done.State != jobs.Done:
 				t.Fatalf("the job ended as %s %+v", done.State, done.Error)
-			case c.fails && (done.State != jobs.Failed || done.Error.Code != jobs.CodeSelection ||
+			case c.fails && (done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSelection ||
 				!strings.Contains(done.Error.Message, "labels 3 of the project's 4 objects")):
 				t.Fatalf("the job ended as %s %+v, and it fails on 3 labels of 4", done.State, done.Error)
 			}
