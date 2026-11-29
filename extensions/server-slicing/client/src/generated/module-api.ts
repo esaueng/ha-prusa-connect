@@ -487,9 +487,9 @@ export interface components {
             format?: "" | "bgcode" | "gcode";
             /** @description Replace a file of the same name. Without it, a job whose file exists fails. */
             overwrite?: boolean;
-            /** @description The saved profile name for an STL job. */
+            /** @description The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts. */
             profile?: string;
-            /** @description Keep the XY coordinates of an STL model on the build plate. */
+            /** @description Keep the XY coordinates of an STL model on the build plate. A 3MF project always keeps the placement it stores. */
             keep_placement?: boolean;
             settings?: components["schemas"]["PrintSettings"];
         };
@@ -499,7 +499,7 @@ export interface components {
              * @description Why it failed.
              * @enum {string}
              */
-            code: "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_PRUSASLICER" | "server-slicing/NO_SLICER" | "server-slicing/SLICER_TOO_OLD" | "server-slicing/SELECTION_INVALID" | "server-slicing/NOTHING_TO_PRINT" | "server-slicing/NO_OUTPUT" | "server-slicing/SLICER_FAILED" | "server-slicing/TIMEOUT" | "server-slicing/MEMORY" | "server-slicing/OUTPUT_EXISTS" | "server-slicing/OUTPUT_DENIED" | "server-slicing/OUTPUT_FAILED" | "server-slicing/INTERRUPTED" | "server-slicing/INTERNAL";
+            code: "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_PRUSASLICER" | "server-slicing/NO_SLICER" | "server-slicing/SLICER_TOO_OLD" | "server-slicing/SELECTION_INVALID" | "server-slicing/SETTING_INVALID" | "server-slicing/NOTHING_TO_PRINT" | "server-slicing/NO_OUTPUT" | "server-slicing/SLICER_FAILED" | "server-slicing/TIMEOUT" | "server-slicing/MEMORY" | "server-slicing/OUTPUT_EXISTS" | "server-slicing/OUTPUT_DENIED" | "server-slicing/OUTPUT_FAILED" | "server-slicing/INTERRUPTED" | "server-slicing/INTERNAL";
             /** @description What went wrong, in English. */
             message: string;
             /** @description The end of what the slicer printed, when it ran. */
@@ -677,7 +677,7 @@ export interface components {
             max_y: number;
             height: number;
         };
-        /** @description Settings that change a saved STL profile for one job. An absent field keeps the profile's value. */
+        /** @description Settings that change a saved profile for one job, for an STL file or a 3MF project sliced with a profile. An absent field keeps the profile's value. The settings a project gives one object or one part win over these. */
         PrintSettings: {
             /** @description The layer height in millimetres. A layer thicker than the nozzle is wide fails in the slicer. */
             layer_height_mm?: number;
@@ -884,7 +884,7 @@ export interface operations {
                 bed?: number;
                 /** @description The build items to print, such as 0,2,5. */
                 items?: string;
-                /** @description The saved profile name for an STL job. */
+                /** @description The saved profile to slice with. An STL file names one, and a 3MF project may. */
                 profile?: string;
             };
             header?: never;

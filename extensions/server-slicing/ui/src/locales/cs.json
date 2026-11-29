@@ -33,6 +33,7 @@
   "error.server-slicing/QUEUE_FULL": "Čeká příliš mnoho úloh",
   "error.server-slicing/REFRESH_TOO_SOON": "Seznam vydání byl právě načten",
   "error.server-slicing/SELECTION_INVALID": "Projekt takovou podložku nebo objekt nemá",
+  "error.server-slicing/SETTING_INVALID": "Objekt má nastavení, které PrusaSlicer nečte",
   "error.server-slicing/SLICER_FAILED": "PrusaSlicer skončil s chybou",
   "error.server-slicing/SLICER_TOO_OLD": "Zvolený slicer je starší než projekt",
   "error.server-slicing/SOURCE_DENIED": "Čtení projektu není dovoleno",

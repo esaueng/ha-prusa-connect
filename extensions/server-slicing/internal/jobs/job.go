@@ -53,6 +53,7 @@ const (
 	CodeNoSlicer        Code = "server-slicing/NO_SLICER"
 	CodeSlicerTooOld    Code = "server-slicing/SLICER_TOO_OLD"
 	CodeSelection       Code = "server-slicing/SELECTION_INVALID"
+	CodeSettingInvalid  Code = "server-slicing/SETTING_INVALID"
 	CodeNothingToPrint  Code = "server-slicing/NOTHING_TO_PRINT"
 	CodeNoOutput        Code = "server-slicing/NO_OUTPUT"
 	CodeSlicerFailed    Code = "server-slicing/SLICER_FAILED"
