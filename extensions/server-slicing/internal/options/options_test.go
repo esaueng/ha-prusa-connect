@@ -85,6 +85,16 @@ func TestCheckHoldsAValueToItsDefinition(t *testing.T) {
 		{"a printer setting", options.OnObject, "bed_shape", "0x0,1x0,1x1", "has no setting"},
 		{"a script", options.OnObject, "post_process", "/bin/sh", "has no setting"},
 		{"an empty value", options.OnObject, "top_solid_layers", "", "whole number"},
+		{
+			"a whole number past 32 bits",
+			options.OnObject,
+			"top_solid_layers",
+			"2147483648",
+			"from -2147483648 to 2147483647",
+		},
+		{"a whole number below 32 bits", options.OnObject, "bottom_solid_layers", "-2147483649", "from -2147483648"},
+		{"the largest 32-bit number", options.OnObject, "top_solid_layers", "2147483647", ""},
+		{"a whole number over its own bound", options.OnObject, "perimeters", "10001", "from 0 to 10000"},
 		{"a long value", options.OnObject, "fill_pattern", strings.Repeat("a", 65), "longer than"},
 	}
 

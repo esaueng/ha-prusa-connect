@@ -169,6 +169,12 @@ func (o Option) number(key, value string) (float64, error) {
 		return 0, fmt.Errorf("%w: %s takes %s, and the value is %q", ErrSetting, key, kind, value)
 	}
 
+	// PrusaSlicer reads a whole number into a C int, which holds 32 bits.
+	if o.Kind == KindInt && (number < math.MinInt32 || number > math.MaxInt32) {
+		return 0, fmt.Errorf("%w: %s takes a whole number from %d to %d, and the value is %s",
+			ErrSetting, key, math.MinInt32, math.MaxInt32, value)
+	}
+
 	return number, nil
 }
 
