@@ -5,6 +5,7 @@ package fixture
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"slices"
@@ -191,6 +192,12 @@ type Plate struct {
 	Mode string
 	// Extra are files written into the archive after the plate's own.
 	Extra []Entry
+	// EditConfig changes the Slic3r_PE_model.config the plate writes, for a
+	// test that needs one no slicer writes.
+	EditConfig func(string) string
+	// ModelName is the root model's entry, which _rels/.rels names. Empty is
+	// 3D/3dmodel.model.
+	ModelName string
 }
 
 // Bytes writes the plate as a 3MF file.
@@ -214,7 +221,10 @@ func (p Plate) Bytes() ([]byte, error) {
 			mesh.box(box)
 		}
 
-		volumes = append(volumes, [2]int{first, mesh.triangles - 1})
+		// An object of modifiers alone has no model part.
+		if len(object.Solid) > 0 {
+			volumes = append(volumes, [2]int{first, mesh.triangles - 1})
+		}
 
 		for _, volume := range object.Volumes {
 			first = mesh.triangles
@@ -232,7 +242,7 @@ func (p Plate) Bytes() ([]byte, error) {
 		fmt.Fprintf(&build, `<item objectid="%d" transform="1 0 0 0 1 0 0 0 1 %g %g 0" printable="%d"/>`,
 			id, object.At[0], object.At[1], printable)
 
-		writeObjectConfig(&config, id, object, volumes)
+		writeObjectConfig(&config, id, object, volumes, len(object.Solid) > 0)
 	}
 
 	config.WriteString("</config>\n")
@@ -245,11 +255,15 @@ func (p Plate) Bytes() ([]byte, error) {
 
 	writer := zip.NewWriter(&buffer)
 
+	modelConfig := p.editedConfig(config.String())
+
+	modelName := cmp.Or(p.ModelName, "3D/3dmodel.model")
+
 	entries := []Entry{
 		{"[Content_Types].xml", contentTypes},
-		{"_rels/.rels", relationships},
-		{"3D/3dmodel.model", model},
-		{"Metadata/Slic3r_PE_model.config", config.String()},
+		{"_rels/.rels", strings.Replace(relationships, "/3D/3dmodel.model", "/"+modelName, 1)},
+		{modelName, model},
+		{"Metadata/Slic3r_PE_model.config", modelConfig},
 	}
 
 	for _, entry := range append(entries, p.Extra...) {
@@ -281,17 +295,31 @@ func (p Plate) Bytes() ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+// editedConfig is the model config after the plate's EditConfig, if any.
+func (p Plate) editedConfig(config string) string {
+	if p.EditConfig == nil {
+		return config
+	}
+
+	return p.EditConfig(config)
+}
+
 // writeObjectConfig writes one object of Slic3r_PE_model.config: its name
 // and settings, then each volume with the run of triangles it takes.
-func writeObjectConfig(config *strings.Builder, id int, object Object, volumes [][2]int) {
+func writeObjectConfig(config *strings.Builder, id int, object Object, volumes [][2]int, solid bool) {
 	fmt.Fprintf(config, " <object id=\"%d\" instances_count=\"1\">\n", id)
 	writeMeta(config, "object", map[string]string{"name": object.Name})
 	writeMeta(config, "object", object.Settings)
 
+	first := 0
+	if solid {
+		first = 1
+	}
+
 	for v, run := range volumes {
 		name, kind, settings := object.Name, "ModelPart", map[string]string(nil)
-		if v > 0 {
-			volume := object.Volumes[v-1]
+		if v >= first {
+			volume := object.Volumes[v-first]
 			name, kind, settings = volume.Name, volume.Type, volume.Settings
 		}
 

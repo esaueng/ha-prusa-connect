@@ -181,7 +181,7 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 	}
 
 	if job.Profile != "" && !job.stl() {
-		if err = everyObjectPrinted(meta.Objects, prepared, job.Profile); err != nil {
+		if err = everyObjectPrinted(meta.Objects, prepared, job.Profile, m.deps.STLProfiles[job.Profile]); err != nil {
 			return nil, err
 		}
 	}
@@ -359,9 +359,12 @@ func checkObject(object threemf.ObjectSettings) error {
 // everyObjectPrinted refuses the G-code of a project sliced with a profile
 // when it leaves an object out. PrusaSlicer skips an object outside the
 // profile's print volume and still writes the rest, so a missing object is
-// found only by matching the G-code's labels to the project.
-func everyObjectPrinted(labels []threemf.LabelledObject, prepared project.Prepared, profile string) error {
-	missing := prepared.Missing(labels)
+// found only by matching the G-code's labels to the project's objects, by
+// the names PrusaSlicer gives them.
+func everyObjectPrinted(
+	labels []threemf.LabelledObject, prepared project.Prepared, profile, config string,
+) error {
+	missing := prepared.Missing(labels, settings.Flavor(config) == "klipper")
 	if len(missing) == 0 {
 		return nil
 	}
@@ -371,8 +374,8 @@ func everyObjectPrinted(labels []threemf.LabelledObject, prepared project.Prepar
 		code = CodeNothingToPrint
 	}
 
-	return fail(code, "the G-code holds %d of the project's %d objects. It leaves out %s, which may stand "+
-		"outside the print volume of the profile %s", prepared.Instances()-len(missing), prepared.Instances(),
+	return fail(code, "the G-code labels %d of the project's %d objects, and not %s. An object it leaves out may "+
+		"stand outside the print volume of the profile %s", len(labels), prepared.Labelled(),
 		strings.Join(quoted(missing), ", "), profile)
 }
 

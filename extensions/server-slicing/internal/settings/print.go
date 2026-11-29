@@ -210,3 +210,14 @@ func whole(text string) *int {
 
 	return &value
 }
+
+// Flavor is the gcode_flavor a checked profile names, such as marlin2.
+func Flavor(config string) string {
+	for line := range strings.SplitSeq(config, "\n") {
+		if value, found := strings.CutPrefix(line, "gcode_flavor = "); found {
+			return strings.TrimSpace(value)
+		}
+	}
+
+	return ""
+}

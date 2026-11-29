@@ -98,3 +98,63 @@ func TestTheRealSlicerTakesNoProjectSettingsWithAProfile(t *testing.T) {
 			printed["Near"].labels, printed["Far"].labels)
 	}
 }
+
+// A plate the module once refused or misread, sliced by a real PrusaSlicer:
+// a negative volume that moves its object's outline, an object of a
+// modifier alone, and a root model of another name. Every object with a
+// model part is printed and labelled.
+func TestTheRealSlicerSlicesWhatThePageMayWrite(t *testing.T) {
+	binary := os.Getenv("SLICER_BINARY")
+	if os.Getenv("SLICER_INTEGRATION") != "1" || binary == "" {
+		t.Skip("set SLICER_INTEGRATION=1 and SLICER_BINARY to a PrusaSlicer 2 executable to run it")
+	}
+
+	config, err := json.Marshal(map[string]any{
+		"local_binaries": []string{binary}, "github_releases": false, "timeout_minutes": 10,
+		"stl_profiles": map[string]string{"plate": slicerDefaults(t, binary)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
+	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
+
+	cube := fixture.Box{Max: [3]float64{20, 20, 10}}
+	r.host.Put("plates/cut.3mf", plateBytes(t, fixture.Plate{
+		ModelName: "3D/plate.model",
+		Objects: []fixture.Object{
+			{Name: "Cut", Solid: []fixture.Box{cube}, At: [2]float64{40, 40},
+				Volumes: []fixture.Volume{{Name: "Half", Type: "NegativeVolume",
+					Box: fixture.Box{Min: [3]float64{-1, -1, -1}, Max: [3]float64{10, 21, 11}}}}},
+			{Name: "Whole", Solid: []fixture.Box{cube}, At: [2]float64{100, 40}},
+			{Name: "Region", At: [2]float64{150, 40}, Volumes: []fixture.Volume{{Name: "Only",
+				Type: "ParameterModifier", Box: fixture.Box{Max: [3]float64{10, 10, 10}},
+				Settings: map[string]string{"perimeters": "4"}}}},
+		},
+	}))
+
+	var job jobs.Job
+	if status := r.as(t, alice, http.MethodPost, "/jobs", []byte(
+		`{"source":{"storage":"shelf","path":"plates/cut.3mf"},"profile":"plate","format":"gcode"}`,
+	), &job); status != http.StatusAccepted {
+		t.Fatalf("the job answered %d", status)
+	}
+
+	done := r.waitJob(t, job.ID)
+	if done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+
+	written, ok := r.host.File(done.Result.Path)
+	if !ok {
+		t.Fatal("the storage holds no G-code")
+	}
+
+	printed := toolpaths(written)
+	if printed["Cut"].labels == 0 || printed["Whole"].labels == 0 || printed["Cut"].maxX > 61 {
+		t.Errorf("the G-code prints Cut %d times up to X %.1f and Whole %d times, and it prints the half of "+
+			"Cut the negative volume leaves, X 50 to 60", printed["Cut"].labels, printed["Cut"].maxX,
+			printed["Whole"].labels)
+	}
+}

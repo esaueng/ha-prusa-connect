@@ -1138,10 +1138,17 @@ var footprints = map[string][2]float64{"Sparse": {60, 100}, "Dense": {120, 100}}
 // labelledGcode writes a text G-code that labels the objects named, each
 // with its footprint as twoObjects puts it, as PrusaSlicer labels them.
 func labelledGcode(spec runner.Spec, names ...string) (runner.Result, error) {
+	return shiftedGcode(spec, 0, names...)
+}
+
+// shiftedGcode is labelledGcode with every outline moved shift mm in X, as a
+// negative volume or a modifier moves the outline PrusaSlicer labels.
+func shiftedGcode(spec runner.Spec, shift float64, names ...string) (runner.Result, error) {
 	objects := make([]string, 0, len(names))
 
 	for _, name := range names {
 		at := footprints[name]
+		at[0] += shift
 		objects = append(objects, fmt.Sprintf(`{"name":%q,"polygon":[[%g,%g],[%g,%g],[%g,%g],[%g,%g]]}`, name,
 			at[0]+20, at[1]+20, at[0], at[1]+20, at[0], at[1], at[0]+20, at[1]))
 	}
@@ -1268,5 +1275,78 @@ func TestAProfileJobRefusesAnObjectMarkedNotToPrint(t *testing.T) {
 	if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSelection ||
 		!strings.Contains(done.Error.Message, `"Dense" is marked not to print`) {
 		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+}
+
+// PrusaSlicer names each label after its object, and the outline it labels
+// moves with a negative volume or a modifier. A job matches the labels by
+// name, so an outline moved 5 mm still accounts for its object, and an
+// object of modifiers alone, which prints nothing and has no label, is not
+// looked for.
+func TestAProfileJobMatchesTheLabelsByName(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			return shiftedGcode(spec, 5, "Sparse", "Dense")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.Objects[1].Volumes = append(p.Objects[1].Volumes, fixture.Volume{Name: "Cut", Type: "NegativeVolume",
+			Box: fixture.Box{Min: [3]float64{-1, -1, -1}, Max: [3]float64{10, 21, 11}}})
+		p.Objects = append(p.Objects, fixture.Object{Name: "Region", At: [2]float64{180, 100},
+			Volumes: []fixture.Volume{{Name: "Only", Type: "ParameterModifier",
+				Box: fixture.Box{Max: [3]float64{10, 10, 10}}, Settings: map[string]string{"perimeters": "4"}}}})
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done := w.wait(t, queued.ID); done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+}
+
+// PrusaSlicer reads each metadata entry of the model config by its type
+// attribute, wherever the entry stands. An entry hidden inside an element
+// that a reader following the nesting skips still reaches the check.
+func TestAProfileJobChecksASettingHiddenInTheModelConfig(t *testing.T) {
+	t.Parallel()
+
+	ran := false
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			ran = true
+
+			return labelledGcode(spec, "Sparse", "Dense")
+		},
+	})
+	w.shelf.put("plate.3mf", twoObjects(t, func(p *fixture.Plate) {
+		p.EditConfig = func(config string) string {
+			return strings.Replace(config, "</object>",
+				`<hidden><metadata type="object" key="start_gcode" value="M117 HIDDEN"/></hidden></object>`, 1)
+		}
+	}))
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := w.wait(t, queued.ID)
+	if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSettingInvalid ||
+		!strings.Contains(done.Error.Message, "start_gcode") || ran {
+		t.Fatalf("the job ended as %s %+v, ran %v, and it fails on start_gcode before the slicer runs",
+			done.State, done.Error, ran)
 	}
 }
