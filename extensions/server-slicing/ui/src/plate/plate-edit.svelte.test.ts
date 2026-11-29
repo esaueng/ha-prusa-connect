@@ -211,6 +211,45 @@ describe('a cut', () => {
     expect(below?.paint).toBeUndefined();
   });
 
+  it('keeps the painting of every triangle when the cut runs along their edges', () => {
+    // A box made of two layers of triangles, which meet at Z 20.
+    const plate = new Plate(() => bed);
+    plate.add(
+      {
+        parts: [
+          {
+            geometry: new BoxGeometry(20, 30, 40, 1, 1, 2)
+              .toNonIndexed()
+              .translate(100, 100, 20),
+          },
+        ],
+        preservePlacement: true,
+      },
+      'layers.stl',
+    );
+    const id = plate.parts[0]?.id ?? '';
+    const count =
+      (plate.parts[0]?.geometry.getAttribute('position').count ?? 0) / 3;
+    const everywhere = new Map(
+      Array.from({ length: count }, (_, at) => [at, '4'] as const),
+    );
+    plate.paint(id, 'supports', everywhere);
+    const outcome = plate.cut(
+      id,
+      { point: [0, 0, 20], normal: [0, 0, 1] },
+      'both',
+    );
+    if (outcome.kind !== 'cut') throw new Error(outcome.reason);
+    expect(outcome.unpainted).toBe(0);
+    const kept = plate.parts.reduce(
+      (total, part) => total + (part.paint?.supports.size ?? 0),
+      0,
+    );
+    // Every triangle of the box is on one side, painted; only the two caps
+    // the cut made are new.
+    expect(kept).toBe(count);
+  });
+
   it('sends a modifier with the side its middle is on', () => {
     const { plate, id } = onePart();
     const modifier = plate.addModifier(id, 'ParameterModifier', 'box');
@@ -312,6 +351,108 @@ describe('a split', () => {
     expect(part?.solids?.map((solid) => [solid.first, solid.last])).toEqual([
       [0, 11],
       [12, 23],
+    ]);
+  });
+
+  /** A cube of 20 mm with a sealed cavity of 10 mm: its inner shell faces in. */
+  const hollow = (): Float32Array => {
+    const outer = cornersOf(boxAt([20, 20, 20], [100, 100, 10]));
+    const inner = cornersOf(boxAt([10, 10, 10], [100, 100, 10]));
+    // The inner shell turned inside out: each triangle's corners reversed.
+    for (let at = 0; at < inner.length; at += 9)
+      for (let k = 0; k < 3; k += 1) {
+        const second = inner[at + 3 + k] ?? 0;
+        inner[at + 3 + k] = inner[at + 6 + k] ?? 0;
+        inner[at + 6 + k] = second;
+      }
+    return new Float32Array([...outer, ...inner]);
+  };
+
+  it.each(['objects', 'parts'] as const)(
+    'keeps a sealed cavity with the solid around it when splitting into %s',
+    (into) => {
+      const plate = new Plate(() => bed);
+      const apart = cornersOf(boxAt([10, 10, 10], [150, 100, 5]));
+      plate.add(
+        {
+          parts: [
+            { geometry: geometryOf(new Float32Array([...hollow(), ...apart])) },
+          ],
+          preservePlacement: true,
+        },
+        'hollow.stl',
+      );
+      const id = plate.parts[0]?.id ?? '';
+      expect(plate.split(id, into)).toBe(2);
+      const volumes =
+        into === 'objects'
+          ? plate.parts.map((part) => volume(part))
+          : (plate.parts[0]?.solids ?? []).map((solid) => {
+              const [whole] = plate.parts;
+              if (!whole) throw new Error('no part');
+              const corners = cornersOf(whole.geometry);
+              return volumeOf(
+                corners.subarray(solid.first * 9, (solid.last + 1) * 9),
+              );
+            });
+      // The hollow cube is 8000 less 1000 mm³; no piece is a cavity alone.
+      expect(volumes.map((one) => Math.round(one))).toEqual([7000, 1000]);
+    },
+  );
+
+  it('keeps the order of volumes, a negative volume where it was', () => {
+    const plate = new Plate(() => bed);
+    const one = cornersOf(boxAt([10, 10, 10], [50, 50, 5]));
+    const two = cornersOf(boxAt([10, 10, 10], [80, 50, 5]));
+    const three = cornersOf(boxAt([10, 10, 10], [110, 50, 5]));
+    plate.add(
+      {
+        parts: [
+          {
+            geometry: geometryOf(new Float32Array([...one, ...two, ...three])),
+            // A solid of two pieces, then a negative volume that cuts it,
+            // then a solid it was written before and does not cut.
+            solids: [
+              { name: 'pair', settings: {}, triangles: 24 },
+              { name: 'last', settings: {}, triangles: 12 },
+            ],
+            modifiers: [
+              {
+                name: 'hole',
+                type: 'NegativeVolume',
+                geometry: new BoxGeometry(2, 2, 20)
+                  .toNonIndexed()
+                  .translate(110, 50, 5),
+                settings: {},
+              },
+            ],
+            order: [
+              { kind: 'solid', index: 0 },
+              { kind: 'modifier', index: 0 },
+              { kind: 'solid', index: 1 },
+            ],
+          },
+        ],
+        preservePlacement: true,
+      },
+      'ordered.3mf',
+    );
+    const id = plate.parts[0]?.id ?? '';
+    const hole = plate.parts[0]?.modifiers[0]?.id ?? '';
+    expect(plate.split(id, 'parts')).toBe(3);
+    const part = plate.parts[0];
+    expect(part?.solids?.map((solid) => solid.name)).toEqual([
+      'pair-1',
+      'pair-2',
+      'last',
+    ]);
+    // The two pieces of the first solid stand where it stood, before the
+    // negative volume; the last solid stays after it.
+    expect(part?.order).toEqual([
+      { kind: 'solid', index: 0 },
+      { kind: 'solid', index: 1 },
+      { kind: 'modifier', id: hole },
+      { kind: 'solid', index: 2 },
     ]);
   });
 

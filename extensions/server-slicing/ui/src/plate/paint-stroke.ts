@@ -1,7 +1,10 @@
 // One stroke of a paint tool on one part, and the meshes the 3D view draws
-// the painting with. A stroke works in the part's own coordinates, where the
-// painting is kept: the pointer's place and the eye are taken there, and the
-// brush is shrunk by the part's scale.
+// the painting with. The painting is kept by the triangles of the part's own
+// mesh, but a stroke paints them as they stand on the bed: the brush is a
+// ball or a circle of its size in millimetres there, whatever the part's
+// scale on each axis, as PrusaSlicer's cursor carries the whole transform.
+// Each triangle keeps its corners in their order, so what the stroke splits
+// is written for the triangle of the mesh.
 import {
   BufferGeometry,
   Float32BufferAttribute,
@@ -12,7 +15,12 @@ import {
 
 import { MAX_PAINT_TEXT, PAINT_STATES, type PaintState } from './paint-codec';
 import { type PaintCursor } from './paint-brush.svelte';
-import { type MeshVolumes, PaintSelector, paintMeshOf } from './paint-selector';
+import {
+  type MeshVolumes,
+  type PaintMesh,
+  PaintSelector,
+  paintMeshOf,
+} from './paint-selector';
 import type { PaintTool } from './paint';
 import { type Part, worldMatrix } from './part';
 import type { Plate } from './plate.svelte';
@@ -24,6 +32,36 @@ export const volumesOf = (part: Part): MeshVolumes =>
 /** The mesh a part is painted on. */
 export const paintMeshOfPart = (part: Part) =>
   paintMeshOf(part.geometry, volumesOf(part));
+
+/**
+ * A paint mesh with its triangles placed on the bed by `world`. The corners
+ * keep their order and the neighbours their sides; a placement that mirrors
+ * turns the normals back out.
+ */
+export const placedMesh = (mesh: PaintMesh, world: Matrix4): PaintMesh => {
+  const corners = new Float32Array(mesh.corners.length);
+  const point = new Vector3();
+  for (let at = 0; at < mesh.corners.length; at += 3) {
+    point.fromArray(mesh.corners, at).applyMatrix4(world);
+    corners[at] = point.x;
+    corners[at + 1] = point.y;
+    corners[at + 2] = point.z;
+  }
+  const flip = world.determinant() < 0 ? -1 : 1;
+  const normals = new Float32Array(mesh.count * 3);
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  for (let face = 0; face < mesh.count; face += 1) {
+    a.fromArray(corners, face * 9);
+    b.fromArray(corners, face * 9 + 3);
+    c.fromArray(corners, face * 9 + 6);
+    const normal = b.sub(a).cross(c.sub(a));
+    normal.multiplyScalar(flip / (normal.length() || 1));
+    normals.set([normal.x, normal.y, normal.z], face * 3);
+  }
+  return { count: mesh.count, corners, normals, neighbors: mesh.neighbors };
+};
 
 /**
  * What became of a stroke: kept on the plate, changed nothing, left out
@@ -55,8 +93,8 @@ export class PaintStroke {
   readonly part: Part;
   readonly brush: StrokeBrush;
   readonly #selector: PaintSelector;
+  /** From the bed back to the part's mesh, for the overlay the view draws. */
   readonly #inverse: Matrix4;
-  readonly #scale: number;
   /** The painting the stroke started from, which it must still be on. */
   readonly #baseline: ReadonlyMap<number, string> | undefined;
   readonly #maxText: number;
@@ -68,20 +106,18 @@ export class PaintStroke {
     this.brush = brush;
     this.#baseline = part.paint?.[brush.tool];
     this.#maxText = maxText;
-    this.#selector = new PaintSelector(paintMeshOfPart(part), this.#baseline);
     const world = worldMatrix(part);
+    this.#selector = new PaintSelector(
+      placedMesh(paintMeshOfPart(part), world),
+      this.#baseline,
+    );
     this.#inverse = world.clone().invert();
-    // A part scaled more on one axis than another turns a round brush into
-    // an oval in the mesh's coordinates. The brush takes the mean of the
-    // three scales, which is exact for a part scaled the same on every axis
-    // and close for one stretched a little.
-    this.#scale = Math.cbrt(Math.abs(world.determinant())) || 1;
   }
 
   /** Paints at one place of the stroke, and answers whether anything changed. */
   at(where: StrokePoint): boolean {
-    const center = where.point.clone().applyMatrix4(this.#inverse);
-    const source = where.eye.clone().applyMatrix4(this.#inverse);
+    const center = where.point;
+    const source = where.eye;
     const touched =
       this.brush.cursor === 'fill'
         ? this.#selector.smartFill(
@@ -95,7 +131,7 @@ export class PaintStroke {
               kind: this.brush.cursor,
               center: [center.x, center.y, center.z],
               source: [source.x, source.y, source.z],
-              radius: this.brush.radius / this.#scale,
+              radius: this.brush.radius,
             },
             this.brush.state,
           );
@@ -129,7 +165,7 @@ export class PaintStroke {
 
   /** The painting as the stroke has left it so far, as the view draws it. */
   overlay(): BufferGeometry {
-    return overlayOf(this.#selector);
+    return overlayOf(this.#selector).applyMatrix4(this.#inverse);
   }
 }
 

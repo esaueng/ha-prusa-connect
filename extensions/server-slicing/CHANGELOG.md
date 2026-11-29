@@ -19,9 +19,9 @@ What changed in this module, newest first. The top heading is the version
 
 ### Added
 
-- The Cut tool of the Slicing page cuts the selected object with a plane, at a typed height or dragged in the 3D view, level or tilted about X and Y, and keeps the upper part, the lower part or both. Each cut face is closed, so the parts stay solid, and the upper part is laid on its cut face.
+- The Cut tool of the Slicing page cuts the selected object with a plane, at a typed height or dragged in the 3D view, level or tilted. It keeps the upper part, the lower part or both, closes each cut face, and lays the upper part on its cut face.
 - A cut keeps the support and seam painting of every triangle the plane does not cut through, and the plate says how many painted triangles lost theirs. A mesh that is not closed is not cut.
-- Split into objects and Split into parts in the Arrange menu split the selected object into the pieces of its mesh that do not touch, each where it stood, with its painting.
+- Split into objects and Split into parts, in the Arrange menu, split the selected object into the pieces of its mesh that do not touch. Each piece stays where it stood, with its painting and any hollow inside it.
 - The transform panel mirrors the selected object across X, Y or Z, and the object keeps its support and seam painting.
 
 ## 0.16.0 - 2026-11-29
@@ -29,7 +29,7 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - The Slicing page moves, turns and scales the selected object with handles in the 3D view, as PrusaSlicer's Move, Rotate and Scale tools do. A drag snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while Shift is held.
-- A panel at the right of the plate takes a typed position, a turn about X, Y or Z in degrees, and a scale in percent or in millimetres, the same on every axis or on one axis alone. A turn about X or Y puts the object back on the bed.
+- A panel at the right of the plate takes a typed position and a turn about X, Y or Z in degrees. It also takes a scale in percent or in millimetres, on every axis or on one axis alone. A turn about X or Y puts the object back on the bed.
 - Redo makes again each change Undo took back, from the button beside Undo, Ctrl+Shift+Z, ⌘⇧Z or Ctrl+Y.
 
 ### Changed
