@@ -153,15 +153,10 @@ func keepPartPaint(ctx context.Context, models []keptEntry, root string, objects
 	return nil
 }
 
-// paintCut is the place of a painted triangle's tag in its file, and the tag
-// as the decoder read it.
-type paintCut struct {
-	from, to int64
-	start    xml.StartElement
-}
+// paintCut is the place of a painted triangle's tag in its file.
+type paintCut struct{ from, to int64 }
 
-// cut writes data again with each tag named written anew from its parsed
-// attributes, the painting left out.
+// cut writes data again with the painting taken out of each tag named.
 func cut(data []byte, tags []paintCut) []byte {
 	var out bytes.Buffer
 
@@ -170,7 +165,7 @@ func cut(data []byte, tags []paintCut) []byte {
 	last := int64(0)
 	for _, tag := range tags {
 		out.Write(data[last:tag.from])
-		writeTag(&out, tag.start, bytes.HasSuffix(data[tag.from:tag.to], []byte("/>")))
+		out.Write(stripTag(data[tag.from:tag.to]))
 		last = tag.to
 	}
 
@@ -179,39 +174,56 @@ func cut(data []byte, tags []paintCut) []byte {
 	return out.Bytes()
 }
 
-// writeTag writes a start tag with every attribute but the painting, its
-// names as written and its values escaped again.
-func writeTag(out *bytes.Buffer, start xml.StartElement, empty bool) {
-	out.WriteByte('<')
-	writeName(out, start.Name)
+// stripTag takes the painting attributes out of a start tag the decoder has
+// read as well formed. Every other byte stays as written: each attribute,
+// the space before it, its quotes and its references, and the tag's end.
+func stripTag(tag []byte) []byte {
+	out := make([]byte, 0, len(tag))
+	at := bytes.IndexAny(tag, " \t\r\n")
+	if at < 0 {
+		return tag
+	}
 
-	for _, a := range start.Attr {
-		if isPaint(a) {
-			continue
+	out = append(out, tag[:at]...)
+
+	for {
+		space := at
+		for at < len(tag) && isSpace(tag[at]) {
+			at++
 		}
 
-		out.WriteByte(' ')
-		writeName(out, a.Name)
-		out.WriteString(`="`)
-		_ = xml.EscapeText(out, []byte(a.Value)) // a bytes.Buffer takes every write.
-		out.WriteByte('"')
-	}
+		nameEnd := at
+		for nameEnd < len(tag) && tag[nameEnd] != '=' && !isSpace(tag[nameEnd]) && tag[nameEnd] != '/' &&
+			tag[nameEnd] != '>' {
+			nameEnd++
+		}
 
-	if empty {
-		out.WriteByte('/')
-	}
+		if nameEnd == at {
+			// No attribute is left: the rest is the tag's end.
+			return append(out, tag[space:]...)
+		}
 
-	out.WriteByte('>')
+		value := bytes.IndexAny(tag[nameEnd:], `"'`)
+		if value < 0 {
+			return tag
+		}
+
+		quote := nameEnd + value
+		closing := bytes.IndexByte(tag[quote+1:], tag[quote])
+		if closing < 0 {
+			return tag
+		}
+
+		end := quote + 1 + closing + 1
+		if name := string(tag[at:nameEnd]); name != paintSupportAttr && name != paintSeamAttr {
+			out = append(out, tag[space:end]...)
+		}
+
+		at = end
+	}
 }
 
-func writeName(out *bytes.Buffer, name xml.Name) {
-	if name.Space != "" {
-		out.WriteString(name.Space)
-		out.WriteByte(':')
-	}
-
-	out.WriteString(name.Local)
-}
+func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\r' || b == '\n' }
 
 // checkArchivePaint checks the painting of every model file of an archive,
 // read as it streams, on every triangle: PrusaSlicer reads the painting of
@@ -289,7 +301,7 @@ func (s *paintScan) run(ctx context.Context, r io.Reader) error {
 			object = atoi(rawAttr(start, "", "id"))
 			index = 0
 		case "triangle":
-			if err = s.triangle(paintCut{from: from, to: dec.InputOffset(), start: start}, object, index); err != nil {
+			if err = s.triangle(paintCut{from: from, to: dec.InputOffset()}, start, object, index); err != nil {
 				return err
 			}
 
@@ -300,13 +312,12 @@ func (s *paintScan) run(ctx context.Context, r io.Reader) error {
 
 // triangle checks one triangle, or with strip, notes the tag of a painted
 // one that is no model part.
-func (s *paintScan) triangle(tag paintCut, object, index int) error {
+func (s *paintScan) triangle(tag paintCut, start xml.StartElement, object, index int) error {
 	if !s.strip || s.kinds.partAt(object, index) {
-		return checkTriangle(tag.start, object, index, s.names)
+		return checkTriangle(start, object, index, s.names)
 	}
 
-	if slices.ContainsFunc(tag.start.Attr, isPaint) {
-		tag.start = tag.start.Copy()
+	if slices.ContainsFunc(start.Attr, isPaint) {
 		s.cuts = append(s.cuts, tag)
 	}
 

@@ -329,6 +329,23 @@ func TestGeometryOnlyKeepsAnAttributeThatQuotesPainting(t *testing.T) {
 	}
 }
 
+// The painting is taken out of a tag and every other byte of it stays as
+// written: tabs, line breaks, references and both kinds of quotes.
+func TestGeometryOnlyKeepsTheOtherAttributesOfAStrippedTagByteForByte(t *testing.T) {
+	t.Parallel()
+
+	written := "p:a=\"x&#9;y\tz\"\n\tslic3rpe:custom_supports='4' p:b='say \"hi\" &amp; &lt;\n'" +
+		"\tslic3rpe:custom_seam=\"8\" "
+	project := paintedPlate(t, `<metadata type="volume" key="volume_type" value="SupportEnforcer"/>`,
+		map[int]string{13: written})
+	project = replaceEntry(t, project, "3D/3dmodel.model", `xmlns:slic3rpe=`, `xmlns:p="urn:note" xmlns:slic3rpe=`)
+
+	want := "<triangle v1=\"9\" v2=\"10\" v3=\"11\" p:a=\"x&#9;y\tz\" p:b='say \"hi\" &amp; &lt;\n' />"
+	if model := geometryOnlyModel(t, project); !strings.Contains(model, want) {
+		t.Errorf("the copy does not hold the tag as written, painting left out:\n%s", model)
+	}
+}
+
 func replaceEntry(t *testing.T, project []byte, name, old, replacement string) []byte {
 	t.Helper()
 
