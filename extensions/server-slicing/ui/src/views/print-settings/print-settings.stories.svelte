@@ -18,8 +18,16 @@
       profile: 'core-one-petg',
       profiles,
       destinations: [
-        { name: 'local', label: 'Local files' },
-        { name: 'nas', label: 'Workshop NAS' },
+        {
+          name: 'local',
+          label: 'Local files',
+          takes: { project: true, stl: true },
+        },
+        {
+          name: 'nas',
+          label: 'Workshop NAS',
+          takes: { project: true, stl: true },
+        },
       ],
       printerName: 'Henry',
       t,

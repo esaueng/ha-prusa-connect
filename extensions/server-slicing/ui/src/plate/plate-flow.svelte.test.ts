@@ -1,5 +1,4 @@
 import { BoxGeometry, Matrix4 } from 'three';
-import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { PrusaConnect } from '@prusa/connect';
 import { flushSync } from 'svelte';
 import { bind } from 'server-slicing-client';
@@ -12,7 +11,9 @@ import {
   testPrepare,
 } from '../views/prepare-panel/prepare-fixtures';
 import { type PrepareApi, prepareOn } from '../views/prepare-panel/prepare-api';
+import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { PlateFlow, type PlateInput, signatureOf } from './plate-flow.svelte';
+import { writeProject } from './project-3mf';
 import { type SendSnapshot } from './sendable';
 
 const geometry = new BoxGeometry(10, 20, 30);
@@ -29,6 +30,22 @@ const inputOf = (x = 50, settings?: PlateInput['settings']): PlateInput => {
     meshKey: `plate-at-${String(x)}`,
     name: 'bracket.stl',
     meshes,
+    project: () =>
+      writeProject(
+        meshes.map((mesh) => ({
+          name: 'bracket.stl',
+          transform: mesh.matrix,
+          settings: {},
+          volumes: [
+            {
+              name: 'bracket.stl',
+              type: 'ModelPart',
+              geometry: mesh.geometry,
+              settings: {},
+            },
+          ],
+        })),
+      ),
     storage: 'local',
     profile: 'core-one-petg',
     settings,
@@ -82,7 +99,7 @@ describe('slicing and printing the plate', () => {
 
     const [storage, name, body] = api.save.mock.calls[0] ?? [];
     expect(storage).toBe('local');
-    expect(name).toMatch(/^bracket-placed-[0-9a-f]{32}\.stl$/u);
+    expect(name).toMatch(/^bracket-plate-[0-9a-f]{32}\.3mf$/u);
     expect(api.submit).toHaveBeenCalledWith(
       {
         storage: 'local',
@@ -110,9 +127,15 @@ describe('slicing and printing the plate', () => {
     expect(flow.step).toBe('idle');
     expect(flow.slicedFor(signatureOf(input))).toEqual(slicedJob);
 
-    // The saved STL holds the box where the plate put it.
-    if (!(body instanceof Blob)) throw new Error('no STL was saved');
-    const written = new STLLoader().parse(await body.arrayBuffer());
+    // The saved project holds the box where the plate put it.
+    if (!(body instanceof Blob)) throw new Error('no project was saved');
+    const read = await readMeshFile(
+      new File([body], typeof name === 'string' ? name : 'plate.3mf'),
+    );
+    const [part] = read.parts;
+    if (!part) throw new Error('the project holds no part');
+    const written = part.geometry.clone();
+    if (part.transform) written.applyMatrix4(part.transform);
     written.computeBoundingBox();
     expect(written.boundingBox?.min.toArray()).toEqual([45, 40, 0]);
     written.dispose();
@@ -307,7 +330,7 @@ describe('a print that goes stale before the slice is done', () => {
     });
 
     now = { ...now, printer: 'xl' };
-    upload.settle('bracket-placed.stl');
+    upload.settle('bracket-plate.3mf');
     await expect(printed).resolves.toBe(false);
     expect(api.submit).not.toHaveBeenCalled();
     expect(flow.notice?.key).toBe('slicer.plate.notice.changed');
@@ -351,7 +374,7 @@ describe('a print that goes stale before the slice is done', () => {
         return Promise.reject(new TypeError('the connection dropped'));
       }
       return Promise.resolve(
-        new Response(JSON.stringify({ path: 'bracket-placed.stl' }), {
+        new Response(JSON.stringify({ path: 'bracket-plate.3mf' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),

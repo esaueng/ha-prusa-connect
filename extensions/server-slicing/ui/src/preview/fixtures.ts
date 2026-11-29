@@ -10,6 +10,7 @@ export type FixtureName =
   | 'cube.bgcode'
   | 'cube-absolute-e.gcode'
   | 'tee-supports.bgcode'
+  | 'plate-objects.bgcode'
   | 'hand-written.gcode';
 
 export const fixtureBytes = async (

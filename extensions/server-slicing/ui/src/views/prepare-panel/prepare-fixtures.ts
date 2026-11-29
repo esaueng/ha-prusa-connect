@@ -155,7 +155,13 @@ export const slicedJob: Job = {
 
 export const testPrepare: PrepareApi = {
   destinations: () =>
-    Promise.resolve([{ name: 'local', label: 'Local files' }]),
+    Promise.resolve([
+      {
+        name: 'local',
+        label: 'Local files',
+        takes: { project: true, stl: true },
+      },
+    ]),
   read: () => Promise.resolve(modelFile()),
   save: (_storage, name) => Promise.resolve(name),
   submit: () => Promise.resolve(placedJob),

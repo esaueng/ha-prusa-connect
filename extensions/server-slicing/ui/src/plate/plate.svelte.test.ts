@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { STLBed } from '../api';
 import { ARRANGE_GAP_MM } from './arrange';
 import { coplanarFaces, faceNormal, layFlatRotation } from './lay-flat';
+import { boxOf } from './modifiers';
 import { footprintOf, type Part, worldMatrix } from './part';
 import { Plate, UNDO_STEPS } from './plate.svelte';
 
@@ -736,5 +737,224 @@ describe('write behaviour', () => {
     plate.press(part.id, false);
     expect(plate.selected).toBe(selected);
     plate.dispose();
+  });
+});
+
+describe('objects: names, settings and modifiers', () => {
+  it('renames an object, refuses an empty name, and Undo takes it back', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    const before = plate.revision;
+    plate.rename(part.id, '  Bracket  ');
+    expect(plate.parts[0]?.name).toBe('Bracket');
+    expect(plate.revision).toBe(before + 1);
+    plate.rename(part.id, '   ');
+    expect(plate.parts[0]?.name).toBe('Bracket');
+    expect(plate.revision).toBe(before + 1);
+    plate.undo();
+    expect(plate.parts[0]?.name).toBe('box.stl');
+  });
+
+  it('writes PrusaSlicer’s keys for a setting and refuses a value out of bounds', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    const target = { part: part.id };
+    plate.setSetting(target, 'infill', 40);
+    plate.setSetting(target, 'supports', 'enforcers');
+    plate.setSetting(target, 'brim', 0);
+    expect(plate.parts[0]?.settings).toEqual({
+      fill_density: '40%',
+      support_material: '1',
+      support_material_auto: '0',
+      brim_width: '0',
+      brim_type: 'no_brim',
+    });
+
+    const revision = plate.revision;
+    plate.setSetting(target, 'infill', 140);
+    plate.setSetting(target, 'walls', 2.5);
+    plate.setSetting(target, 'pattern', 'spiral');
+    plate.setSetting(target, 'infill', 40);
+    expect(plate.revision).toBe(revision);
+
+    plate.setSetting(target, 'supports', 'off');
+    expect(plate.parts[0]?.settings).toMatchObject({ support_material: '0' });
+    expect(plate.parts[0]?.settings).not.toHaveProperty(
+      'support_material_auto',
+    );
+
+    plate.removeSettings(target, ['fill_density']);
+    expect(plate.parts[0]?.settings).not.toHaveProperty('fill_density');
+    plate.undo();
+    expect(plate.parts[0]?.settings).toHaveProperty('fill_density', '40%');
+  });
+
+  it('adds a modifier in the middle of the object and selects it', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50], [20, 20, 10]);
+    const id = plate.addModifier(part.id, 'ParameterModifier', 'box');
+    if (!id) throw new Error('no modifier was added');
+    const [modifier] = plate.parts[0]?.modifiers ?? [];
+    expect(modifier?.type).toBe('ParameterModifier');
+    expect(plate.modifier).toEqual({ part: part.id, modifier: id });
+    expect(plate.selected).toEqual([part.id]);
+    const own = plate.parts[0];
+    if (!own || !modifier) throw new Error('the modifier is missing');
+    expect(boxOf(own, modifier.matrix, modifier.geometry)).toEqual({
+      x: 0,
+      y: 0,
+      z: 5,
+      width: 10,
+      depth: 10,
+      height: 5,
+    });
+  });
+
+  it('gives only a modifier a setting a modifier may change', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    const id = plate.addModifier(part.id, 'ParameterModifier', 'cylinder');
+    if (!id) throw new Error('no modifier was added');
+    const ref = { part: part.id, modifier: id };
+    plate.setSetting(ref, 'layerHeight', 0.1);
+    plate.setSetting(ref, 'walls', 5);
+    expect(plate.parts[0]?.modifiers[0]?.settings).toEqual({ perimeters: '5' });
+    expect(plate.parts[0]?.settings).toEqual({});
+
+    // A support blocker changes no setting, so its settings go.
+    plate.retypeModifier(ref, 'SupportBlocker');
+    expect(plate.parts[0]?.modifiers[0]?.settings).toEqual({});
+    plate.setSetting(ref, 'walls', 4);
+    expect(plate.parts[0]?.modifiers[0]?.settings).toEqual({});
+  });
+
+  it('places a modifier at a box, and refuses a box with no size', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50], [20, 20, 10]);
+    const id = plate.addModifier(part.id, 'SupportEnforcer', 'sphere');
+    if (!id) throw new Error('no modifier was added');
+    const ref = { part: part.id, modifier: id };
+    const box = { x: 3, y: -2, z: 8, width: 4, depth: 6, height: 2 };
+    plate.placeModifier(ref, box);
+    const read = (): unknown => {
+      const own = plate.parts[0];
+      const modifier = own?.modifiers[0];
+      return own && modifier
+        ? boxOf(own, modifier.matrix, modifier.geometry)
+        : undefined;
+    };
+    expect(read()).toEqual(box);
+    const revision = plate.revision;
+    plate.placeModifier(ref, { ...box, width: 0 });
+    plate.placeModifier(ref, { ...box, x: Number.NaN });
+    expect(plate.revision).toBe(revision);
+    expect(read()).toEqual(box);
+  });
+
+  it('moves and turns a modifier with its object', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50], [20, 10, 10]);
+    const id = plate.addModifier(part.id, 'NegativeVolume', 'box');
+    if (!id) throw new Error('no modifier was added');
+    plate.placeModifier(
+      { part: part.id, modifier: id },
+      { x: 6, y: 0, z: 5, width: 4, depth: 4, height: 4 },
+    );
+    plate.press(part.id, false);
+    plate.beginMove();
+    plate.moveBy(30, 10);
+    plate.endMove();
+    plate.rotate();
+    const own = plate.parts[0];
+    const modifier = own?.modifiers[0];
+    if (!own || !modifier) throw new Error('the modifier is missing');
+    // A quarter turn about Z takes +X to +Y, around the object's centre.
+    expect(boxOf(own, modifier.matrix, modifier.geometry)).toEqual({
+      x: 0,
+      y: 6,
+      z: 5,
+      width: 4,
+      depth: 4,
+      height: 4,
+    });
+    expect([own.x, own.y]).toEqual([80, 60]);
+  });
+
+  it('drags the selected modifier alone, and Undo takes the drag back in one step', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50], [20, 20, 10]);
+    const id = plate.addModifier(part.id, 'ParameterModifier', 'box');
+    if (!id) throw new Error('no modifier was added');
+    const ref = { part: part.id, modifier: id };
+    plate.beginMove(ref);
+    plate.moveBy(2, 1);
+    plate.moveBy(4, 3);
+    plate.endMove();
+    const own = plate.parts[0];
+    const modifier = own?.modifiers[0];
+    if (!own || !modifier) throw new Error('the modifier is missing');
+    expect(boxOf(own, modifier.matrix, modifier.geometry)).toMatchObject({
+      x: 4,
+      y: 3,
+    });
+    expect([own.x, own.y]).toEqual([50, 50]);
+    plate.undo();
+    const back = plate.parts[0]?.modifiers[0];
+    if (!back) throw new Error('the modifier is missing');
+    expect(boxOf(own, back.matrix, back.geometry)).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+  });
+
+  it('deletes the selected modifier and keeps its object, and Undo brings it back', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    plate.addModifier(part.id, 'SupportBlocker', 'box');
+    plate.remove();
+    expect(plate.parts).toHaveLength(1);
+    expect(plate.parts[0]?.modifiers).toEqual([]);
+    expect(plate.modifier).toBeUndefined();
+    plate.undo();
+    expect(plate.parts[0]?.modifiers).toHaveLength(1);
+    plate.removePart(part.id);
+    expect(plate.parts).toEqual([]);
+  });
+
+  it('hides a part in the view without changing the plate or Undo', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    const revision = plate.revision;
+    const undoable = plate.canUndo;
+    plate.setHidden(part.id, true);
+    expect(plate.hidden).toEqual([part.id]);
+    plate.setHidden(part.id, true);
+    expect(plate.hidden).toEqual([part.id]);
+    plate.setHidden(part.id, false);
+    expect(plate.hidden).toEqual([]);
+    expect(plate.revision).toBe(revision);
+    expect(plate.canUndo).toBe(undoable);
+  });
+
+  it('copies an object with its settings and modifiers', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    plate.setSetting({ part: part.id }, 'walls', 4);
+    plate.addModifier(part.id, 'ParameterModifier', 'box');
+    expect(plate.copy()).toBe(1);
+    const copy = plate.parts[1];
+    expect(copy?.settings).toEqual({ perimeters: '4' });
+    expect(copy?.modifiers).toHaveLength(1);
+    expect(plate.modifier).toBeUndefined();
+  });
+
+  it('selects the object again on a press on it while its modifier is selected', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    plate.addModifier(part.id, 'ParameterModifier', 'box');
+    expect(plate.modifier).toBeDefined();
+    plate.press(part.id, false);
+    expect(plate.modifier).toBeUndefined();
+    expect(plate.selected).toEqual([part.id]);
   });
 });

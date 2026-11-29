@@ -60,7 +60,14 @@ export interface Stage {
   readonly dispose: () => void;
 }
 
-export const stageOn = (canvas: HTMLCanvasElement): Stage => {
+/**
+ * `afterRender` runs after each frame is drawn, for a layer drawn over the
+ * canvas that follows the camera, such as the labels of the Preview.
+ */
+export const stageOn = (
+  canvas: HTMLCanvasElement,
+  afterRender?: () => void,
+): Stage => {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new Scene();
@@ -93,6 +100,7 @@ export const stageOn = (canvas: HTMLCanvasElement): Stage => {
     frame = window.requestAnimationFrame(() => {
       frame = undefined;
       renderer.render(scene, camera);
+      afterRender?.();
     });
   };
 

@@ -6,13 +6,19 @@ import {
   ModelLimitError,
   ModelReadError,
 } from './import-limits';
-import type { MeshPart, MeshReader } from './mesh-import';
+import type {
+  ImportedModifier,
+  ImportedVolume,
+  MeshPart,
+  MeshReader,
+} from './mesh-import';
 import { LOCAL_FILE, ThreeMFArchive } from './three-mf-archive';
 import {
   readProjectRoles,
   selectPrusaTriangles,
   ThreeMFRoleError,
   type ProjectRoles,
+  type TriangleRange,
 } from './three-mf-roles';
 import { child, children, idOf, invalid } from './three-mf-xml';
 
@@ -109,11 +115,17 @@ const packagePath = (base: string, target: string): string => {
   return parts.join('/');
 };
 
+/** One object's mesh as read: what is printed, and its modifiers. */
+interface ReadObject {
+  geometry: BufferGeometry | null;
+  modifiers: ImportedModifier[];
+}
+
 interface Model {
   unit: number;
   root: Element;
   objects: Map<number, Element>;
-  meshes: Map<number, BufferGeometry | null>;
+  meshes: Map<number, ReadObject>;
   roles?: ProjectRoles | undefined;
 }
 
@@ -201,15 +213,15 @@ class ThreeMFReader {
       unit,
       root,
       objects,
-      meshes: new Map<number, BufferGeometry | null>(),
+      meshes: new Map<number, ReadObject>(),
     };
     this.#models.set(key, model);
     return model;
   }
 
   #addMesh(model: Model, id: number, mesh: Element, transform: Matrix4): void {
-    let geometry = model.meshes.get(id);
-    if (geometry === undefined) {
+    let read = model.meshes.get(id);
+    if (read === undefined) {
       const triangles = child(mesh, 'triangles');
       const triangleCount = triangles?.childElementCount ?? 0;
       if (!triangles || !triangleCount) throw invalid('empty mesh');
@@ -222,10 +234,16 @@ class ThreeMFReader {
         model.roles?.kind === 'prusa'
           ? selectPrusaTriangles(model.roles.objects.get(id), triangleCount)
           : undefined;
-      geometry = readMesh(mesh, triangles, model.unit, selection);
-      model.meshes.set(id, geometry);
+      read = readMesh(mesh, triangles, model.unit, selection);
+      model.meshes.set(id, read);
     }
-    if (!geometry) return;
+    const { geometry, modifiers } = read;
+    if (!geometry) {
+      // An object of modifiers alone prints nothing, so they go with it.
+      for (const modifier of modifiers) modifier.geometry.dispose();
+      read.modifiers = [];
+      return;
+    }
 
     this.#triangles +=
       (geometry.index?.count ?? geometry.getAttribute('position').count) / 3;
@@ -234,7 +252,34 @@ class ThreeMFReader {
         '3MF has more than 300,000 triangles',
         'triangles',
       );
-    this.#parts.push({ geometry, transform });
+    const object =
+      model.roles?.kind === 'prusa' ? model.roles.objects.get(id) : undefined;
+    const settings = object?.settings ?? {};
+    // The printed volumes, in the order their triangles follow each other in
+    // the mesh read; each keeps its own name and settings.
+    const solids = (object?.ranges ?? [])
+      .filter((range) => range.printable)
+      .map((range) => ({
+        name: range.name,
+        settings: range.settings,
+        triangles: range.last - range.first + 1,
+      }));
+    const keepSolids =
+      solids.length > 1 ||
+      solids.some((solid) => Object.keys(solid.settings).length > 0);
+    this.#parts.push({
+      geometry,
+      transform,
+      ...(object?.name ? { name: object.name } : {}),
+      ...(Object.keys(settings).length > 0 ? { settings } : {}),
+      ...(modifiers.length > 0 ? { modifiers } : {}),
+      ...(keepSolids ? { solids } : {}),
+      ...(object && modifiers.length > 0
+        ? {
+            order: volumeOrder(object.ranges),
+          }
+        : {}),
+    });
   }
 
   async #visit(
@@ -321,21 +366,64 @@ class ThreeMFReader {
       return this.#parts;
     } catch (error) {
       for (const model of this.#models.values())
-        for (const mesh of model.meshes.values()) mesh?.dispose();
+        for (const read of model.meshes.values()) {
+          read.geometry?.dispose();
+          for (const modifier of read.modifiers) modifier.geometry.dispose();
+        }
       throw error;
     }
   }
 }
+
+/**
+ * The volumes of an object in the order of its <volume> elements, the order
+ * PrusaSlicer builds them in (3mf.cpp, _generate_volumes). Each is named by
+ * its place among the printed volumes or among the modifiers, which are
+ * read in the order of their triangles.
+ */
+const volumeOrder = (ranges: readonly TriangleRange[]): ImportedVolume[] => {
+  let solids = 0;
+  let modifiers = 0;
+  return ranges
+    .map((range) => ({
+      config: range.config,
+      volume: range.printable
+        ? { kind: 'solid' as const, index: solids++ }
+        : { kind: 'modifier' as const, index: modifiers++ },
+    }))
+    .sort((one, other) => one.config - other.config)
+    .map((one) => one.volume);
+};
+
+/** The triangles from `first` to `last` of an indexed mesh, as a mesh of their own. */
+const rangeGeometry = (
+  position: Float32Array,
+  index: Uint32Array,
+  first: number,
+  last: number,
+): BufferGeometry => {
+  const points = new Float32Array((last - first + 1) * 9);
+  for (let corner = first * 3; corner < (last + 1) * 3; corner += 1) {
+    const vertex = index[corner] ?? 0;
+    points.set(
+      position.subarray(vertex * 3, vertex * 3 + 3),
+      (corner - first * 3) * 3,
+    );
+  }
+  return new BufferGeometry().setAttribute(
+    'position',
+    new BufferAttribute(points, 3),
+  );
+};
 
 const readMesh = (
   mesh: Element,
   triangles: Element,
   unit: number,
   selection: ReturnType<typeof selectPrusaTriangles> | undefined,
-): BufferGeometry | null => {
+): ReadObject => {
   const triangleCount = triangles.childElementCount;
   const kept = selection?.count ?? triangleCount;
-  if (kept === 0) return null;
   const vertices = child(mesh, 'vertices');
   if (!vertices) throw invalid('missing vertices');
   const vertexCount = vertices.childElementCount;
@@ -354,22 +442,43 @@ const readMesh = (
   }
   if (at !== position.length) throw invalid('invalid vertex element');
 
+  // Every triangle is read, so a modifier's triangles are there to take.
+  const all = new Uint32Array(triangleCount * 3);
   const index = new Uint32Array(kept * 3);
   at = 0;
+  let next = 0;
   let triangleIndex = 0;
   for (const triangle of children(triangles, 'triangle')) {
     const printable = !selection || selection.mask[triangleIndex] === 1;
-    triangleIndex += 1;
-    if (!printable) continue;
     for (const corner of ['v1', 'v2', 'v3']) {
       const vertex = idOf(triangle, corner);
       if (vertex >= vertexCount) throw invalid('missing triangle vertex');
+      all[next] = vertex;
+      next += 1;
+      if (!printable) continue;
       index[at] = vertex;
       at += 1;
     }
+    triangleIndex += 1;
   }
   if (at !== index.length || triangleIndex !== triangleCount)
     throw invalid('invalid triangle element');
+
+  const modifiers: ImportedModifier[] = (selection?.ranges ?? []).flatMap(
+    (range) =>
+      range.modifier
+        ? [
+            {
+              name: range.name || range.modifier,
+              type: range.modifier,
+              geometry: rangeGeometry(position, all, range.first, range.last),
+              settings:
+                range.modifier === 'ParameterModifier' ? range.settings : {},
+            },
+          ]
+        : [],
+  );
+  if (kept === 0) return { geometry: null, modifiers };
 
   if (kept !== triangleCount) {
     // Use only the vertices of printable triangles so dropped volumes cannot
@@ -378,15 +487,21 @@ const readMesh = (
     index.forEach((vertex, corner) => {
       compact.set(position.subarray(vertex * 3, vertex * 3 + 3), corner * 3);
     });
-    return new BufferGeometry().setAttribute(
-      'position',
-      new BufferAttribute(compact, 3),
-    );
+    return {
+      geometry: new BufferGeometry().setAttribute(
+        'position',
+        new BufferAttribute(compact, 3),
+      ),
+      modifiers,
+    };
   }
 
-  return new BufferGeometry()
-    .setAttribute('position', new BufferAttribute(position, 3))
-    .setIndex(new BufferAttribute(index, 1));
+  return {
+    geometry: new BufferGeometry()
+      .setAttribute('position', new BufferAttribute(position, 3))
+      .setIndex(new BufferAttribute(index, 1)),
+    modifiers,
+  };
 };
 
 export const threeMFReader: MeshReader = {

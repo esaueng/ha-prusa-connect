@@ -10,6 +10,57 @@ import { Box3, Matrix4, Vector3, type BufferGeometry } from 'three';
 
 import type { STLBed } from '../api';
 
+/**
+ * Settings an object or a modifier changes over the profile, as PrusaSlicer
+ * names and writes them, such as `fill_density` = `40%`.
+ */
+export type Settings = Readonly<Record<string, string>>;
+
+/** What a modifier does to the object it belongs to, as PrusaSlicer names it. */
+export const MODIFIER_TYPES = [
+  'ParameterModifier',
+  'NegativeVolume',
+  'SupportBlocker',
+  'SupportEnforcer',
+] as const;
+export type ModifierType = (typeof MODIFIER_TYPES)[number];
+
+/** The shape a modifier was added as. A mesh came from a file. */
+export const MODIFIER_SHAPES = ['box', 'cylinder', 'sphere'] as const;
+export type ModifierShape = (typeof MODIFIER_SHAPES)[number] | 'mesh';
+
+/**
+ * A shape inside an object that changes how the object is printed. It moves
+ * and turns with the object: `matrix` places its geometry in the coordinates
+ * of the object's own mesh, the coordinates `Part.geometry` is in.
+ */
+export interface Modifier {
+  readonly id: string;
+  readonly name: string;
+  readonly type: ModifierType;
+  readonly shape: ModifierShape;
+  readonly geometry: BufferGeometry;
+  readonly matrix: Matrix4;
+  /** Only a ParameterModifier changes settings. */
+  readonly settings: Settings;
+}
+
+/**
+ * One printed volume of a part, when the part is made of several or one has
+ * settings of its own: the triangles `first` to `last` of the part's mesh.
+ */
+export interface Solid {
+  readonly name: string;
+  readonly settings: Settings;
+  readonly first: number;
+  readonly last: number;
+}
+
+/** One volume of a part, as the order of its volumes names it. */
+export type VolumeKey =
+  | { readonly kind: 'solid'; readonly index: number }
+  | { readonly kind: 'modifier'; readonly id: string };
+
 /** The half sizes of a part's footprint and its height, around its own centre. */
 export interface PartSize {
   readonly halfX: number;
@@ -32,7 +83,21 @@ export interface Part {
   readonly z: number;
   /** The part's size against the file's, in percent, the same on every axis. */
   readonly scale: number;
+  /** The settings this object changes over the profile. */
+  readonly settings: Settings;
+  readonly modifiers: readonly Modifier[];
+  /** The printed volumes of the mesh, or none when it is one with no settings. */
+  readonly solids?: readonly Solid[];
+  /**
+   * The order of the part's volumes as its project gave them. A volume added
+   * since comes after them. None is the solids, then the modifiers.
+   */
+  readonly order?: readonly VolumeKey[];
 }
+
+/** A modifier placed on the bed: the object's place, then its own. */
+export const modifierMatrix = (part: Part, modifier: Modifier): Matrix4 =>
+  worldMatrix(part).multiply(modifier.matrix);
 
 /** A rectangle on the bed. */
 export interface Rect {

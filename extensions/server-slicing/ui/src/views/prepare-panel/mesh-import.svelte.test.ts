@@ -108,6 +108,34 @@ it.each(['prusa-volumes.3mf', 'bambu-parts.3mf'])(
   },
 );
 
+it('brings a PrusaSlicer project’s modifiers in as modifiers of their object', async () => {
+  const { parts } = await readMeshFile(await loadFixture('prusa-volumes.3mf'));
+  const [part] = parts;
+  expect(
+    part?.modifiers?.map(({ type, geometry }) => [
+      type,
+      geometry.getAttribute('position').count,
+    ]),
+  ).toEqual([
+    ['ParameterModifier', 12],
+    ['NegativeVolume', 12],
+    ['SupportBlocker', 12],
+    ['SupportEnforcer', 12],
+  ]);
+
+  // On the plate each one is a modifier of the one part, where the file put it.
+  const plate = new Plate(() => undefined);
+  plate.add({ parts, preservePlacement: true }, 'prusa-volumes.3mf');
+  expect(plate.parts).toHaveLength(1);
+  expect(plate.parts[0]?.modifiers.map((one) => one.type)).toEqual([
+    'ParameterModifier',
+    'NegativeVolume',
+    'SupportBlocker',
+    'SupportEnforcer',
+  ]);
+  plate.dispose();
+});
+
 it.each(['prusa-incomplete-roles.3mf', 'bambu-unknown-role.3mf'])(
   'rejects %s when its role metadata cannot classify the entire model',
   async (name) => {

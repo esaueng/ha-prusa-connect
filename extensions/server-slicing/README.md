@@ -55,6 +55,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
+| `ui/src/plate/` | the plate: its parts, settings and modifiers, Undo, the 3D view, and the 3MF project it is sliced as |
 | `ui/src/preview/` | the G-code reader and its worker, and the Preview's store and 3D view |
 | `testdata/fake-slicer.sh` | the stand-in slicer the tests run |
 
@@ -197,7 +198,7 @@ plate, sent as `settings` with the job. Profiles take a rectangular bed. When
 the profile's bed is smaller than the printer's, the plate is the smaller
 one.
 
-**Print** saves the plate as one STL with a unique name, slices it, and sends
+**Print** saves the plate as a 3MF project with a unique name, slices it, and sends
 the G-code to an idle printer, which starts it. Once the plate is sliced, the
 button shows the print time from the G-code. A change to the plate or to the
 settings slices it again. The plate, its settings, the printer and its bed
@@ -218,13 +219,65 @@ prints are waiting.
 The menu beside the button slices without printing, downloads the G-code,
 or saves the placed STL. A saved STL keeps its position when it is opened again.
 
-Slicing uses the selected profile. 3MF project settings, colours, material
-assignments, support and seam painting, and plate definitions are dropped.
-The plate skips modifiers, negative volumes, support tools and other
-non-model geometry. Apply cuts made with negative volumes before exporting.
-Export one plate at a time if the project has several plates. If the page
-cannot read the part roles, including those in PrusaSlicer 3 projects,
-export the solid model as STL or geometry-only 3MF.
+Slicing uses the selected profile. A 3MF project's print settings, colours,
+material assignments, support and seam painting, and plate definitions are
+dropped. Its objects keep their own settings and their modifiers, negative
+volumes and support tools, when PrusaSlicer 2 saved the project. An object
+made of several solid volumes keeps each one, with its own settings, and the
+list shows each under its object. A Bambu
+Studio project brings its solid parts only. Export one plate at a time if the
+project has several plates. If the page cannot read the part roles, including
+those in PrusaSlicer 3 projects, export the solid model as STL or
+geometry-only 3MF.
+
+#### Objects, their settings and their modifiers
+
+The button at the start of the row of tools opens the object list beside the
+plate. It is open on a wide page and closed on a narrow one, where it covers
+part of the plate. Each object is one row, with its model part and its
+modifiers under it.
+
+- A row selects its object or modifier, as a press in the 3D view does.
+  Shift adds an object to the selection.
+- **Rename**, or a double click, names an object or a modifier. Enter keeps
+  the name and Escape drops it.
+- The eye hides an object in the 3D view. The plate still prints it.
+- A badge counts the settings an object or a modifier has of its own.
+
+Under the list, the selected object or modifier shows its settings. **Add a
+setting** gives it one of these, at the profile's value. The button beside a
+setting gives it back to the profile.
+
+| setting | object | modifier | PrusaSlicer keys |
+|---|---|---|---|
+| layer height | yes | no | `layer_height` |
+| infill | yes | yes | `fill_density` |
+| infill pattern | yes | yes | `fill_pattern` |
+| walls | yes | yes | `perimeters` |
+| top layers, bottom layers | yes | yes | `top_solid_layers`, `bottom_solid_layers` |
+| supports: off, everywhere, only in enforcers | yes | no | `support_material`, `support_material_auto` |
+| brim width | yes | no | `brim_width`, `brim_type` |
+
+**Add modifier** puts a box, a cylinder or a sphere inside the object, in the
+middle of it and half its size. Its type is one of these, and the 3D view
+draws it see-through in the type's colour:
+
+| type | colour | does |
+|---|---|---|
+| modifier | amber | changes the settings inside it |
+| negative volume | grey | cuts its shape out of the object |
+| support blocker | red | prints no support inside it |
+| support enforcer | blue | prints support inside it, also when the object's automatic supports are off |
+
+Only a modifier takes settings. A modifier moves, turns and scales with its
+object. Press it in the 3D view once its object is selected, then drag it, or
+type its centre and its size in millimetres. Delete removes the selected
+modifier, and Undo takes back every change in this section.
+
+The plate is sliced as one 3MF project, `<name>-plate-<hex>.3mf`, beside the
+G-code, so the storage must take `.3mf` files. **Save STL** lists the
+storages that take `.stl` files. Each object of the plate is one object of the project, and the
+G-code labels each with `M486`, so a printer can cancel one object.
 
 A plate holds files up to 20 MiB each and 300,000 triangles in all, copies
 included. A 3MF archive can expand to 64 MiB.
@@ -284,6 +337,8 @@ old G-code, marks it out of date and offers to slice again.
 - **Status line**. It shows the slicer's print time, the filament in grams
   and metres, its cost when the profile gives the filament a price, and the
   number of layers.
+- **Object labels**. Each object the G-code labels is named in the view, at
+  the middle of its outline. The button under the legend hides the names.
 
 The page reads the G-code from the storage the job wrote it to, as it
 arrives, in a Web Worker, `ui/assets/gcode-worker-<hash>.js` in the bundle.

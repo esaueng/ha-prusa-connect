@@ -4,6 +4,20 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.11.0 - 2026-11-28
+
+### Added
+
+- The Slicing page lists the objects of the plate beside it, with their model part and modifiers. A row selects, renames, hides or deletes an object, and the list and the 3D view share one selection.
+- An object can have its own layer height, infill, infill pattern, walls, top and bottom layers, supports and brim.
+- A box, cylinder or sphere added inside an object works as a modifier, a negative volume, a support blocker or a support enforcer. It is drawn see-through in its type's colour and moves and scales like a part. Undo takes back each change.
+- The plate is sliced as a 3MF project with one object per part, so each object keeps its settings and modifiers, and a printer can cancel one object. The Preview names each labelled object.
+- A PrusaSlicer 2 project brings its modifiers, negative volumes, support tools and object settings onto the plate. An object of several solid volumes keeps each one with its own settings, and the volumes keep their order, so a negative volume cuts the same volumes as in PrusaSlicer.
+
+### Fixed
+
+- Save STL lists the storages that take an STL, with or without G-code, and slicing the ones that take a 3MF project and G-code.
+
 ## 0.10.0 - 2026-11-28
 
 ### Added
