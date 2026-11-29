@@ -1,9 +1,7 @@
 package threemf
 
 import (
-	"bytes"
 	"context"
-	"encoding/xml"
 	"fmt"
 	"io"
 	"slices"
@@ -87,59 +85,50 @@ func ModelSettings(ctx context.Context, r io.ReaderAt, size int64, limits Limits
 	return out, nil
 }
 
-// ps2SettingsObject is one object of Slic3r_PE_model.config, as
-// ModelSettings decodes it.
-type ps2SettingsObject struct {
-	ID       int       `xml:"id,attr"`
-	Metadata []ps2Meta `xml:"metadata"`
-	Volumes  []struct {
-		Metadata []ps2Meta `xml:"metadata"`
-	} `xml:"volume"`
-}
-
 func modelSettingsOf(entry string, data []byte) ([]ObjectSettings, error) {
-	var doc struct {
-		Objects []ps2SettingsObject `xml:"object"`
+	objects, err := parsePrusaModelConfig(data)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := xml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("XML: %w", err)
-	}
-
-	out := make([]ObjectSettings, 0, len(doc.Objects))
-	for _, o := range doc.Objects {
+	out := make([]ObjectSettings, 0, len(objects))
+	for _, o := range objects {
 		out = append(out, objectSettingsOf(entry, o))
 	}
 
 	return out, nil
 }
 
-func objectSettingsOf(entry string, o ps2SettingsObject) ObjectSettings {
-	object := ObjectSettings{Entry: entry, ID: o.ID, Name: metaValue(o.Metadata, "name")}
+// objectSettingsOf reads one object's entries in the order PrusaSlicer
+// applies them, so a later name or type wins as it does there.
+func objectSettingsOf(entry string, o configObject) ObjectSettings {
+	object := ObjectSettings{Entry: entry, ID: o.id}
 
-	for _, m := range o.Metadata {
-		if m.Key != "name" {
-			object.Settings = append(object.Settings, Setting(m))
+	for _, m := range o.metadata {
+		if m.Key == "name" {
+			object.Name = m.Value
+		} else {
+			object.Settings = append(object.Settings, m)
 		}
 	}
 
 	facts := partFacts()
 
-	for _, v := range o.Volumes {
-		part := PartSettings{Name: metaValue(v.Metadata, "name"), Type: PartModel}
-		if metaValue(v.Metadata, "modifier") == "1" {
-			part.Type = PartModifier
-		}
+	for _, v := range o.volumes {
+		part := PartSettings{Type: PartModel}
 
-		if kind := metaValue(v.Metadata, "volume_type"); kind != "" {
-			part.Type = PartType(kind)
-		}
-
-		for _, m := range v.Metadata {
+		for _, m := range v.metadata {
+			switch {
+			case m.Key == "name":
+				part.Name = m.Value
+			case m.Key == "modifier" && m.Value == "1":
+				part.Type = PartModifier
+			case m.Key == "volume_type":
+				part.Type = PartType(m.Value)
 			// PrusaSlicer compares a fact's key as it is written, so a key in
 			// another case is read as a setting.
-			if !slices.Contains(facts, m.Key) {
-				part.Settings = append(part.Settings, Setting(m))
+			case !slices.Contains(facts, m.Key):
+				part.Settings = append(part.Settings, m)
 			}
 		}
 
