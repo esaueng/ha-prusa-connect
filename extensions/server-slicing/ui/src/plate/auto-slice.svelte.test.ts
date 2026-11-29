@@ -170,3 +170,70 @@ describe('slicing the plate on its own', () => {
     expect(slice).not.toHaveBeenCalled();
   });
 });
+
+describe('one edit during a slice the page started on its own', () => {
+  it('asks the server to cancel the job once, however often the job is read', async () => {
+    vi.useFakeTimers();
+    try {
+      const waiting: ((job: Job) => void)[] = [];
+      const cancel = vi.fn(() =>
+        Promise.resolve<Job>({
+          ...placedJob,
+          state: 'running',
+          stage: 'stopping',
+          revision: 5,
+        }),
+      );
+      const api: PrepareApi = {
+        ...testPrepare,
+        submit: () => Promise.resolve({ ...placedJob, revision: 1 }),
+        job: (_id, signal) =>
+          new Promise<Job>((resolve, reject) => {
+            waiting.push(resolve);
+            signal.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+          }),
+        cancel,
+      };
+      const flow = new PlateFlow(api, new AbortController().signal, 1);
+      let plate = plateAt(50);
+      const auto = new AutoSlice(
+        flow,
+        () => void flow.slice(plate, { quiet: true }),
+      );
+      // The page hands the plate over each time anything it reads changes,
+      // as its effect does: here after each answer of the server.
+      const show = (next: PlateInput) => {
+        plate = next;
+        auto.update({
+          enabled: true,
+          canSlice: true,
+          signature: signatureOf(next),
+        });
+      };
+      show(plateAt(50));
+      await vi.advanceTimersByTimeAsync(AUTO_SLICE_MS);
+      await vi.waitFor(() => {
+        expect(waiting.length).toBe(1);
+      });
+      show(plateAt(60));
+      for (let revision = 6; revision < 9; revision += 1) {
+        await vi.waitFor(() => {
+          expect(waiting.length).toBe(1);
+        });
+        waiting.shift()?.({
+          ...placedJob,
+          state: 'running',
+          stage: 'stopping',
+          revision,
+        });
+        await vi.advanceTimersByTimeAsync(1);
+        show(plateAt(60));
+      }
+      expect(cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
