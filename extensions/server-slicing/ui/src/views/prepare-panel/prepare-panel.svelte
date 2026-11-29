@@ -23,6 +23,7 @@
   import type { Device } from '@prusa/connect-ui/domain';
   import { parseFileRef } from '@prusa/connect-ui/slots';
   import { onMount, untrack } from 'svelte';
+  import { Vector3 } from 'three';
 
   import type { STLBed, Translate } from '../../api';
   import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
@@ -39,7 +40,8 @@
     type PlateScene,
     type SceneStroke,
   } from '../../plate/plate-scene';
-  import { Plate } from '../../plate/plate.svelte';
+  import { CutPlane } from '../../plate/cut-plane.svelte';
+  import { Plate, type SplitInto } from '../../plate/plate.svelte';
   import { gizmoFrame } from '../../plate/transforms';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
@@ -98,6 +100,7 @@
   import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
   import { SlicePreview } from '../slice-preview';
+  import { CutPanel } from '../cut-panel';
   import { TransformPanel } from '../transform-panel';
   import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
   import { importFaultKey } from './import-faults';
@@ -330,6 +333,8 @@
   const plate = new Plate(() => bed);
   /** What the paint tools are set to; it stays as it is between strokes. */
   const brush = new PaintBrush();
+  /** What the Cut tool is set to. */
+  const cutPlane = new CutPlane();
   /** The meshes the 3D view draws the painting and the overhangs with. */
   const layers = new PaintLayers();
   /** The stroke the pointer is drawing, and what the view shows of it. */
@@ -848,6 +853,52 @@
       : { key: 'slicer.plate.notice.arranged', params: { count } };
   };
 
+  /** Cuts the object being edited where the Cut tool's plane stands. */
+  const cut = (): void => {
+    const part = transformed;
+    if (!part) return;
+    const outcome = plate.cut(
+      part.id,
+      cutPlane.planeFor(part),
+      cutPlane.keep,
+      cutPlane.layAbove,
+    );
+    if (outcome.kind === 'refused')
+      notice = {
+        key:
+          outcome.reason === 'tooManyTriangles'
+            ? 'slicer.plate.notice.tooManyTriangles'
+            : `slicer.plate.notice.cutRefused.${outcome.reason}`,
+        params: {},
+      };
+    else if (outcome.unpainted > 0)
+      notice = {
+        key: 'slicer.plate.notice.cutUnpainted',
+        params: { count: outcome.unpainted },
+      };
+    else
+      notice = {
+        key: 'slicer.plate.notice.cut',
+        params: { count: outcome.parts.length },
+      };
+  };
+
+  const split = (into: SplitInto): void => {
+    const [id] = plate.selected;
+    if (id === undefined || plate.selected.length !== 1) return;
+    const count = plate.split(id, into);
+    notice =
+      count < 2
+        ? { key: 'slicer.plate.notice.onePiece', params: {} }
+        : {
+            key:
+              into === 'objects'
+                ? 'slicer.plate.notice.splitObjects'
+                : 'slicer.plate.notice.splitParts',
+            params: { count },
+          };
+  };
+
   const copy = (): void => {
     const added = plate.copy();
     if (added === 'noRoom')
@@ -939,6 +990,9 @@
         },
         transformEnd: () => {
           plate.endMove();
+        },
+        cutHeight: (height) => {
+          if (transformed) cutPlane.setHeight(transformed, height);
         },
       });
       scene = made;
@@ -1046,6 +1100,20 @@
   );
 
   $effect(() => {
+    const part = transformed;
+    if (plate.mode !== 'cut' || !part) {
+      scene?.cut(undefined);
+      return;
+    }
+    const across = Math.hypot(part.size.halfX * 2, part.size.halfY * 2);
+    scene?.cut({
+      centre: new Vector3(part.x, part.y, cutPlane.heightFor(part)),
+      normal: cutPlane.normal,
+      size: Math.max(across, part.size.height) * 1.2,
+    });
+  });
+
+  $effect(() => {
     scene?.gizmo(
       transformed && gizmoMode
         ? { mode: gizmoMode, ...gizmoFrame(transformed) }
@@ -1145,6 +1213,7 @@
     }}
     onArrange={arrangeParts}
     onCopy={copy}
+    onSplit={split}
     editing={view === 'prepare'}
   >
     {#snippet leading()}
@@ -1285,6 +1354,12 @@
             {t}
             onReslice={() => void sliceOnly()}
           />
+        </div>
+      {/if}
+
+      {#if transformed && plate.mode === 'cut'}
+        <div class="transform-tools absolute end-3 top-1/2 z-10">
+          <CutPanel {plate} plane={cutPlane} {t} onCut={cut} />
         </div>
       {/if}
 
@@ -1611,6 +1686,10 @@
 
   canvas:global([data-hover='layflat']) {
     cursor: pointer;
+  }
+
+  canvas:global([data-hover='plane']) {
+    cursor: ns-resize;
   }
 
   canvas:global([data-hover='gizmo']) {

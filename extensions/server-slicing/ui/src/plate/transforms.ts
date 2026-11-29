@@ -93,6 +93,21 @@ export const stretchScales = (scales: Triple, factors: Triple): Triple => {
   ];
 };
 
+/**
+ * The part mirrored across a bed axis through the middle of its box. Its mesh
+ * and its painting stay as they are: the mirror is in its placement, as
+ * PrusaSlicer keeps it in an instance's transformation, so each triangle
+ * keeps its corners in their order and the painting that names them.
+ */
+export const mirroredOn = (part: Part, axis: Axis): Part => {
+  const flip = new Matrix4().makeScale(
+    axis === 'x' ? -1 : 1,
+    axis === 'y' ? -1 : 1,
+    axis === 'z' ? -1 : 1,
+  );
+  return rotated(part, flip.multiply(part.rotation), part.z);
+};
+
 /** True when the part's placement mirrors its mesh. */
 export const isMirrored = (part: Pick<Part, 'rotation'>): boolean =>
   part.rotation.determinant() < 0;

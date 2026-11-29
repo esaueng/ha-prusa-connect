@@ -8,6 +8,7 @@ import {
 import { choiceKey } from '../settings/fields';
 import { MODES, OTHER_GROUP } from '../settings/visible';
 import { MODIFIER_SHAPES, MODIFIER_TYPES } from '../plate/part';
+import { CUT_KEEPS } from '../plate/plate.svelte';
 import { AXES } from '../plate/transforms';
 import { importFaultKey } from '../views/prepare-panel/import-faults';
 import {
@@ -179,12 +180,17 @@ it("names each setting's own unit", () => {
 
 // The transform panel builds these keys from an axis, so no source file names
 // them in full.
-const transformKeys = (): string[] =>
-  AXES.flatMap((axis) =>
-    ['axis', 'place', 'turn', 'scaleAxis', 'sizeAxis'].map(
+const transformKeys = (): string[] => [
+  ...AXES.flatMap((axis) =>
+    ['axis', 'place', 'turn', 'scaleAxis', 'sizeAxis', 'mirrorAxis'].map(
       (field) => `slicer.transform.${field}.${axis}`,
     ),
-  );
+  ),
+  ...CUT_KEEPS.map((keep) => `slicer.cut.keeps.${keep}`),
+  ...(['open', 'missed', 'uncapped', 'noPart'] as const).map(
+    (reason) => `slicer.plate.notice.cutRefused.${reason}`,
+  ),
+];
 
 it.each<[string, Record<string, string>]>([
   ['English', english],

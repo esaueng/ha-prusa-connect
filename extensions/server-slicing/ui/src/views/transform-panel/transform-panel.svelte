@@ -3,7 +3,8 @@
   the edge of the 3D view, as PrusaSlicer's object manipulation fields: where
   the middle of its footprint stands and how high it is lifted, a turn by so
   many degrees about an axis of the bed, and its scale along its own axes in
-  percent or in millimetres, the same on every axis or not. A value the plate
+  percent or in millimetres, the same on every axis or not, and a mirror
+  across an axis of the bed. A value the plate
   refuses puts the shown one back. Closed, the panel is its title alone, so
   it leaves a narrow plate in view.
 -->
@@ -248,6 +249,22 @@
           {t('slicer.transform.scaleNote')}
         </p>
       </fieldset>
+
+      <div class="flex items-center gap-2" data-part="transform-mirror">
+        <span class="text-xs text-muted-foreground"
+          >{t('slicer.transform.mirror')}</span
+        >
+        {#each AXES as axis (axis)}
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={t(`slicer.transform.mirrorAxis.${axis}`)}
+            onclick={() => {
+              plate.mirror(axis);
+            }}>{t(`slicer.transform.axis.${axis}`)}</Button
+          >
+        {/each}
+      </div>
     </div>
   </section>
 {/if}
