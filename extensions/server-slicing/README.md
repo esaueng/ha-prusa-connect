@@ -51,7 +51,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
-| `ui/src/preview/` | the G-code reader, its worker and the Preview's store and 3D view. `testdata/README.md` there says how each sliced file was made |
+| `ui/src/preview/` | the G-code reader and its worker, and the Preview's store and 3D view |
 | `testdata/fake-slicer.sh` | the stand-in slicer the tests run |
 
 ## Configuration
@@ -216,12 +216,19 @@ a finished slice, and **Slice only** and **Print** open it when they finish.
 If the plate or its settings change after the slice, Preview still shows the
 old G-code, marks it out of date and offers to slice again.
 
-| control | does |
-|---|---|
-| layer slider, on the right | two handles set the highest and the lowest layer shown. The arrow keys move a handle one layer, with Shift ten, and Home and End move it to the end. The mouse wheel over the slider moves the top handle |
-| move slider, at the bottom | plays the moves of the top layer one by one and shows where the nozzle is, the feature and the speed |
-| legend | colours the toolpath by feature type, speed, layer height, width, fan speed, temperature, volumetric flow or tool. With feature type, each feature has its time and its share of the print and can be hidden. Travel moves, retractions, seams and the faint model can be shown |
-| status line | the slicer's print time, the filament in grams and metres, its cost when the profile gives the filament a price, and the layers |
+- **Layer slider**, on the right. Two handles set the highest and the
+  lowest layer shown. The arrow keys move a handle one layer, or ten with
+  Shift. Home and End move it to the end, and the mouse wheel moves the top
+  handle.
+- **Move slider**, at the bottom. It plays the moves of the top layer one by
+  one and shows where the nozzle is, the feature and the speed.
+- **Legend**. It colours the toolpath by feature type, speed, layer height,
+  width, fan speed, temperature, volumetric flow or tool. With feature type,
+  each feature shows its time and its share of the print, and can be hidden.
+  Travel moves, retractions, seams and a faint model can be shown.
+- **Status line**. It shows the slicer's print time, the filament in grams
+  and metres, its cost when the profile gives the filament a price, and the
+  number of layers.
 
 The page reads the G-code from the storage the job wrote it to, as it
 arrives, in a Web Worker, `ui/assets/gcode-worker-<hash>.js` in the bundle.
@@ -231,6 +238,8 @@ Chromium on a Mac, a generated 100 MB file of 4 million moves reads
 in about half a second, and the page keeps answering meanwhile. **Stop**
 ends a read and the worker with it. The time of each feature is its share of
 the slicer's estimate, split by the length and the feed rate of its moves.
+The sliced files the tests read are under `ui/src/preview/testdata/`, and
+the `README.md` there says how each one was made.
 
 A slicer uses a lot of memory, so the module asks the host for 2560 MiB
 (`needs.memory_mib` in `module.yaml`). The operator overrides that figure per instance as `memory_mib` on the resource spec (ADR-20261027-5m4).
