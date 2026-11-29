@@ -804,6 +804,10 @@ export interface components {
             high_flow?: boolean;
             extruders: number;
             bed?: components["schemas"]["STLBed"];
+            /** @description The nozzle diameter of each extruder, in order. */
+            nozzles_mm: number[];
+            /** @description Whether the nozzle of each extruder is a high-flow one, in order. */
+            high_flows: boolean[];
         };
         /** @description A print preset, the quality. */
         PrintPreset: {

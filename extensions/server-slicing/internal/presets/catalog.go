@@ -52,11 +52,14 @@ type PrinterPreset struct {
 
 	// Model is the printer model, such as MK4S, and Variant the nozzle
 	// variant of that model, such as HF0.4.
-	Model     string           `json:"model,omitempty"`
-	Variant   string           `json:"variant,omitempty"`
-	NozzleMM  float64          `json:"nozzle_mm,omitempty"`
-	HighFlow  bool             `json:"high_flow,omitempty"`
-	Extruders int              `json:"extruders"`
+	Model     string  `json:"model,omitempty"`
+	Variant   string  `json:"variant,omitempty"`
+	NozzleMM  float64 `json:"nozzle_mm,omitempty"`
+	HighFlow  bool    `json:"high_flow,omitempty"`
+	Extruders int     `json:"extruders"`
+	// NozzlesMM and HighFlows hold the nozzle of each extruder, in order.
+	NozzlesMM []float64        `json:"nozzles_mm"`
+	HighFlows []bool           `json:"high_flows"`
 	Bed       *settings.STLBed `json:"bed,omitempty"`
 }
 
@@ -273,12 +276,25 @@ func (c *Catalog) printerPreset(id string) PrinterPreset {
 
 	nozzles, _ := c.value(Printer, id, "nozzle_diameter")
 	items := strings.Split(nozzles, ",")
+	flows, _ := c.value(Printer, id, "nozzle_high_flow")
+	flowItems := strings.Split(flows, ",")
 	out.Extruders = len(items)
-	out.NozzleMM, _ = strconv.ParseFloat(strings.TrimSpace(items[0]), 64)
 
-	if flow, _ := c.value(Printer, id, "nozzle_high_flow"); strings.HasPrefix(flow, "1") {
-		out.HighFlow = true
+	// A list shorter than the extruders gives its first value to the rest,
+	// as get_at does in PrusaSlicer.
+	for at, item := range items {
+		nozzle, _ := strconv.ParseFloat(strings.TrimSpace(item), 64)
+		flow := flowItems[0]
+
+		if at < len(flowItems) {
+			flow = flowItems[at]
+		}
+
+		out.NozzlesMM = append(out.NozzlesMM, nozzle)
+		out.HighFlows = append(out.HighFlows, strings.TrimSpace(flow) == "1")
 	}
+
+	out.NozzleMM, out.HighFlow = out.NozzlesMM[0], out.HighFlows[0]
 
 	shape, _ := c.value(Printer, id, "bed_shape")
 	height, _ := c.value(Printer, id, "max_print_height")

@@ -690,3 +690,34 @@ func TestAnAppImageReplacedWithTheSameSizeAndTimeIsUnpackedAgain(t *testing.T) {
 		t.Fatalf("the bundles are %s and %s, and the AppImage was replaced by 2.0.0", first.Version, second.Version)
 	}
 }
+
+// The page matches a printer of several tools to a preset by the nozzle of
+// each one, and the preset told the first alone.
+func TestAPrinterPresetNamesTheNozzleOfEachExtruder(t *testing.T) {
+	t.Parallel()
+
+	bundle, err := presets.Parse(strings.NewReader(`[printer_model:TWO]
+variants = 0.4
+
+[printer:Two]
+printer_technology = FFF
+printer_model = TWO
+printer_variant = 0.4
+nozzle_diameter = 0.4,0.6,0.4
+nozzle_high_flow = 0,1
+`), "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	printers := presets.NewCatalog(bundle, nil).Printers()
+	if len(printers) != 1 {
+		t.Fatalf("the catalog offers %d printers", len(printers))
+	}
+
+	got := printers[0]
+	if !slices.Equal(got.NozzlesMM, []float64{0.4, 0.6, 0.4}) ||
+		!slices.Equal(got.HighFlows, []bool{false, true, false}) || got.Extruders != 3 {
+		t.Errorf("the printer has nozzles %v and flows %v", got.NozzlesMM, got.HighFlows)
+	}
+}

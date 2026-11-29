@@ -1198,13 +1198,29 @@
           },
           "bed": {
             "$ref": "#/components/schemas/STLBed"
+          },
+          "nozzles_mm": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "The nozzle diameter of each extruder, in order."
+          },
+          "high_flows": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            },
+            "description": "Whether the nozzle of each extruder is a high-flow one, in order."
           }
         },
         "required": [
           "id",
           "name",
           "source",
-          "extruders"
+          "extruders",
+          "nozzles_mm",
+          "high_flows"
         ]
       },
       "PrintPreset": {
