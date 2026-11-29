@@ -516,6 +516,7 @@
 
   const input = () => ({
     meshKey: key,
+    pictures: JSON.stringify(printerDetails?.thumbnails ?? []),
     name: plate.parts[0]?.name ?? 'plate.stl',
     meshes,
     // The pictures the printer shows of the file, drawn as the plate is now.

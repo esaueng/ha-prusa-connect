@@ -197,3 +197,67 @@ func TestTheReadersThatWaitAreBounded(t *testing.T) {
 		}
 	})
 }
+
+// A second cancel of a job that is stopping changes nothing: its revision
+// stays, and a reader waiting on that revision is not woken.
+func TestASecondCancelOfAStoppingJobChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		// A slicer that stops only when the test lets it, so the job stays
+		// stopping.
+		stopped := make(chan struct{})
+		w := setUp(
+			t,
+			jobs.Deps{Run: func(ctx context.Context, _ runner.Spec, _ runner.Progress) (runner.Result, error) {
+				<-ctx.Done()
+				<-stopped
+
+				return runner.Result{}, ctx.Err()
+			}},
+		)
+		w.shelf.put("part.3mf", threeMF(t, "binary"))
+		w.manager.Start(t.Context())
+
+		job, err := w.manager.Submit(t.Context(), jobs.Request{
+			By: alice, Source: jobs.Source{Storage: "shelf", Path: "part.3mf"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		waitFor(t, w, job.ID, func(j jobs.Job) bool { return j.Stage == jobs.StageStarting })
+
+		first, err := w.manager.Cancel(job.ID, alice, false)
+		if err != nil || first.Stage != jobs.StageStopping {
+			t.Fatalf("the first cancel answered %+v, %v", first, err)
+		}
+
+		woken := make(chan jobs.Job, 1)
+		go func() {
+			read, _ := w.manager.Wait(t.Context(), job.ID, first.Revision, jobs.MaxWait)
+			woken <- read
+		}()
+
+		synctest.Wait()
+
+		second, err := w.manager.Cancel(job.ID, alice, false)
+		if err != nil || second.Revision != first.Revision || second.Stage != jobs.StageStopping {
+			t.Fatalf("the second cancel answered %+v, %v, after revision %d", second, err, first.Revision)
+		}
+
+		synctest.Wait()
+
+		select {
+		case read := <-woken:
+			t.Fatalf("the second cancel woke a reader with %+v", read)
+		default:
+		}
+
+		close(stopped)
+
+		if read := <-woken; read.State != jobs.Canceled {
+			t.Fatalf("the reader woke to %+v", read)
+		}
+	})
+}
