@@ -4,7 +4,7 @@
 // than a few pieces ahead. The first bytes say whether the file is text or
 // binary G-code. The answer is the toolpath, whose arrays move to the page
 // without a copy. The worker imports nothing the entry imports.
-import { BgcodeReader, isBgcode } from './bgcode';
+import { BgcodeReader, isBgcode, MAGIC } from './bgcode';
 import { GcodeParser } from './gcode-parse';
 import { buffersOf, type Toolpath } from './toolpath';
 
@@ -21,7 +21,8 @@ export type ToolpathReply =
 const parser = new GcodeParser();
 const text = new TextDecoder();
 let binary: BgcodeReader | undefined;
-let started = false;
+/** The first bytes, held until there are enough to tell text from binary. */
+let head: Uint8Array | undefined = new Uint8Array();
 let failed = false;
 let queue: Promise<void> = Promise.resolve();
 
@@ -29,26 +30,47 @@ const reply = (message: ToolpathReply, transfer: ArrayBuffer[] = []): void => {
   self.postMessage(message, { transfer });
 };
 
+/** Hands bytes on to the reader the file's first bytes chose. */
+const feed = async (bytes: Uint8Array): Promise<void> => {
+  if (binary) await binary.push(bytes);
+  else parser.write(text.decode(bytes, { stream: true }));
+};
+
+/**
+ * Chooses text or binary once the file's first bytes are here, which may
+ * take several pieces, then feeds what was held.
+ */
+const start = async (held: Uint8Array): Promise<void> => {
+  head = undefined;
+  if (isBgcode(held))
+    binary = new BgcodeReader({
+      text: (gcode) => {
+        parser.write(gcode);
+      },
+      meta: (key, value) => {
+        parser.meta(key, value);
+      },
+    });
+  await feed(held);
+};
+
 const read = async (request: ToolpathRequest): Promise<void> => {
   if (request.type === 'chunk') {
     const { bytes } = request;
-    if (!started) {
-      started = true;
-      if (isBgcode(bytes))
-        binary = new BgcodeReader({
-          text: (gcode) => {
-            parser.write(gcode);
-          },
-          meta: (key, value) => {
-            parser.meta(key, value);
-          },
-        });
+    if (head) {
+      const held = new Uint8Array(head.length + bytes.length);
+      held.set(head);
+      held.set(bytes, head.length);
+      if (held.length >= MAGIC.length) await start(held);
+      else head = held;
+    } else {
+      await feed(bytes);
     }
-    if (binary) await binary.push(bytes);
-    else parser.write(text.decode(bytes, { stream: true }));
     reply({ type: 'read', bytes: bytes.byteLength });
     return;
   }
+  // A file shorter than the signature is text.
+  if (head) await start(head);
   if (binary) binary.end();
   else parser.write(text.decode());
   const path = parser.end();

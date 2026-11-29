@@ -58,6 +58,23 @@ describe('reading a toolpath in a worker', () => {
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
   });
 
+  it.each([1, 2, 3])(
+    'tells binary from text when the file arrives %i bytes at a time',
+    async (piece) => {
+      const binary = await readToolpath(
+        counted(await fixtureBytes('cube.bgcode'), piece).source,
+        { signal: new AbortController().signal },
+      );
+      const text = await parseFixture('cube.gcode');
+      expect(binary.points).toEqual(text.points);
+      const short = await readToolpath(
+        counted(new TextEncoder().encode('G1'), piece).source,
+        { signal: new AbortController().signal },
+      );
+      expect(short.kinds).toHaveLength(0);
+    },
+  );
+
   it('sends no more than a few pieces before the worker has read them', async () => {
     const bytes = await fixtureBytes('cube.gcode');
     const { source, pulled } = counted(bytes, 512);
