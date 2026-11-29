@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.12.0 - 2026-11-29
+
+### Fixed
+
+- An object may set `support_material_contact_distance` and `support_material_bottom_contact_distance` below 0, as PrusaSlicer allows. The module refused it.
+
 ## 0.11.2 - 2026-11-28
 
 ### Fixed
