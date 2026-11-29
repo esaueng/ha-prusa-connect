@@ -16,7 +16,6 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { describe, expect, it } from 'vitest';
 
 import {
-  CUT_SHIFT,
   cornersOf,
   cutMesh,
   isClosed,
@@ -195,17 +194,34 @@ describe('a cut by a plane', () => {
     expect(cut.above.volume).toBeCloseTo(1200 * 13, 1);
   });
 
-  it('moves a plane off the corners it passes through, by no more than a tenth of a micrometre', () => {
+  it('cuts along a ring of corners without splitting a triangle', () => {
     // The frame has corners at every 5 mm of its height, so a cut at 10 mm
-    // passes through a whole ring of them.
+    // runs along a whole ring of its edges.
     const corners = frame();
     const cut = cutMesh(corners, plane([0, 0, 1], [0, 0, 10]));
     if (typeof cut === 'string') throw new Error(cut);
     expect(isClosedPiece(cut.above.corners)).toBe(true);
     expect(isClosedPiece(cut.below.corners)).toBe(true);
-    expect(Math.abs(cut.below.volume - 1200 * 10)).toBeLessThanOrEqual(
-      1200 * CUT_SHIFT + 1e-3,
+    expect(cut.split.size).toBe(0);
+    expect(cut.below.volume).toBeCloseTo(1200 * 10, 3);
+    expect(cut.above.volume).toBeCloseTo(1200 * 10, 3);
+    // Every triangle of the frame is on one side, whole.
+    const kept = [...cut.above.sources, ...cut.below.sources].filter(
+      (one) => one >= 0,
     );
+    expect(kept.sort((a, b) => a - b)).toEqual(
+      Array.from({ length: corners.length / 9 }, (_, at) => at),
+    );
+  });
+
+  it('cuts through a corner of a box on the diagonal and splits only what it crosses', () => {
+    const corners = box();
+    // The plane x = y runs along two vertical edges of the box.
+    const cut = cutMesh(corners, plane([1, -1, 0], [0, 0, 0]));
+    if (typeof cut === 'string') throw new Error(cut);
+    expect(isClosedPiece(cut.above.corners)).toBe(true);
+    expect(isClosedPiece(cut.below.corners)).toBe(true);
+    expect(cut.above.volume + cut.below.volume).toBeCloseTo(24000, 2);
   });
 
   it('cuts every volume of a mesh of several on its own', () => {
@@ -237,6 +253,90 @@ describe('a cut by a plane', () => {
     expect(cutMesh(corners, plane([0, 0, 1], [0, 0, -20]))).toBe('missed');
     expect(cutMesh(corners, plane([0, 0, 1], [0, 0, 20]))).toBe('missed');
   });
+});
+
+describe('a cut far from the origin', () => {
+  /** A cube of 20 mm split into 4 by 4 by 4, moved to `at`. */
+  const subdivided = (at: readonly [number, number, number]): Float32Array =>
+    closed(new BoxGeometry(20, 20, 20, 4, 4, 4).translate(...at));
+
+  it.each([
+    [
+      [100, 100, 100],
+      [0.3, 0.2, 1],
+      [100, 100, 100],
+    ],
+    [
+      [137.3, 137.3, 137.3],
+      [0.3, 0.2, 1],
+      [142.3, 139.8, 137.3],
+    ],
+    [
+      [137.3, 137.3, 137.3],
+      [1, 2, 3],
+      [137.3, 137.3, 137.3],
+    ],
+    [
+      [137.3, 137.3, 137.3],
+      [1, 1, 1],
+      [137.3, 137.3, 137.3],
+    ],
+  ] as const)(
+    'closes both halves of a tilted cut through a subdivided cube at %j, at the places written',
+    (at, normal, point) => {
+      const corners = subdivided(at);
+      const cut = cutMesh(corners, plane([...normal], [...point]));
+      if (typeof cut === 'string') throw new Error(cut);
+      expect(isClosedPiece(cut.above.corners)).toBe(true);
+      expect(isClosedPiece(cut.below.corners)).toBe(true);
+    },
+  );
+
+  it.each(SHAPES)(
+    'closes both pieces of %s moved far from the origin, at the places written',
+    (_, make) => {
+      for (let seed = 1; seed <= 30; seed += 1) {
+        const offset = [
+          ((seed * 37) % 300) - 150 + 0.123,
+          ((seed * 53) % 300) - 150 + 0.456,
+          ((seed * 71) % 200) + 0.789,
+        ];
+        const corners = make().map(
+          (value, at) => value + (offset[at % 3] ?? 0),
+        );
+        // A plane through the box anywhere, and one of the same tilt
+        // through a corner, where the rounding of the places written bites.
+        const anywhere = seededPlane(seed, corners);
+        const at = ((seed * 9) % (corners.length / 3)) * 3;
+        const through: MeshPlane = {
+          normal: anywhere.normal,
+          offset:
+            anywhere.normal[0] * (corners[at] ?? 0) +
+            anywhere.normal[1] * (corners[at + 1] ?? 0) +
+            anywhere.normal[2] * (corners[at + 2] ?? 0),
+        };
+        for (const one of [anywhere, through]) {
+          const cut = cutMesh(corners, one);
+          if (cut === 'missed') continue;
+          expect(cut, `seed ${String(seed)}`).not.toBeTypeOf('string');
+          if (typeof cut === 'string') continue;
+          expect(isClosedPiece(cut.above.corners), `seed ${String(seed)}`).toBe(
+            true,
+          );
+          expect(isClosedPiece(cut.below.corners), `seed ${String(seed)}`).toBe(
+            true,
+          );
+          // A plane through a corner may cut outlines that touch there; each
+          // is capped, so the two pieces still hold the whole.
+          const whole = volumeOf(corners);
+          expect(
+            Math.abs(cut.above.volume + cut.below.volume - whole) / whole,
+            `seed ${String(seed)}`,
+          ).toBeLessThan(1e-4);
+        }
+      }
+    },
+  );
 });
 
 describe('a split into pieces', () => {

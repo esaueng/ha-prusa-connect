@@ -211,6 +211,45 @@ describe('a cut', () => {
     expect(below?.paint).toBeUndefined();
   });
 
+  it('keeps the painting of every triangle when the cut runs along their edges', () => {
+    // A box made of two layers of triangles, which meet at Z 20.
+    const plate = new Plate(() => bed);
+    plate.add(
+      {
+        parts: [
+          {
+            geometry: new BoxGeometry(20, 30, 40, 1, 1, 2)
+              .toNonIndexed()
+              .translate(100, 100, 20),
+          },
+        ],
+        preservePlacement: true,
+      },
+      'layers.stl',
+    );
+    const id = plate.parts[0]?.id ?? '';
+    const count =
+      (plate.parts[0]?.geometry.getAttribute('position').count ?? 0) / 3;
+    const everywhere = new Map(
+      Array.from({ length: count }, (_, at) => [at, '4'] as const),
+    );
+    plate.paint(id, 'supports', everywhere);
+    const outcome = plate.cut(
+      id,
+      { point: [0, 0, 20], normal: [0, 0, 1] },
+      'both',
+    );
+    if (outcome.kind !== 'cut') throw new Error(outcome.reason);
+    expect(outcome.unpainted).toBe(0);
+    const kept = plate.parts.reduce(
+      (total, part) => total + (part.paint?.supports.size ?? 0),
+      0,
+    );
+    // Every triangle of the box is on one side, painted; only the two caps
+    // the cut made are new.
+    expect(kept).toBe(count);
+  });
+
   it('sends a modifier with the side its middle is on', () => {
     const { plate, id } = onePart();
     const modifier = plate.addModifier(id, 'ParameterModifier', 'box');
