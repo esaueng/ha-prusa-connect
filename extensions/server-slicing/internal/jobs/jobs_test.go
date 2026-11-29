@@ -1423,3 +1423,43 @@ func TestAProfileJobCountsTheLabels(t *testing.T) {
 		})
 	}
 }
+
+// The project the Slicing page writes for its test plate, read with the
+// module's own reader and checked as a job checks it.
+func TestTheProjectThePageWritesIsSliced(t *testing.T) {
+	t.Parallel()
+
+	written, err := os.ReadFile("../../ui/src/plate/testdata/plate-objects.3mf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := threemf.Read(t.Context(), bytes.NewReader(written), int64(len(written)), threemf.Limits{})
+	if err != nil {
+		t.Fatalf("the reader refused the page's project: %v", err)
+	}
+
+	if read.Producer.Dialect != threemf.DialectPrusaSlicer2 || len(read.Objects) != 3 {
+		t.Fatalf("the project reads as %s with %d objects", read.Producer.Dialect, len(read.Objects))
+	}
+
+	w := setUp(t, jobs.Deps{
+		STLProfiles: map[string]string{"petg": "filament_type = PETG\n"},
+		Run: func(_ context.Context, spec runner.Spec, _ runner.Progress) (runner.Result, error) {
+			return labelledGcode(spec, "Sparse", "Dense", "Tee")
+		},
+	})
+	w.shelf.put("plate.3mf", written)
+	w.manager.Start(t.Context())
+
+	queued, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: alice, Source: jobs.Source{Storage: "shelf", Path: "plate.3mf"}, Profile: "petg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if done := w.wait(t, queued.ID); done.State != jobs.Done || len(done.Result.Objects) != 3 {
+		t.Fatalf("the page's project ended as %s %+v", done.State, done.Error)
+	}
+}

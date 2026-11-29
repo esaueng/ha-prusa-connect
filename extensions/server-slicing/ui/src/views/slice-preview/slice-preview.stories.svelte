@@ -9,6 +9,7 @@
   import { t } from '../../test/fakes';
   import {
     failingReader,
+    objectsPreview,
     previewOf,
     stalledReader,
     stoppedPreview,
@@ -41,6 +42,11 @@
 <Story
   name="Feature types"
   args={{ preview: previewOf('cube.gcode') }}
+  {template}
+/>
+<Story
+  name="Objects of a project"
+  args={{ preview: objectsPreview() }}
   {template}
 />
 <Story

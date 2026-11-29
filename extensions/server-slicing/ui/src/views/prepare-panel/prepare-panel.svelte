@@ -5,7 +5,7 @@
   sliced on this server and sent to the printer.
 -->
 <script lang="ts">
-  import { FileUp, TriangleAlert, X } from '@lucide/svelte';
+  import { FileUp, PanelLeft, TriangleAlert, X } from '@lucide/svelte';
   import {
     describeFault,
     type FaultText,
@@ -25,7 +25,8 @@
   import { onMount, untrack } from 'svelte';
 
   import type { STLBed, Translate } from '../../api';
-  import { footprintOf, worldMatrix } from '../../plate/part';
+  import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
+  import { makeProject } from '../../plate/project-3mf';
   import { PlateFlow, signatureOf } from '../../plate/plate-flow.svelte';
   import { plateScene, type PlateScene } from '../../plate/plate-scene';
   import { Plate } from '../../plate/plate.svelte';
@@ -50,6 +51,8 @@
   import { PreviewStore } from '../../preview/preview.svelte';
   import { readerOn } from '../../preview/reader';
   import type { Remembered } from '../../remembered.svelte';
+  import { ObjectList } from '../object-list';
+  import { ObjectSettings } from '../object-settings';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
@@ -116,6 +119,11 @@
     ),
   );
   let view = $state<WorkspaceView>('prepare');
+  /**
+   * The object list beside the plate. It opens on a wide workspace and stays
+   * closed on a narrow one, where it would cover the plate, until asked for.
+   */
+  let objectsOpen = $state(false);
   /** The plate the job on show in Preview was sliced from, by its signature. */
   let shown = $state<string>();
   let root = $state<HTMLElement>();
@@ -285,6 +293,7 @@
     meshKey: key,
     name: plate.parts[0]?.name ?? 'plate.stl',
     meshes,
+    project: () => makeProject(plate.parts),
     storage,
     profile: profile ?? '',
     settings,
@@ -572,8 +581,11 @@
         press: (part, additive) => {
           plate.press(part, additive);
         },
-        dragStart: () => {
-          plate.beginMove();
+        pressModifier: (ref) => {
+          plate.pressModifier(ref.part, ref.modifier);
+        },
+        dragStart: (modifier) => {
+          plate.beginMove(modifier);
         },
         drag: (dx, dy) => {
           plate.moveBy(dx, dy);
@@ -634,6 +646,8 @@
   $effect(() => {
     const outside = plate.outside;
     const selected = plate.selected;
+    const hidden = plate.hidden;
+    const chosen = plate.modifier;
     scene?.parts(
       plate.parts.map((part) => ({
         id: part.id,
@@ -642,6 +656,14 @@
         rect: footprintOf(part),
         selected: selected.includes(part.id),
         outside: outside.includes(part.id),
+        hidden: hidden.includes(part.id),
+        modifiers: part.modifiers.map((modifier) => ({
+          id: modifier.id,
+          type: modifier.type,
+          geometry: modifier.geometry,
+          matrix: modifierMatrix(part, modifier),
+          selected: chosen?.part === part.id && chosen.modifier === modifier.id,
+        })),
       })),
     );
   });
@@ -661,6 +683,10 @@
 
   onMount(() => {
     const { signal } = controller;
+    // The list opens where it leaves the plate room: the workspace is at
+    // least as wide as the container size its layout switches at (@4xl).
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    objectsOpen = (root?.clientWidth ?? 0) >= 56 * rem;
     const from = source;
     void api
       .destinations(signal)
@@ -728,6 +754,19 @@
     editing={view === 'prepare'}
   >
     {#snippet leading()}
+      {#if view === 'prepare'}
+        <Button
+          variant="ghost"
+          size="icon-md"
+          label={t('slicer.objects.toggle')}
+          aria-expanded={objectsOpen}
+          aria-controls="{id}-objects"
+          data-part="objects-toggle"
+          onclick={() => {
+            objectsOpen = !objectsOpen;
+          }}><PanelLeft /></Button
+        >
+      {/if}
       <WorkspaceMode
         {view}
         available={flow.latest !== undefined}
@@ -813,160 +852,178 @@
     onchange={pick}
   />
 
-  <div
-    bind:this={plateArea}
-    class="plate-area relative min-h-0 min-w-0 overflow-hidden bg-muted/50"
-    tabindex="-1"
-    role="region"
-    aria-label={t('slicer.prepare.plate')}
-    ondragover={(event) => {
-      event.preventDefault();
-    }}
-    ondrop={dropped}
-  >
-    <canvas
-      class="absolute inset-0 size-full touch-none"
-      aria-label={t('slicer.prepare.view')}
-      data-mode={plate.mode}
-      {@attach attach}
-    ></canvas>
-
-    {#if view === 'preview'}
-      <div class="absolute inset-0">
-        <SlicePreview
-          {preview}
-          {bed}
-          {top}
-          {meshes}
-          {stale}
-          reslicing={flow.busy}
+  <div class="relative flex min-h-0 min-w-0">
+    {#if view === 'prepare' && objectsOpen}
+      <aside
+        id="{id}-objects"
+        class="objects absolute inset-y-0 start-0 z-10 grid min-h-0 w-80 border-e border-border bg-card @4xl/plate:static @4xl/plate:w-96"
+        aria-label={t('slicer.objects.title')}
+      >
+        <ObjectList {plate} {t} />
+        <ObjectSettings
+          {plate}
+          profile={profile ? profileSettings[profile] : undefined}
           {t}
-          onReslice={() => void sliceOnly()}
         />
-      </div>
+      </aside>
     {/if}
+    <div
+      bind:this={plateArea}
+      class="plate-area relative min-h-0 min-w-0 flex-1 overflow-hidden bg-muted/50"
+      tabindex="-1"
+      role="region"
+      aria-label={t('slicer.prepare.plate')}
+      ondragover={(event) => {
+        event.preventDefault();
+      }}
+      ondrop={dropped}
+    >
+      <canvas
+        class="absolute inset-0 size-full touch-none"
+        aria-label={t('slicer.prepare.view')}
+        data-mode={plate.mode}
+        {@attach attach}
+      ></canvas>
 
-    {#if view === 'prepare' && (loading || plate.parts.length === 0 || webglFailed)}
-      <div class="pointer-events-none absolute inset-0 grid place-items-center">
-        <p
-          class="grid max-w-68 place-items-center gap-2 border border-border bg-card p-4 text-center text-sm"
-          aria-live="polite"
-        >
-          <FileUp class="size-5 text-muted-foreground" aria-hidden="true" />
-          {#if loading}
-            {t('slicer.prepare.reading')}
-          {:else if webglFailed}
-            {t('slicer.prepare.noWebGL')}
-          {:else}
-            {t('slicer.prepare.drop')}
-          {/if}
-        </p>
-      </div>
-    {/if}
-
-    <div class="faults absolute inset-x-3 top-3 grid gap-2">
-      <FaultAlert fault={destinationFault} />
-      <FaultAlert fault={flowFault} />
-      {#if unsaved}
-        <div data-part="choices-unsaved">
-          <FaultAlert
-            fault={{
-              code: undefined,
-              title: t('slicer.prepare.choicesUnsaved'),
-              detail: t('slicer.prepare.choicesUnsavedDetail'),
-            }}
+      {#if view === 'preview'}
+        <div class="absolute inset-0">
+          <SlicePreview
+            {preview}
+            {bed}
+            {top}
+            {meshes}
+            {stale}
+            reslicing={flow.busy}
+            {t}
+            onReslice={() => void sliceOnly()}
           />
         </div>
       {/if}
-      {#if modelFaults.length > 0}
-        <!-- Every file a batch could not add is one line of one alert. The
+
+      {#if view === 'prepare' && (loading || plate.parts.length === 0 || webglFailed)}
+        <div
+          class="pointer-events-none absolute inset-0 grid place-items-center"
+        >
+          <p
+            class="grid max-w-68 place-items-center gap-2 border border-border bg-card p-4 text-center text-sm"
+            aria-live="polite"
+          >
+            <FileUp class="size-5 text-muted-foreground" aria-hidden="true" />
+            {#if loading}
+              {t('slicer.prepare.reading')}
+            {:else if webglFailed}
+              {t('slicer.prepare.noWebGL')}
+            {:else}
+              {t('slicer.prepare.drop')}
+            {/if}
+          </p>
+        </div>
+      {/if}
+
+      <div class="faults absolute inset-x-3 top-3 grid gap-2">
+        <FaultAlert fault={destinationFault} />
+        <FaultAlert fault={flowFault} />
+        {#if unsaved}
+          <div data-part="choices-unsaved">
+            <FaultAlert
+              fault={{
+                code: undefined,
+                title: t('slicer.prepare.choicesUnsaved'),
+                detail: t('slicer.prepare.choicesUnsavedDetail'),
+              }}
+            />
+          </div>
+        {/if}
+        {#if modelFaults.length > 0}
+          <!-- Every file a batch could not add is one line of one alert. The
              alert opens as its title alone, so a large batch still leaves
              the plate in view, and Show opens the list. -->
-        <Alert variant="destructive" data-part="file-faults">
-          <TriangleAlert aria-hidden="true" />
-          <div class="col-start-2 flex min-w-0 items-center gap-2">
-            <AlertTitle class="min-w-0 flex-1"
-              >{t('slicer.plate.faults.title', {
-                count: modelFaults.length,
-              })}</AlertTitle
-            >
-            {#if modelFaults.length > 1}
-              <Button
-                variant="link"
-                size="compact"
-                aria-expanded={faultsOpen}
-                aria-controls="{id}-faults"
-                onclick={() => {
-                  faultsOpen = !faultsOpen;
-                }}
-                >{t(
-                  faultsOpen
-                    ? 'slicer.plate.faults.hide'
-                    : 'slicer.plate.faults.show',
-                )}</Button
+          <Alert variant="destructive" data-part="file-faults">
+            <TriangleAlert aria-hidden="true" />
+            <div class="col-start-2 flex min-w-0 items-center gap-2">
+              <AlertTitle class="min-w-0 flex-1"
+                >{t('slicer.plate.faults.title', {
+                  count: modelFaults.length,
+                })}</AlertTitle
               >
-            {/if}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              label={t('slicer.plate.faults.dismiss')}
-              onclick={dismissFaults}><X /></Button
-            >
-          </div>
-          <AlertDescription id="{id}-faults" hidden={!faultsShown}>
-            <!-- The list scrolls, so it is a region in the tab order: WebKit
+              {#if modelFaults.length > 1}
+                <Button
+                  variant="link"
+                  size="compact"
+                  aria-expanded={faultsOpen}
+                  aria-controls="{id}-faults"
+                  onclick={() => {
+                    faultsOpen = !faultsOpen;
+                  }}
+                  >{t(
+                    faultsOpen
+                      ? 'slicer.plate.faults.hide'
+                      : 'slicer.plate.faults.show',
+                  )}</Button
+                >
+              {/if}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                label={t('slicer.plate.faults.dismiss')}
+                onclick={dismissFaults}><X /></Button
+              >
+            </div>
+            <AlertDescription id="{id}-faults" hidden={!faultsShown}>
+              <!-- The list scrolls, so it is a region in the tab order: WebKit
                  does not put a scrolling box there by itself, and a reason
                  below the fold could not be reached by keyboard. -->
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <div
-              class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              role="region"
-              tabindex="0"
-              aria-label={t('slicer.plate.faults.list')}
-            >
-              <ul class="grid min-w-0 gap-1">
-                {#each modelFaults as fault, at (at)}
-                  <li class="min-w-0 wrap-anywhere">{fault}</li>
-                {/each}
-              </ul>
-            </div>
-          </AlertDescription>
-        </Alert>
-      {/if}
-    </div>
-
-    <div
-      class="notes pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
-      data-view={view}
-      role="status"
-      aria-live="polite"
-    >
-      <div class="grid justify-items-center gap-1">
-        {#each shownNotes as note (note.id)}
-          <p
-            class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
-            data-part="plate-notice"
-          >
-            <span>{note.text}</span>
-            <Button
-              class="pointer-events-auto"
-              variant="ghost"
-              size="icon-sm"
-              label={t('slicer.plate.dismissNote')}
-              onclick={() => {
-                dismiss(note.id);
-              }}><X /></Button
-            >
-          </p>
-        {/each}
-        {#if noticeText}
-          <p
-            class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
-            data-part="plate-notice"
-          >
-            {noticeText}
-          </p>
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+              <div
+                class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                role="region"
+                tabindex="0"
+                aria-label={t('slicer.plate.faults.list')}
+              >
+                <ul class="grid min-w-0 gap-1">
+                  {#each modelFaults as fault, at (at)}
+                    <li class="min-w-0 wrap-anywhere">{fault}</li>
+                  {/each}
+                </ul>
+              </div>
+            </AlertDescription>
+          </Alert>
         {/if}
+      </div>
+
+      <div
+        class="notes pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
+        data-view={view}
+        role="status"
+        aria-live="polite"
+      >
+        <div class="grid justify-items-center gap-1">
+          {#each shownNotes as note (note.id)}
+            <p
+              class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
+              data-part="plate-notice"
+            >
+              <span>{note.text}</span>
+              <Button
+                class="pointer-events-auto"
+                variant="ghost"
+                size="icon-sm"
+                label={t('slicer.plate.dismissNote')}
+                onclick={() => {
+                  dismiss(note.id);
+                }}><X /></Button
+              >
+            </p>
+          {/each}
+          {#if noticeText}
+            <p
+              class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
+              data-part="plate-notice"
+            >
+              {noticeText}
+            </p>
+          {/if}
+        </div>
       </div>
     </div>
   </div>
@@ -1015,6 +1072,11 @@
      its height. */
   .plate-area {
     container-type: size;
+  }
+
+  /* The list scrolls and the settings under it keep their own height. */
+  .objects {
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   /* The alerts, which start below the plate's top margin, end at its

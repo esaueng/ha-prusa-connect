@@ -13,7 +13,15 @@ import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
 
-export const placedName = (fileName: string): string => {
+/**
+ * A fresh name for a file the plate is saved as, from the name of the file
+ * it came from: `bracket-placed-<hex>.stl` for an STL, and
+ * `bracket-plate-<hex>.3mf` for the project it is sliced as.
+ */
+export const placedName = (
+  fileName: string,
+  kind: 'stl' | '3mf' = 'stl',
+): string => {
   const clean = fileName
     .replace(/\.[^.]+$/u, '')
     .replace(/[^\p{L}\p{N}._-]/gu, '-');
@@ -22,7 +30,9 @@ export const placedName = (fileName: string): string => {
     crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, '0'),
   ).join('');
-  return `${stem}-placed-${suffix}.stl`;
+  return kind === 'stl'
+    ? `${stem}-placed-${suffix}.stl`
+    : `${stem}-plate-${suffix}.3mf`;
 };
 
 export interface Destination {
@@ -158,7 +168,7 @@ export const prepareOn = (
           item.browse &&
           item.write &&
           (item.allowed_extensions.length === 0 ||
-            (item.allowed_extensions.includes('.stl') &&
+            (item.allowed_extensions.includes('.3mf') &&
               item.allowed_extensions.includes('.gcode'))),
       )
       .map((item) => ({ name: item.name, label: item.display_name }));
@@ -187,7 +197,7 @@ export const prepareOn = (
           profile,
           keep_placement: true,
           format: 'gcode',
-          // The STL has a fresh name each time the plate changes, so its
+          // The project has a fresh name each time the plate changes, so its
           // G-code is only ever this plate's.
           overwrite: true,
           ...(settings ? { settings } : {}),

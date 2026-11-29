@@ -42,7 +42,12 @@ func TestTheRealSlicerSlicesAPlateWithObjectSettings(t *testing.T) {
 	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
 	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
 
-	plates := map[string][]byte{"infill": infillPlate(t), "supports": supportPlate(t)}
+	page, err := os.ReadFile(filepath.Join("ui", "src", "plate", "testdata", "plate-objects.3mf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plates := map[string][]byte{"infill": infillPlate(t), "supports": supportPlate(t), "page": page}
 	if dir := os.Getenv("SLICER_PLATE_OUT"); dir != "" {
 		for name, data := range plates {
 			if err = os.WriteFile(filepath.Join(dir, name+".3mf"), data, 0o600); err != nil {
@@ -106,6 +111,23 @@ func TestTheRealSlicerSlicesAPlateWithObjectSettings(t *testing.T) {
 
 	supports := gcode["supports"]
 	support := func(name string) float64 { return supports[name].extruded["Support material"] }
+
+	// The page wrote this project from its own plate: the same two cubes,
+	// and a tee with automatic supports and a blocker under its left arm.
+	written := gcode["page"]
+
+	switch {
+	case written["Sparse"].labels == 0 || written["Dense"].labels == 0 || written["Tee"].labels == 0:
+		t.Errorf("the page's project labels Sparse, Dense and Tee %d, %d and %d times",
+			written["Sparse"].labels, written["Dense"].labels, written["Tee"].labels)
+	case written["Dense"].extruded["Internal infill"] < 2*written["Sparse"].extruded["Internal infill"]:
+		t.Errorf("in the page's project Dense has %.0f mm of infill and Sparse %.0f mm",
+			written["Dense"].extruded["Internal infill"], written["Sparse"].extruded["Internal infill"])
+	case written["Tee"].extruded["Support material"] <= 0 ||
+		written["Tee"].extruded["Support material"] > 0.7*support("Plain"):
+		t.Errorf("the page's tee, blocked under one arm, has %.0f mm of support to the plain tee's %.0f mm",
+			written["Tee"].extruded["Support material"], support("Plain"))
+	}
 
 	switch {
 	case support("Plain") <= 0:

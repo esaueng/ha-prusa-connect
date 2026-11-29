@@ -1,7 +1,9 @@
 // The parts on the build plate, which of them are selected, and the steps
 // Undo walks back. A class, because the workspace and each of its controls
 // read one plate (svelte-5.md). Parts are replaced whole on every change and
-// never edited in place, so a snapshot for Undo is the array itself.
+// never edited in place, so a snapshot for Undo is the array itself. Each
+// part is one object of the project the plate is sliced as, with its own
+// settings and modifiers.
 import { Matrix4, type BufferGeometry } from 'three';
 
 import type { STLBed } from '../api';
@@ -13,13 +15,34 @@ import {
 import { arrange, findFree } from './arrange';
 import { faceNormal, layFlatRotation } from './lay-flat';
 import {
+  centred,
+  firstMatrix,
+  matrixFor,
+  type ModifierBox,
+  shapeGeometry,
+  validBox,
+} from './modifiers';
+import {
+  settingOf,
+  type SettingId,
+  validValue,
+  without,
+} from './object-settings';
+import {
   bedCentre,
   footprintOf,
   insideBed,
+  type Modifier,
+  type ModifierShape,
+  MODIFIER_SHAPES,
+  type ModifierType,
+  MODIFIER_TYPES,
   orient,
   rotated,
+  type Settings,
   triangleCount,
   type Part,
+  worldMatrix,
 } from './part';
 
 export type PlateMode = 'move' | 'layflat';
@@ -37,6 +60,34 @@ export const SCALE_PERCENT = { min: 1, max: 1000 } as const;
 /** Why parts were not added. */
 export type AddRefusal = 'tooManyTriangles';
 
+/** The longest name an object or a modifier takes, in characters. */
+export const MAX_NAME = 120;
+
+/** One modifier of one part, as the selection and the editors name it. */
+export interface ModifierRef {
+  readonly part: string;
+  readonly modifier: string;
+}
+
+/** What a setting is changed on: an object, or one modifier of it. */
+export interface SettingTarget {
+  readonly part: string;
+  readonly modifier?: string;
+}
+
+/** The name a project gives an object, or the file's when it gives none. */
+const nameOf = (named: string | undefined, file: string): string => {
+  const clean = named?.trim().slice(0, MAX_NAME) ?? '';
+  return clean === '' ? file : clean;
+};
+
+/** Every triangle a part draws and the project carries, modifiers included. */
+const partTriangles = (part: Part): number =>
+  part.modifiers.reduce(
+    (total, modifier) => total + triangleCount(modifier.geometry),
+    triangleCount(part.geometry),
+  );
+
 /** True when two lists hold the same parts, standing in the same way. */
 const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
   a.length === b.length &&
@@ -51,6 +102,9 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
           part.y === other.y &&
           part.z === other.z &&
           part.scale === other.scale &&
+          part.name === other.name &&
+          part.settings === other.settings &&
+          part.modifiers === other.modifiers &&
           part.rotation.equals(other.rotation)))
     );
   });
@@ -74,6 +128,9 @@ export class Plate {
   #selected = $state.raw<readonly string[]>([]);
   #history = $state.raw<readonly (readonly Part[])[]>([]);
   #mode = $state<PlateMode>('move');
+  #modifier = $state.raw<ModifierRef | undefined>(undefined);
+  /** The parts the 3D view leaves out. It changes nothing the slicer reads. */
+  #hidden = $state.raw<readonly string[]>([]);
   readonly #bedOf: () => STLBed | undefined;
   #outside = $derived.by(() => {
     const bed = this.#bedOf();
@@ -89,7 +146,7 @@ export class Plate {
       )
       .map((part) => part.id);
   });
-  #gesture: { before: readonly Part[] } | undefined;
+  #gesture: { before: readonly Part[]; modifier?: ModifierRef } | undefined;
   #revision = $state(0);
   #next = 1;
   /** Every mesh the plate took, so dispose frees one that only Undo held. */
@@ -155,10 +212,17 @@ export class Plate {
   }
 
   get triangles(): number {
-    return this.#parts.reduce(
-      (total, part) => total + triangleCount(part.geometry),
-      0,
-    );
+    return this.#parts.reduce((total, part) => total + partTriangles(part), 0);
+  }
+
+  /** The modifier selected, whose part is the selection. */
+  get modifier(): ModifierRef | undefined {
+    return this.#modifier;
+  }
+
+  /** Read-only by design: the view changes it through `setHidden`. */
+  get hidden(): readonly string[] {
+    return this.#hidden;
   }
 
   /** True when there is something to print and every part fits. */
@@ -173,11 +237,21 @@ export class Plate {
    */
   add(imported: ImportedMesh, name: string): AddRefusal | undefined {
     const incoming = imported.parts.reduce(
-      (total, part) => total + triangleCount(part.geometry),
+      (total, part) =>
+        total +
+        triangleCount(part.geometry) +
+        (part.modifiers ?? []).reduce(
+          (sum, modifier) => sum + triangleCount(modifier.geometry),
+          0,
+        ),
       0,
     );
     if (this.triangles + incoming > MAX_TRIANGLES) {
-      for (const part of imported.parts) part.geometry.dispose();
+      for (const part of imported.parts) {
+        part.geometry.dispose();
+        for (const modifier of part.modifiers ?? [])
+          modifier.geometry.dispose();
+      }
       return 'tooManyTriangles';
     }
 
@@ -185,17 +259,53 @@ export class Plate {
     // instances of one object share a mesh in the file, so the file's meshes
     // are freed once every part has been read from them.
     const meshes: BufferGeometry[] = [];
+    const modifiers: Modifier[][] = [];
     const read = imported.parts
-      .map((part) => part.geometry)
+      .flatMap((part) => [
+        part.geometry,
+        ...(part.modifiers ?? []).map((modifier) => modifier.geometry),
+      ])
       .filter((mesh, at, all) => all.indexOf(mesh) === at);
+    const made: BufferGeometry[] = [];
     try {
-      for (const part of imported.parts) meshes.push(combineParts([part]));
+      for (const part of imported.parts) {
+        meshes.push(combineParts([part]));
+        made.push(meshes.at(-1) ?? part.geometry);
+        // A modifier is read in the coordinates of its object's mesh, so the
+        // object's transform puts it where the object's mesh goes.
+        modifiers.push(
+          (part.modifiers ?? []).map((modifier, at) => {
+            const geometry = combineParts([
+              {
+                geometry: modifier.geometry,
+                ...(part.transform ? { transform: part.transform } : {}),
+              },
+            ]);
+            made.push(geometry);
+            const { geometry: mesh, matrix } = centred(
+              geometry === modifier.geometry ? geometry.clone() : geometry,
+            );
+            if (mesh !== geometry) made.push(mesh);
+            return {
+              id: `modifier-${String(at + 1)}`,
+              name: modifier.name,
+              type: modifier.type,
+              shape: 'mesh',
+              geometry: mesh,
+              matrix,
+              settings: modifier.settings,
+            };
+          }),
+        );
+      }
     } catch (error) {
       for (const mesh of read) mesh.dispose();
-      for (const mesh of meshes) if (!read.includes(mesh)) mesh.dispose();
+      for (const mesh of made) if (!read.includes(mesh)) mesh.dispose();
       throw error;
     }
-    for (const mesh of read) if (!meshes.includes(mesh)) mesh.dispose();
+    const kept = [...meshes, ...modifiers.flat().map((one) => one.geometry)];
+    for (const mesh of [...read, ...made])
+      if (!kept.includes(mesh)) mesh.dispose();
 
     // Undo records the plate before the new meshes join it, so the record
     // cannot free them.
@@ -203,8 +313,11 @@ export class Plate {
     const bed = this.#bedOf();
     const placed: Part[] = [];
     const taken = this.#parts.map(footprintOf);
-    for (const geometry of meshes) {
-      if (!this.#meshes.includes(geometry)) this.#meshes.push(geometry);
+    for (const [index, geometry] of meshes.entries()) {
+      const source = imported.parts[index];
+      const own = modifiers[index] ?? [];
+      for (const mesh of [geometry, ...own.map((one) => one.geometry)])
+        if (!this.#meshes.includes(mesh)) this.#meshes.push(mesh);
       const rotation = new Matrix4();
       const { local, size, centre, floor } = orient(geometry, rotation);
       let at: [number, number] = centre;
@@ -212,7 +325,7 @@ export class Plate {
         at = findFree(size, taken, bed) ?? bedCentre(bed);
       const part: Part = {
         id: `part-${String(this.#next++)}`,
-        name,
+        name: nameOf(source?.name, name),
         geometry,
         rotation,
         local,
@@ -223,6 +336,8 @@ export class Plate {
         // bed is lifted onto it.
         z: imported.preservePlacement ? Math.max(0, floor) : 0,
         scale: 100,
+        settings: source?.settings ?? {},
+        modifiers: own,
       };
       taken.push(footprintOf(part));
       placed.push(part);
@@ -240,6 +355,9 @@ export class Plate {
    * clears the selection, and with Shift keeps it.
    */
   press(id: string | undefined, additive: boolean): void {
+    // A press on an object, its own included, selects the object and not
+    // the modifier; a press on a modifier is pressModifier.
+    if (this.#modifier) this.#modifier = undefined;
     if (id === undefined) {
       if (!additive && this.#selected.length > 0) this.#selected = [];
       return;
@@ -255,22 +373,209 @@ export class Plate {
   }
 
   selectAll(): void {
+    this.#modifier = undefined;
     this.#selected = this.#parts.map((part) => part.id);
   }
 
+  /** Selects one modifier, and its part alone. */
+  pressModifier(part: string, modifier: string): void {
+    if (!this.#modifierOf({ part, modifier })) return;
+    if (this.#selected.length !== 1 || this.#selected[0] !== part)
+      this.#selected = [part];
+    if (this.#modifier?.part !== part || this.#modifier.modifier !== modifier)
+      this.#modifier = { part, modifier };
+  }
+
+  /** Names an object. A name that is empty once trimmed is refused. */
+  rename(id: string, name: string): void {
+    const clean = name.trim().slice(0, MAX_NAME);
+    if (!clean) return;
+    this.#commit(
+      this.#parts.map((part) =>
+        part.id === id ? { ...part, name: clean } : part,
+      ),
+    );
+  }
+
+  /** Names a modifier. A name that is empty once trimmed is refused. */
+  renameModifier(ref: ModifierRef, name: string): void {
+    const clean = name.trim().slice(0, MAX_NAME);
+    if (!clean) return;
+    this.#changeModifier(ref, (modifier) => ({ ...modifier, name: clean }));
+  }
+
+  /** Shows or hides a part in the 3D view. The slicer still prints it. */
+  setHidden(id: string, hidden: boolean): void {
+    if (!this.#parts.some((part) => part.id === id)) return;
+    if (hidden === this.#hidden.includes(id)) return;
+    this.#hidden = hidden
+      ? [...this.#hidden, id]
+      : this.#hidden.filter((one) => one !== id);
+  }
+
+  /**
+   * Sets one of the offered settings on an object or a modifier. A value the
+   * setting does not take, or a setting a modifier may not change, is
+   * refused and nothing changes.
+   */
+  setSetting(
+    target: SettingTarget,
+    id: SettingId,
+    value: number | string,
+  ): void {
+    const definition = settingOf(id);
+    if (!definition || !validValue(definition, value)) return;
+    if (target.modifier !== undefined && !definition.modifier) return;
+    this.#changeSettings(target, (settings) => ({
+      ...without(settings, definition.keys),
+      ...definition.write(value),
+    }));
+  }
+
+  /** Takes settings back to the profile's: the keys named, on the target. */
+  removeSettings(target: SettingTarget, keys: readonly string[]): void {
+    this.#changeSettings(target, (settings) => without(settings, keys));
+  }
+
+  /**
+   * Adds a modifier of a type and a shape inside a part, in the middle of
+   * it, and selects it. It answers the new modifier's id.
+   */
+  addModifier(
+    part: string,
+    type: ModifierType,
+    shape: Exclude<ModifierShape, 'mesh'>,
+  ): string | undefined {
+    const owner = this.#parts.find((one) => one.id === part);
+    if (
+      !owner ||
+      !MODIFIER_TYPES.includes(type) ||
+      !MODIFIER_SHAPES.includes(shape)
+    )
+      return undefined;
+    const geometry = shapeGeometry(shape);
+    if (this.triangles + triangleCount(geometry) > MAX_TRIANGLES)
+      return undefined;
+    const taken = owner.modifiers.map((one) => one.id);
+    let number = owner.modifiers.length + 1;
+    while (taken.includes(`modifier-${String(number)}`)) number += 1;
+    const modifier: Modifier = {
+      id: `modifier-${String(number)}`,
+      name: `${shape}-${String(number)}`,
+      type,
+      shape,
+      geometry,
+      matrix: firstMatrix(owner),
+      settings: {},
+    };
+    this.#commit(
+      this.#parts.map((one) =>
+        one.id === part
+          ? { ...one, modifiers: [...one.modifiers, modifier] }
+          : one,
+      ),
+    );
+    this.#selected = [part];
+    this.#modifier = { part, modifier: modifier.id };
+    return modifier.id;
+  }
+
+  /** Puts a modifier at a box. A box out of bounds is refused. */
+  placeModifier(ref: ModifierRef, box: ModifierBox): void {
+    if (!validBox(box)) return;
+    const part = this.#parts.find((one) => one.id === ref.part);
+    if (!part) return;
+    this.#changeModifier(ref, (modifier) => ({
+      ...modifier,
+      matrix: matrixFor(part, modifier.matrix, modifier.geometry, box),
+    }));
+  }
+
+  /** Changes what a modifier does. Settings stay only on a ParameterModifier. */
+  retypeModifier(ref: ModifierRef, type: ModifierType): void {
+    if (!MODIFIER_TYPES.includes(type)) return;
+    this.#changeModifier(ref, (modifier) =>
+      modifier.type === type
+        ? modifier
+        : {
+            ...modifier,
+            type,
+            settings: type === 'ParameterModifier' ? modifier.settings : {},
+          },
+    );
+  }
+
+  removeModifier(ref: ModifierRef): void {
+    if (!this.#modifierOf(ref)) return;
+    this.#commit(
+      this.#parts.map((part) =>
+        part.id === ref.part
+          ? {
+              ...part,
+              modifiers: part.modifiers.filter(
+                (one) => one.id !== ref.modifier,
+              ),
+            }
+          : part,
+      ),
+    );
+    if (
+      this.#modifier?.part === ref.part &&
+      this.#modifier.modifier === ref.modifier
+    )
+      this.#modifier = undefined;
+  }
+
   clearSelection(): void {
+    this.#modifier = undefined;
     if (this.#selected.length > 0) this.#selected = [];
   }
 
-  /** Starts a drag of the selection. Undo takes the whole drag back in one step. */
-  beginMove(): void {
-    this.#gesture = { before: this.#parts };
+  /**
+   * Starts a drag of the selection, or of the selected modifier when the
+   * press was on it. Undo takes the whole drag back in one step.
+   */
+  beginMove(modifier?: ModifierRef): void {
+    const moving =
+      modifier &&
+      this.#modifier?.part === modifier.part &&
+      this.#modifier.modifier === modifier.modifier
+        ? modifier
+        : undefined;
+    this.#gesture = moving
+      ? { before: this.#parts, modifier: moving }
+      : { before: this.#parts };
   }
 
   /** Moves the selection by an offset from where the drag began. */
   moveBy(dx: number, dy: number): void {
     const gesture = this.#gesture;
     if (!gesture || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    const ref = gesture.modifier;
+    if (ref) {
+      const part = gesture.before.find((one) => one.id === ref.part);
+      const modifier = part?.modifiers.find((one) => one.id === ref.modifier);
+      if (!part || !modifier) return;
+      // The offset is on the bed, so it goes before the object's own place.
+      const moved = worldMatrix(part)
+        .invert()
+        .multiply(new Matrix4().makeTranslation(dx, dy, 0))
+        .multiply(worldMatrix(part))
+        .multiply(modifier.matrix);
+      this.#setParts(
+        gesture.before.map((one) =>
+          one === part
+            ? {
+                ...one,
+                modifiers: one.modifiers.map((held) =>
+                  held === modifier ? { ...held, matrix: moved } : held,
+                ),
+              }
+            : one,
+        ),
+      );
+      return;
+    }
     this.#setParts(
       gesture.before.map((part) =>
         this.#selected.includes(part.id)
@@ -328,11 +633,25 @@ export class Plate {
   }
 
   remove(): void {
+    const modifier = this.#modifier;
+    if (modifier) {
+      this.removeModifier(modifier);
+      return;
+    }
     if (this.#selected.length === 0) return;
     this.#commit(
       this.#parts.filter((part) => !this.#selected.includes(part.id)),
     );
     this.#selected = [];
+  }
+
+  /** Removes one part, whatever is selected, and Undo brings it back. */
+  removePart(id: string): void {
+    if (!this.#parts.some((part) => part.id === id)) return;
+    this.#commit(this.#parts.filter((part) => part.id !== id));
+    if (this.#selected.includes(id))
+      this.#selected = this.#selected.filter((one) => one !== id);
+    if (this.#modifier?.part === id) this.#modifier = undefined;
   }
 
   /** Turns a part so the face of the triangle `face` lies on the bed. */
@@ -385,7 +704,7 @@ export class Plate {
     const sources = this.selection;
     if (sources.length === 0) return 0;
     const incoming = sources.reduce(
-      (total, part) => total + triangleCount(part.geometry),
+      (total, part) => total + partTriangles(part),
       0,
     );
     if (this.triangles + incoming > MAX_TRIANGLES) return 'tooManyTriangles';
@@ -408,6 +727,7 @@ export class Plate {
       copies.push(copy);
     }
     this.#next += copies.length;
+    this.#modifier = undefined;
     this.#record();
     this.#setParts([...this.#parts, ...copies]);
     this.#selected = copies.map((part) => part.id);
@@ -425,6 +745,8 @@ export class Plate {
     const present = previous.map((part) => part.id);
     const kept = this.#selected.filter((id) => present.includes(id));
     if (kept.length !== this.#selected.length) this.#selected = kept;
+    if (this.#modifier && !this.#modifierOf(this.#modifier))
+      this.#modifier = undefined;
     this.#collect();
   }
 
@@ -435,6 +757,67 @@ export class Plate {
     this.#parts = [];
     this.#history = [];
     this.#selected = [];
+    this.#modifier = undefined;
+    this.#hidden = [];
+  }
+
+  #modifierOf(ref: ModifierRef): Modifier | undefined {
+    return this.#parts
+      .find((part) => part.id === ref.part)
+      ?.modifiers.find((one) => one.id === ref.modifier);
+  }
+
+  #changeModifier(ref: ModifierRef, change: (one: Modifier) => Modifier): void {
+    const held = this.#modifierOf(ref);
+    if (!held) return;
+    const next = change(held);
+    if (next === held) return;
+    this.#commit(
+      this.#parts.map((part) =>
+        part.id === ref.part
+          ? {
+              ...part,
+              modifiers: part.modifiers.map((one) =>
+                one === held ? next : one,
+              ),
+            }
+          : part,
+      ),
+    );
+  }
+
+  #changeSettings(
+    target: SettingTarget,
+    change: (settings: Settings) => Settings,
+  ): void {
+    const same = (a: Settings, b: Settings): boolean => {
+      const keys = Object.keys(a);
+      return (
+        keys.length === Object.keys(b).length &&
+        keys.every((key) => a[key] === b[key])
+      );
+    };
+    const modifier = target.modifier;
+    if (modifier !== undefined) {
+      const held = this.#modifierOf({ part: target.part, modifier });
+      if (held?.type !== 'ParameterModifier') return;
+      const next = change(held.settings);
+      if (same(next, held.settings)) return;
+      this.#changeModifier({ part: target.part, modifier }, (one) => ({
+        ...one,
+        settings: next,
+      }));
+      return;
+    }
+    const part = this.#parts.find((one) => one.id === target.part);
+    if (!part) return;
+    const next = change(part.settings);
+    if (same(next, part.settings)) return;
+    this.#commit(
+      this.#parts.map((one) =>
+        one === part ? { ...one, settings: next } : one,
+      ),
+    );
   }
 
   #change(turn: (part: Part) => Part): void {
@@ -487,7 +870,12 @@ export class Plate {
       this.#parts,
       ...this.#history,
       this.#gesture?.before ?? [],
-    ].flatMap((parts) => parts.map((part) => part.geometry));
+    ].flatMap((parts) =>
+      parts.flatMap((part) => [
+        part.geometry,
+        ...part.modifiers.map((modifier) => modifier.geometry),
+      ]),
+    );
     for (const mesh of [...this.#meshes]) {
       if (held.includes(mesh)) continue;
       mesh.dispose();

@@ -10,6 +10,10 @@ What changed in this module, newest first. The top heading is the version
 
 - A job may slice a 3MF project with a saved profile. Each object and each of its parts keeps the settings the project gives it in `Slic3r_PE_model.config`, over the profile and the job's `settings`. The G-code labels every object with `M486`, so a printer can cancel one object.
 - A project sliced with a saved profile takes no print, filament or printer setting, bed or custom G-code of its own: the slicer reads a copy of its objects alone. A project that marks an object as not to print is refused, and a job whose G-code leaves an object out fails and names it.
+- The Slicing page lists the objects of the plate beside it, with their model part and modifiers. A row selects, renames, hides or deletes an object, and the list and the 3D view share one selection.
+- An object can have its own layer height, infill, infill pattern, walls, top and bottom layers, supports and brim. A box, cylinder or sphere added inside it works as a modifier, a negative volume, a support blocker or a support enforcer, is drawn see-through in its type's colour, and moves and scales like a part. Undo takes back each change.
+- The plate is sliced as a 3MF project with one object per part, so each object keeps its settings and modifiers, and a printer can cancel one object. The Preview names each labelled object.
+- A PrusaSlicer 2 project brings its modifiers, negative volumes, support tools and object settings onto the plate.
 - A setting of an object or a part that PrusaSlicer does not read there, or a value it does not read, fails the job with `server-slicing/SETTING_INVALID` before the slicer runs. The message names the object and the setting. The list of settings is generated from the definitions of PrusaSlicer 2.9.2.
 
 ## 0.9.0 - 2026-11-28

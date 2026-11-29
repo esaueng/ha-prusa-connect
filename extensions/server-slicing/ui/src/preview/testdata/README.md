@@ -13,6 +13,14 @@ HF0.4`. `make-models.py` writes the two models.
 | `cube-absolute-e.gcode` | `cube.stl`                                                    | the options below                                                            |
 | `tee-supports.bgcode`   | `tee.stl`, a cap 44 mm wide on a stem 10 mm across            | `--binary-gcode --support-material --support-material-auto --center 125,110` |
 
+`plate-objects.bgcode` is the project `src/plate/testdata/plate-objects.3mf`,
+which the page writes in a test: two cubes with their own infill, a modifier
+with five walls, and a tee with supports and a support blocker under its left
+arm. It was sliced as the module slices a project with a saved profile: the
+three profiles above saved with `--save coreone.ini`, `gcode_label_objects`
+set to `firmware` in that file, then
+`--load coreone.ini --export-gcode --binary-gcode`.
+
 `cube-absolute-e.gcode` takes these options beyond the profiles:
 
 ```sh

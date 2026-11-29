@@ -1,7 +1,8 @@
 // Saving, slicing and printing one plate. A class, because the Print button,
 // its menu and the status line read the same flow (svelte-5.md). The plate is
-// saved as one STL and sliced once per change: a print, a download and Slice
-// only reuse the G-code of a plate that has not changed since.
+// saved as a 3MF project, one object per part, and sliced once per change: a
+// print, a download and Slice only reuse the G-code of a plate that has not
+// changed since. Save STL still writes the placed parts as one STL.
 import {
   describeFault,
   type FaultText,
@@ -38,9 +39,12 @@ export interface PlateInput {
    * change to a part moves on, however small.
    */
   readonly meshKey: string;
-  /** The file the plate came from, for the name of the saved STL. */
+  /** The file the plate came from, for the name of the saved files. */
   readonly name: string;
+  /** The placed parts, for Save STL. */
   readonly meshes: readonly PlacedMesh[];
+  /** Writes the plate as the project it is sliced as. */
+  readonly project: () => Promise<Blob>;
   readonly storage: string;
   readonly profile: string;
   readonly settings: PrintSettings | undefined;
@@ -117,6 +121,7 @@ export class PlateFlow {
   #queue = $state.raw<{ printer: string; block: QueueBlock | undefined }>();
   #waiting = $state.raw<Readonly<Record<string, number | undefined>>>({});
   #saved: { meshKey: string; storage: string; path: string } | undefined;
+  #savedProject: { meshKey: string; storage: string; path: string } | undefined;
   readonly #api: PrepareApi;
   readonly #signal: AbortSignal;
   readonly #pollMs: number;
@@ -410,12 +415,36 @@ export class PlateFlow {
     return path;
   }
 
+  async #projectPath(input: PlateInput, send: Send): Promise<string> {
+    const saved = this.#savedProject;
+    if (saved?.storage === input.storage && saved.meshKey === input.meshKey)
+      return saved.path;
+
+    send.guard();
+    this.#step = 'saving';
+    const body = await input.project();
+    send.guard();
+    const path = await this.#api.save(
+      input.storage,
+      placedName(input.name, '3mf'),
+      body,
+      send.signal,
+    );
+    this.#savedProject = {
+      meshKey: input.meshKey,
+      storage: input.storage,
+      path,
+    };
+    send.guard();
+    return path;
+  }
+
   async #slicedJob(input: PlateInput, send: Send): Promise<Job> {
     const signature = signatureOf(input);
     const known = this.slicedFor(signature);
     if (known) return known;
 
-    const path = await this.#savedPath(input, send);
+    const path = await this.#projectPath(input, send);
     send.guard();
     this.#step = 'slicing';
     let job = await this.#api.submit(

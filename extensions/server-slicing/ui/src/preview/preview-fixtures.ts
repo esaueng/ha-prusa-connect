@@ -75,6 +75,41 @@ export const previewOf = (
   return preview;
 };
 
+/** A rectangle on the bed as the outline a job gives an object. */
+const outline = (minX: number, minY: number, maxX: number, maxY: number) => [
+  { x: maxX, y: maxY },
+  { x: minX, y: maxY },
+  { x: minX, y: minY },
+  { x: maxX, y: minY },
+];
+
+/**
+ * The Preview of the plate the page's project tests write: two cubes with
+ * their own infill, and a tee whose left arm a support blocker keeps free of
+ * support. The job names the objects the G-code labels, as the module reads
+ * them.
+ */
+export const objectsPreview = (): PreviewStore => {
+  const preview = new PreviewStore(fixtureReader);
+  void fixtureBytes('plate-objects.bgcode').then(async (bytes) => {
+    const job = fixtureJob('plate-objects.bgcode', bytes.byteLength);
+    await preview.open({
+      ...job,
+      ...(job.result && {
+        result: {
+          ...job.result,
+          objects: [
+            { id: 0, name: 'Sparse', polygon: outline(60, 100, 80, 120) },
+            { id: 1, name: 'Dense', polygon: outline(120, 100, 140, 120) },
+            { id: 2, name: 'Tee', polygon: outline(10, 150, 50, 160) },
+          ],
+        },
+      }),
+    });
+  });
+  return preview;
+};
+
 /** A preview whose read was stopped partway. */
 export const stoppedPreview = (): PreviewStore => {
   const preview = new PreviewStore(stalledReader);

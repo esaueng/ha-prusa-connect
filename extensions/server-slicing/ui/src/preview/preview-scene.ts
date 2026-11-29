@@ -31,6 +31,11 @@ import {
 } from 'three';
 
 import type { STLBed } from '../api';
+import {
+  CSS2DObject,
+  CSS2DRenderer,
+} from 'three/addons/renderers/CSS2DRenderer.js';
+
 import { stageOn } from '../plate/stage';
 import {
   featureTable,
@@ -81,6 +86,14 @@ export interface GhostMesh {
   readonly matrix: Matrix4;
 }
 
+/** One object the G-code labels, and the middle of its outline on the bed. */
+export interface ObjectLabel {
+  readonly id: number;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface PreviewView {
   bed(bed: STLBed): void;
   view(top: boolean): void;
@@ -90,6 +103,11 @@ export interface PreviewView {
   /** Where the nozzle is drawn, or undefined to draw none. */
   tool(at: { x: number; y: number; z: number } | undefined): void;
   model(meshes: readonly GhostMesh[], shown: boolean): void;
+  /**
+   * Names each object the G-code labels, at its place on the bed, over the
+   * view. An empty list draws none.
+   */
+  labels(labels: readonly ObjectLabel[]): void;
   /** Which geometry draws the extrusions, for a test. */
   readonly detail: 'box' | 'strip';
   /** How many instances the extrusions' draws submit, for a test. */
@@ -297,8 +315,23 @@ interface Markers {
 }
 
 export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
-  const stage = stageOn(canvas);
+  // The labels are page elements over the canvas, placed by the camera on
+  // every frame; text drawn into the scene would be blurred and untranslatable.
+  const labelLayer = new CSS2DRenderer();
+  labelLayer.domElement.className = 'absolute inset-0';
+  // CSS2DRenderer writes its own inline style on the layer, which a class
+  // cannot outrank, so the layer lets the pointer through the same way.
+  labelLayer.domElement.style.pointerEvents = 'none';
+  labelLayer.domElement.setAttribute('data-part', 'object-labels');
+  canvas.parentElement?.append(labelLayer.domElement);
+  const labelGroup = new Group();
+  const stage = stageOn(canvas, () => {
+    if (labelGroup.children.length === 0) return;
+    labelLayer.setSize(canvas.clientWidth, canvas.clientHeight);
+    labelLayer.render(stage.scene, stage.camera);
+  });
   const { scene, draw } = stage;
+  scene.add(labelGroup);
   const toolColours = new Float32Array(TOOL_TOOLS * 3);
   // The uniforms every chunk shares. Each chunk's material holds these same
   // objects and a first segment of its own, so one write reaches them all.
@@ -659,7 +692,25 @@ export const previewScene = (canvas: HTMLCanvasElement): PreviewView => {
         ghostMaterial,
       ])
         one.dispose();
+      for (const label of [...labelGroup.children]) label.removeFromParent();
+      labelLayer.domElement.remove();
       stage.dispose();
+    },
+    labels(labels) {
+      for (const label of [...labelGroup.children]) label.removeFromParent();
+      for (const { id, name, x, y } of labels) {
+        const element = document.createElement('span');
+        element.className =
+          'rounded-badge border border-border bg-card/90 px-1.5 py-0.5 font-mono text-xs text-foreground';
+        element.textContent = name;
+        element.dataset.object = String(id);
+        const label = new CSS2DObject(element);
+        label.position.set(x, y, 0);
+        labelGroup.add(label);
+      }
+      // A label taken away leaves its element behind until the next render.
+      labelLayer.domElement.replaceChildren();
+      draw();
     },
   };
 };
