@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
+import { mouseDrag } from '../../test/real-input';
 import { OwnPresetServer } from '../../test/presets';
 import type { PrepareApi } from './prepare-api';
 import { charlie, henry, memory, testPrepare, xl } from './prepare-fixtures';
@@ -162,5 +163,28 @@ describe('the transform tools on the plate', () => {
     await expect
       .element(page.getByRole('button', { name: 'Redo' }))
       .toBeEnabled();
+  });
+});
+
+describe('a real press on a part that is not selected', () => {
+  it('drags the part, and the move handles that appear under it do not take the press', async () => {
+    await open();
+    const view = canvas();
+    const box = view.getBoundingClientRect();
+    const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    const startX = valueOf('Position X (mm)');
+    // A press on the empty bed clears the selection, and the handles go.
+    await mouseDrag(
+      { x: box.left + box.width * 0.1, y: box.top + box.height * 0.9 },
+      { x: box.left + box.width * 0.1, y: box.top + box.height * 0.9 },
+      1,
+    );
+    await expect
+      .element(page.getByTestId('transform-panel'))
+      .not.toBeInTheDocument();
+    await mouseDrag(middle, { x: middle.x + 80, y: middle.y });
+    await expect
+      .poll(() => valueOf('Position X (mm)'))
+      .toBeGreaterThan(startX + 5);
   });
 });

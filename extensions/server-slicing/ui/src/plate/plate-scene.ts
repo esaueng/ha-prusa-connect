@@ -626,8 +626,12 @@ export const plateScene = (
       return;
     }
     // The orbit controls take every press on the canvas; a press on a part
-    // is the plate's, so they are switched off until it ends.
+    // is the plate's, so they are switched off until it ends. The press
+    // selects the part, and a real press lets the page attach the move
+    // handles before the handles' own listener runs, under the pointer. So
+    // the press stops here, and the handles never see it.
     controls.enabled = false;
+    event.stopImmediatePropagation();
     canvas.setPointerCapture(event.pointerId);
     if (mode === 'paint') {
       stroke = {
