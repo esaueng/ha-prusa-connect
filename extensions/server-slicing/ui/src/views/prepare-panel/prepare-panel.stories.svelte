@@ -159,6 +159,16 @@
         );
     };
 
+  /** Picks a tool of the top bar on a model from Storage. */
+  const openTool =
+    (name: string) =>
+    async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+      const screen = within(canvasElement);
+      const tool = await screen.findByRole('radio', { name });
+      await waitFor(() => expect(tool).toBeEnabled());
+      await userEvent.click(tool);
+    };
+
   const changeAfterSlicing = async (context: {
     canvasElement: HTMLElement;
   }) => {
@@ -338,6 +348,16 @@
   name="Seam of a PrusaSlicer project"
   args={paintedBall}
   play={openPaint('Seam')}
+/>
+<Story
+  name="Rotate tool"
+  args={{ source: 'local:bracket.stl' }}
+  play={openTool('Rotate')}
+/>
+<Story
+  name="Scale tool"
+  args={{ source: 'local:bracket.stl' }}
+  play={openTool('Scale')}
 />
 <Story name="No PrusaSlicer 2" args={{ hasSlicer: false }} />
 <Story name="No printers" args={{ devices: [] }} />
