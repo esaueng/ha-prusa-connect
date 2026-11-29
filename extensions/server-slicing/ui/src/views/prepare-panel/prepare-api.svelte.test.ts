@@ -50,6 +50,7 @@ const clientWith = () => {
 const unused = {
   submitJob: () => Promise.reject(new Error('printing submits no job')),
   readJob: () => Promise.reject(new Error('printing reads no job')),
+  cancelJob: () => Promise.reject(new Error('printing cancels no job')),
   checkPrintQueue: () => Promise.reject(new Error('printing checks no queue')),
   enqueueJob: () => Promise.reject(new Error('printing queues no job')),
   listPresets: () => Promise.reject(new Error('printing reads no presets')),

@@ -58,6 +58,7 @@ const recording = (more: Partial<PrepareApi> = {}) => ({
   values: vi.fn(more.values ?? testPrepare.values),
   ownPresets: more.ownPresets ?? new OwnPresetServer(),
   job: vi.fn(more.job ?? testPrepare.job),
+  cancel: vi.fn(more.cancel ?? testPrepare.cancel),
   download: vi.fn(more.download ?? testPrepare.download),
   print: vi.fn(more.print ?? testPrepare.print),
   checkQueue: vi.fn(more.checkQueue ?? testPrepare.checkQueue),
@@ -967,6 +968,8 @@ describe('what the second re-check found', () => {
         ...prepareOn(client, {
           submitJob: () => Promise.resolve(slicedJob),
           readJob: () => Promise.resolve(slicedJob),
+          cancelJob: () =>
+            Promise.resolve({ ...slicedJob, state: 'canceled' as const }),
           checkPrintQueue,
           enqueueJob,
           ...presetOperations,
@@ -1034,6 +1037,8 @@ describe('what the second re-check found', () => {
         {
           submitJob: () => Promise.resolve(placedJob),
           readJob: () => Promise.resolve(slicedJob),
+          cancelJob: () =>
+            Promise.resolve({ ...slicedJob, state: 'canceled' as const }),
           checkPrintQueue: () => Promise.resolve(undefined),
           enqueueJob: () => Promise.reject(new Error('printing queues no job')),
           ...presetOperations,

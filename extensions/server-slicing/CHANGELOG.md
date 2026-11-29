@@ -8,6 +8,8 @@ What changed in this module, newest first. The top heading is the version
 
 ### Added
 
+- The Slicing page shows the stage and the percent of a running slice over the plate, from the server as they change, and its Cancel button stops the slice.
+- Slice automatically, in the menu of the Print button, slices the plate on its own 1.5 seconds after it stops changing. A plate that changes during that slice cancels it, and a slice for a print or for the queue is never canceled this way.
 - `GET /jobs/{id}` takes `since` and `wait`, and answers once the job has changed since the revision a caller holds, so a page follows a running job without asking every second. A job names its `stage` and counts its changes in `revision`.
 
 ### Fixed
