@@ -450,10 +450,7 @@
     </ToggleGroup>
   {/if}
 
-  <!-- On a phone the printer, the settings and Print stay on one line. -->
-  <div
-    class="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1 @max-xl/plate:flex-nowrap"
-  >
+  <div class="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
     {@render trailing?.()}
     <DropdownMenu>
       <DropdownMenuTrigger>

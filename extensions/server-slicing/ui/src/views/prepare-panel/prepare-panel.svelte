@@ -1356,45 +1356,49 @@
           >
         </div>
       {/if}
-      <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
-      {#key loadKey}
-        <SettingsToggle
-          open={drawerOpen}
-          controls="{id}-settings"
-          summary={settingsSummary}
-          {t}
-          onToggle={() => {
-            if (drawerOpen) closeDrawer();
-            else {
-              drawerFocus = true;
-              remember.write(DRAWER_KEY, 'open');
-            }
-          }}
-          onLoad={loadPresets}
-        />
-      {/key}
-      {#key queueTarget}
-        <PrintButton
-          {decision}
-          estimate={sliced?.result?.estimated_seconds}
-          step={flow.step}
-          {canSlice}
-          canSave={plate.parts.length > 0 &&
-            destination?.takes.stl === true &&
-            !flow.busy}
-          autoSlice={autoSliceOn}
-          onAutoSlice={(on: boolean) => {
-            remember.write(AUTO_SLICE_KEY, on ? 'on' : 'off');
-          }}
-          describedBy="{id}-blocked"
-          {t}
-          onCheckQueue={checkQueue}
-          onPrint={() => void print()}
-          onSliceOnly={() => void sliceOnly()}
-          onDownload={() => void download()}
-          onSaveStl={() => void saveStl()}
-        />
-      {/key}
+      <!-- On a phone the printer, the settings and Print stay on one line,
+           and the STEP tolerance before them takes a line of its own. -->
+      <div class="flex min-w-0 items-center gap-1 @max-xl/plate:flex-nowrap">
+        <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
+        {#key loadKey}
+          <SettingsToggle
+            open={drawerOpen}
+            controls="{id}-settings"
+            summary={settingsSummary}
+            {t}
+            onToggle={() => {
+              if (drawerOpen) closeDrawer();
+              else {
+                drawerFocus = true;
+                remember.write(DRAWER_KEY, 'open');
+              }
+            }}
+            onLoad={loadPresets}
+          />
+        {/key}
+        {#key queueTarget}
+          <PrintButton
+            {decision}
+            estimate={sliced?.result?.estimated_seconds}
+            step={flow.step}
+            {canSlice}
+            canSave={plate.parts.length > 0 &&
+              destination?.takes.stl === true &&
+              !flow.busy}
+            autoSlice={autoSliceOn}
+            onAutoSlice={(on: boolean) => {
+              remember.write(AUTO_SLICE_KEY, on ? 'on' : 'off');
+            }}
+            describedBy="{id}-blocked"
+            {t}
+            onCheckQueue={checkQueue}
+            onPrint={() => void print()}
+            onSliceOnly={() => void sliceOnly()}
+            onDownload={() => void download()}
+            onSaveStl={() => void saveStl()}
+          />
+        {/key}
+      </div>
     {/snippet}
   </PlateToolbar>
 

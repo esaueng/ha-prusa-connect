@@ -14,6 +14,7 @@ import type { PrepareApi } from './prepare-api';
 import {
   charlie,
   henry,
+  loadFixture,
   memory,
   placedJob,
   testPrepare,
@@ -241,6 +242,25 @@ describe('the build plate on a phone', () => {
     await userEvent.keyboard('{Escape}');
     await expect.element(menu).not.toBeInTheDocument();
     await expect.element(more).toHaveFocus();
+  });
+
+  it('keeps every control of the tool row on the screen, the STEP tolerance too', async () => {
+    const step = await loadFixture('block-and-peg-inch.step');
+    await open(390, 780, { read: () => Promise.resolve(step) });
+    const tolerance = page.getByLabelText('STEP mesh (mm)', { exact: true });
+    await expect.element(tolerance).toBeVisible();
+    const width = document.documentElement.clientWidth;
+    const toolbar = page.getByTestId('plate-toolbar').element();
+    for (const control of toolbar.querySelectorAll<HTMLElement>(
+      'button, input',
+    )) {
+      const box = control.getBoundingClientRect();
+      if (box.width === 0) continue;
+      expect(
+        [box.left >= 0, box.right <= width],
+        control.outerHTML.slice(0, 100),
+      ).toEqual([true, true]);
+    }
   });
 
   it('shows the Simple settings alone, and says why', async () => {
