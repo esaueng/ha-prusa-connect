@@ -10,11 +10,12 @@ What changed in this module, newest first. The top heading is the version
 
 - The Slicing page shows the stage and the percent of a running slice over the plate, from the server as they change, and its Cancel button stops the slice.
 - Slice automatically, in the menu of the Print button, slices the plate on its own 1.5 seconds after it stops changing. A plate that changes during that slice cancels it, and a slice for a print or for the queue is never canceled this way.
+- G-code sliced from the Slicing page carries the pictures of the plate that the printer shows in its file list and while it prints. Each picture has a size and a format that the printer preset's `thumbnails` setting names. A project that stores a PNG of each size under `Metadata/server-slicing/` gets them from any client, and `GET /presets` lists the sizes of each printer preset.
 - `GET /jobs/{id}` takes `since` and `wait`, and answers once the job has changed since the revision a caller holds, so a page follows a running job without asking every second. A job names its `stage` and counts its changes in `revision`.
 
 ### Fixed
 
-- A canceled job stopped the slicer, but a process the slicer was starting at that moment could keep running. The job then took five more seconds to end. A cancel now stops every process of the slicer, and the job reads as ended only once its files are removed.
+- A canceled job stopped the slicer, but a process the slicer was starting at that moment could survive. The job then ended five seconds late. A cancel now stops every process of the slicer, and a job is shown as ended only once its files are removed.
 
 ## 0.18.0 - 2026-11-29
 

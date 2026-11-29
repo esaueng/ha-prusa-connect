@@ -658,6 +658,13 @@ export interface components {
             /** @description The height in pixels. */
             height: number;
         };
+        /** @description One picture a printer preset asks for. */
+        ThumbnailSize: {
+            width: number;
+            height: number;
+            /** @enum {string} */
+            format: "png" | "jpg" | "qoi";
+        };
         /** @description The G-code a job wrote and what it says about the print. */
         JobResult: {
             /** @description The storage it is in. */
@@ -862,6 +869,8 @@ export interface components {
             nozzles_mm: number[];
             /** @description Whether the nozzle of each extruder is a high-flow one, in order. */
             high_flows: boolean[];
+            /** @description The pictures the printer shows of a file, from the preset's thumbnails setting. A page that stores a PNG of each size in the project, as Metadata/server-slicing/thumbnail-<width>x<height>.png, gets them written into the G-code in the format named. */
+            thumbnails?: components["schemas"]["ThumbnailSize"][];
         };
         /** @description A print preset, the quality. */
         PrintPreset: {

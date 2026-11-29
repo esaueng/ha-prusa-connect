@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/prusa3d/server-slicing/internal/presets"
+	"github.com/prusa3d/server-slicing/internal/thumbnails"
 )
 
 func testBundle(t *testing.T) *presets.Bundle {
@@ -719,5 +721,53 @@ nozzle_high_flow = 0,1
 	if !slices.Equal(got.NozzlesMM, []float64{0.4, 0.6, 0.4}) ||
 		!slices.Equal(got.HighFlows, []bool{false, true, false}) || got.Extruders != 3 {
 		t.Errorf("the printer has nozzles %v and flows %v", got.NozzlesMM, got.HighFlows)
+	}
+}
+
+// The page draws the pictures a printer preset asks for, inherited like any
+// other setting, and a preset with none asks for none.
+func TestAPrinterPresetNamesThePicturesItsPrinterShows(t *testing.T) {
+	t.Parallel()
+
+	bundle, err := presets.Parse(strings.NewReader(`[printer_model:ONE]
+variants = 0.4
+
+[printer:*common*]
+printer_technology = FFF
+nozzle_diameter = 0.4
+thumbnails = 16x16/QOI, 313x173/QOI, 440x240/QOI, 480x240/QOI, 300x300/PNG
+
+[printer:One]
+inherits = *common*
+printer_model = ONE
+printer_variant = 0.4
+
+[printer:Old]
+printer_technology = FFF
+printer_model = ONE
+printer_variant = 0.4
+nozzle_diameter = 0.4
+thumbnails = 16x16,220x124
+thumbnails_format = PNG
+`), "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string][]thumbnails.Size{}
+	for _, printer := range presets.NewCatalog(bundle, nil).Printers() {
+		got[printer.Name] = printer.Thumbnails
+	}
+
+	want := map[string][]thumbnails.Size{
+		"One": {
+			{Width: 16, Height: 16, Format: thumbnails.QOI}, {Width: 313, Height: 173, Format: thumbnails.QOI},
+			{Width: 440, Height: 240, Format: thumbnails.QOI}, {Width: 480, Height: 240, Format: thumbnails.QOI},
+			{Width: 300, Height: 300, Format: thumbnails.PNG},
+		},
+		"Old": {{Width: 16, Height: 16, Format: thumbnails.PNG}, {Width: 220, Height: 124, Format: thumbnails.PNG}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the printers ask for %v", got)
 	}
 }

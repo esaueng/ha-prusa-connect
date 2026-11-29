@@ -8,8 +8,13 @@ import (
 	"cmp"
 	"fmt"
 	"html"
+	"image"
+	"image/color"
+	"image/png"
 	"slices"
 	"strings"
+
+	"github.com/prusa3d/server-slicing/internal/thumbnails"
 )
 
 // Project describes one project to write.
@@ -29,6 +34,9 @@ type Project struct {
 	// project reads as one another program saved. PrusaSlicer then takes
 	// its own defaults for every setting the project does not name.
 	Plain bool
+	// Pictures are the sizes of the PNG pictures the project carries, as
+	// the Slicing page stores them.
+	Pictures [][2]int
 }
 
 // Bed200 is the settings of a printer with a 200 by 200 mm bed whose G-code
@@ -85,11 +93,39 @@ func (p Project) Bytes() ([]byte, error) {
 		}
 	}
 
+	for _, size := range p.Pictures {
+		entry, err := writer.Create(thumbnails.PictureName(size[0], size[1]))
+		if err != nil {
+			return nil, err
+		}
+
+		if err = png.Encode(entry, picture(size[0], size[1])); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := writer.Close(); err != nil {
 		return nil, err
 	}
 
 	return buffer.Bytes(), nil
+}
+
+// orange is the colour of the parts in the 3D view.
+var orange = color.NRGBA{R: 0xfa, G: 0x68, A: 0xff} //nolint:mnd // a colour is its numbers
+
+// picture is an orange square on a clear ground, the size of the picture.
+func picture(width, height int) image.Image {
+	out := image.NewNRGBA(image.Rect(0, 0, width, height))
+	side := min(width, height) >> 1
+
+	for y := (height - side) >> 1; y < (height+side)>>1; y++ {
+		for x := (width - side) >> 1; x < (width+side)>>1; x++ {
+			out.SetNRGBA(x, y, orange)
+		}
+	}
+
+	return out
 }
 
 func (p Project) model() string {

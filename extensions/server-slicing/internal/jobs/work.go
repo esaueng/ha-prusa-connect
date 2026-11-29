@@ -182,6 +182,14 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		)
 	}
 
+	ran, pictured, pictureWarnings := picture(ran, meta, input, config, dir)
+	if pictured {
+		// The pictures are read back from the file the printer receives.
+		if read, readErr := gcodemeta.Read(ran.Output); readErr == nil {
+			meta.Thumbnails = read.Thumbnails
+		}
+	}
+
 	if job.configured() && !job.stl() {
 		if err = everyObjectPrinted(meta.Labels, prepared, job.settingsName()); err != nil {
 			return nil, err
@@ -212,6 +220,8 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 	if prepared.Warning != "" {
 		result.Warnings = append(result.Warnings, prepared.Warning)
 	}
+
+	result.Warnings = append(result.Warnings, pictureWarnings...)
 
 	if job.Format != "" && job.Format != ran.Format {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(

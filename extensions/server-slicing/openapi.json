@@ -4322,6 +4322,35 @@
           "height"
         ]
       },
+      "ThumbnailSize": {
+        "type": "object",
+        "description": "One picture a printer preset asks for.",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2048
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "jpg",
+              "qoi"
+            ]
+          }
+        },
+        "required": [
+          "width",
+          "height",
+          "format"
+        ]
+      },
       "JobResult": {
         "type": "object",
         "description": "The G-code a job wrote and what it says about the print.",
@@ -4841,6 +4870,14 @@
               "type": "boolean"
             },
             "description": "Whether the nozzle of each extruder is a high-flow one, in order."
+          },
+          "thumbnails": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "The pictures the printer shows of a file, from the preset's thumbnails setting. A page that stores a PNG of each size in the project, as Metadata/server-slicing/thumbnail-<width>x<height>.png, gets them written into the G-code in the format named.",
+            "items": {
+              "$ref": "#/components/schemas/ThumbnailSize"
+            }
           }
         },
         "required": [

@@ -573,6 +573,40 @@ cancel() {
 	done
 }
 
+# pictured slices pictured-cubes, a project with the PNG pictures the page
+# stores and a thumbnails setting, and reads the G-code back from the
+# storage. The job's result lists the pictures gcodemeta read from the file it
+# wrote. The stand-in writes a file header alone, so the first block of the
+# file read back is a thumbnail block, type 5, and the file is longer than
+# the header by the pictures.
+pictured() {
+	upload pictured-cubes.3mf && submit pictured-cubes.3mf || return 1
+
+	waited=0
+	until [ "$(field state)" = done ]; do
+		case "$(field state)" in failed | canceled) cat "$WORK/job.json" >&2; return 1 ;; esac
+		[ "$waited" -lt 20 ] || { cat "$WORK/job.json" >&2; return 1; }
+		curl -fsS -b "$WORK/cookies" "$BASE_URL$MOUNT/jobs/$JOB_ID?since=$(field revision)&wait=5" > "$WORK/job.json" || return 1
+		waited=$((waited + 1))
+	done
+
+	for picture in '"format":"qoi","width":16,"height":16' '"format":"qoi","width":313,"height":173' \
+		'"format":"qoi","width":440,"height":240' '"format":"png","width":300,"height":300'; do
+		grep -q "$picture" "$WORK/job.json" || { echo "the result lists no $picture" >&2; cat "$WORK/job.json" >&2; return 1; }
+	done
+
+	output=$(grep -o '"path":"gate/[0-9a-f]\{8\}-pictured-cubes\.bgcode"' "$WORK/job.json" | head -n 1 | cut -d'"' -f4)
+	[ -n "$output" ] || { cat "$WORK/job.json" >&2; return 1; }
+	curl -fsS -b "$WORK/cookies" -o "$WORK/pictured.bgcode" "$BASE_URL/api/v1/storages/local/content?path=$output" || return 1
+
+	[ "$(head -c 4 "$WORK/pictured.bgcode")" = GCDE ] || return 1
+	[ "$(od -An -tu2 -j10 -N2 "$WORK/pictured.bgcode" | tr -d ' ')" = 5 ] ||
+		{ echo "the first block of the G-code is not a picture" >&2; return 1; }
+	size=$(wc -c < "$WORK/pictured.bgcode" | tr -d ' ')
+	[ "$size" -gt 1000 ] || { echo "the G-code is $size bytes" >&2; return 1; }
+	echo "    the G-code carries the four pictures in $size bytes"
+}
+
 # not_offered asks to install a version no manifest offers. The demo user is
 # an administrator, so the refusal is the version's and not the person's.
 not_offered() {
@@ -654,6 +688,7 @@ step "the module slices the project's second bed into the storage" slice
 step "the G-code is read back from the storage" read_back
 step "a page follows a running job's progress through the host" follow
 step "a canceled job stops the slicer and leaves no G-code" cancel
+step "the pictures of the plate are written into the G-code" pictured
 step "a version no manifest offers is refused" not_offered
 step "a read token reads, and an operate token installs nothing" scopes
 step "a preset of the person's own is saved through the host by its id" own_preset
