@@ -9,7 +9,8 @@
 // and runs a program on the server. So those routes also ask the server
 // whether the person may configure modules, configure_resource on the module
 // kind, which only the administer scope reaches. A person sees and cancels
-// their own jobs, and an administrator sees and cancels every job.
+// their own jobs, and an administrator sees and cancels every job. A person's
+// own presets are that person's alone, and an administrator sees none of them.
 package routes
 
 import (
@@ -34,6 +35,7 @@ import (
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
 	"github.com/prusa3d/server-slicing/internal/slicers"
+	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
 // MaxBodyBytes is the largest JSON body a handler reads.
@@ -83,7 +85,9 @@ type State struct {
 	Problem string
 	Jobs    *jobs.Manager
 	Slicers *slicers.Service
-	Limits  Limits
+	// Own is every person's own presets. It is there whenever Jobs is.
+	Own    *userpresets.Store
+	Limits Limits
 	// Selections is true when a 3MF library prepares the projects.
 	Selections  bool
 	STLProfiles []string
@@ -123,6 +127,10 @@ func New(s Service) http.Handler {
 	mux.HandleFunc("GET /presets", s.acting(s.listPresets, true))
 	mux.HandleFunc("GET /presets/compatible", s.acting(s.compatiblePresets, true))
 	mux.HandleFunc("GET /presets/values", s.acting(s.presetValues, true))
+	mux.HandleFunc("GET /user-presets", s.acting(s.listOwnPresets, true))
+	mux.HandleFunc("POST /user-presets", s.acting(s.createOwnPreset, true))
+	mux.HandleFunc("PUT /user-presets/{id}", s.acting(s.putOwnPreset, true))
+	mux.HandleFunc("DELETE /user-presets/{id}", s.acting(s.deleteOwnPreset, true))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusNotFound, map[string]string{"module_saw": r.URL.Path})

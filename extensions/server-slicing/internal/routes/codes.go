@@ -96,6 +96,15 @@ var (
 		Title: "the release list was read a moment ago", Retryable: true}
 	StoreFailed = Code{Name: "server-slicing/STORE_FAILED", Status: http.StatusInternalServerError,
 		Title: "the module could not write its files", Retryable: true}
+
+	PresetNotFound = Code{Name: "server-slicing/PRESET_NOT_FOUND", Status: http.StatusNotFound,
+		Title: "you have no such preset"}
+	PresetsFull = Code{Name: "server-slicing/PRESETS_FULL", Status: http.StatusConflict,
+		Title: "you keep as many presets as one person may"}
+	PresetTooLarge = Code{Name: "server-slicing/PRESET_TOO_LARGE", Status: http.StatusRequestEntityTooLarge,
+		Title: "the preset is larger than the module keeps"}
+	KeyReused = Code{Name: "server-slicing/IDEMPOTENCY_KEY_REUSED", Status: http.StatusConflict,
+		Title: "the idempotency key was sent before with another preset"}
 )
 
 // Codes answers every code this module can return, sorted by name.
@@ -107,6 +116,7 @@ func Codes() []Code {
 		SourceNotFound, SourceDenied, SourceTooLarge, NotAProject, OutputDenied, NoSlicer,
 		QueueFull, JobNotFound, JobFinished, NotOffered, NotInstalled, SlicerBusy,
 		StoreFailed, Unverified, RefreshTooSoon,
+		PresetNotFound, PresetsFull, PresetTooLarge, KeyReused,
 	}
 
 	sort.Slice(held, func(a, b int) bool { return held[a].Name < held[b].Name })

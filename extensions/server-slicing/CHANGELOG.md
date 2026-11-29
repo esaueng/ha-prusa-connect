@@ -13,7 +13,8 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - Advanced and Expert show PrusaSlicer's own settings, labels, tooltips, units and choices, grouped as its Print and Filament tabs are. A search finds any setting, and a changed setting is marked with a button that gives the preset's value back.
-- Save the changes as a print or filament preset of your own, and rename it, delete it or go back to the vendor's preset. Your presets are kept for you alone.
+- Save the changes as a print or filament preset of your own, and rename it, delete it or go back to the vendor's preset. The server keeps your presets for you alone, at most 32.
+- `GET /user-presets`, `POST /user-presets`, `PUT /user-presets/{id}` and `DELETE /user-presets/{id}` read and change the caller's own presets. A save sent again with the same `Idempotency-Key` answers the preset the first one made.
 
 ### Fixed
 

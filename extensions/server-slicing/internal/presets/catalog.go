@@ -633,6 +633,45 @@ func (c *Catalog) Check(selection Selection, overrides map[string]string) error 
 	return c.checkOverrides(selection.Printer, overrides)
 }
 
+// CheckOwn holds a person's own preset to a print or filament preset that
+// exists, and each of its values to a setting of that kind a job may change,
+// checked as an override is. Whether a value names an extruder the printer
+// has is checked when a job is sliced, as a preset fits more than one printer.
+func (c *Catalog) CheckOwn(kind Kind, base string, values map[string]string) error {
+	if kind != Print && kind != Filament {
+		return fmt.Errorf("%w: a person's own preset is a print or a filament preset", ErrPreset)
+	}
+
+	section := options.SectionPrint
+	if kind == Filament {
+		section = options.SectionFilament
+	}
+
+	if !c.has(kind, base) {
+		return fmt.Errorf("%w: there is no %s preset %q", ErrPreset, kind, base)
+	}
+
+	if len(values) > maxOverrides {
+		return fmt.Errorf("%w: a preset changes at most %d settings", ErrPreset, maxOverrides)
+	}
+
+	var errs []error
+
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		if err := options.CheckOverride(key, values[key]); err != nil {
+			errs = append(errs, fmt.Errorf("%w: %w", ErrPreset, err))
+
+			continue
+		}
+
+		if options.SectionOf(key) != section {
+			errs = append(errs, fmt.Errorf("%w: %s is not a setting of a %s preset", ErrPreset, key, kind))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
 // maxOverrides bounds how many settings one job changes.
 const maxOverrides = 512
 

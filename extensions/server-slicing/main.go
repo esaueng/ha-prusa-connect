@@ -57,6 +57,7 @@ import (
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
 	"github.com/prusa3d/server-slicing/internal/slicers"
+	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
 // What this module reports when the host asks it what it is. The version is
@@ -222,6 +223,13 @@ func (m *module) configure(ctx context.Context, sent settings.Settings, grants w
 		return fmt.Errorf("server-slicing: %w", err)
 	}
 
+	own, err := userpresets.Open(grants.Data)
+	if err != nil {
+		cancel()
+
+		return fmt.Errorf("server-slicing: %w", err)
+	}
+
 	go service.Load(background)
 	go service.Keep(background)
 
@@ -248,7 +256,7 @@ func (m *module) configure(ctx context.Context, sent settings.Settings, grants w
 	}
 
 	m.state = routes.State{
-		Ready: true, Jobs: manager, Slicers: service, Limits: limits, Background: background,
+		Ready: true, Jobs: manager, Slicers: service, Own: own, Limits: limits, Background: background,
 		Selections: true, STLProfiles: slices.Sorted(maps.Keys(values.STLProfiles)),
 		PrepareBeds:     settings.PrepareBeds(values.STLProfiles),
 		PrepareSettings: settings.PrepareSettings(values.STLProfiles),

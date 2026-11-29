@@ -205,9 +205,31 @@ only an administrator changes. A job that names presets that do not fit
 together, or a setting it may not change, is refused with
 `server-slicing/INVALID`. A job names presets or a saved profile, never both.
 
-The Slicing page keeps a person's own presets in that person's module store.
-Each one is a base preset and the settings changed over it, so the server
-never reads it, and nobody else sees or changes it.
+The module keeps a person's own print and filament presets in
+`user-presets.json` in its data directory. Each one is a base preset and the
+settings changed over it. Only that person reads or changes it, and an
+administrator sees none of them. A job never names one: the Slicing page sends
+its base preset and its settings as `overrides`.
+
+| route | does |
+|---|---|
+| `GET /user-presets` | the caller's presets, in the order they were made, and how many one person keeps |
+| `POST /user-presets` | save a preset. The `Idempotency-Key` header is required |
+| `PUT /user-presets/{id}` | write a new name, base or settings over one of the caller's presets |
+| `DELETE /user-presets/{id}` | delete one of the caller's presets |
+
+A preset is `{"kind":"print","name":"Strong","base":"<id>","values":{...}}`.
+Its JSON is at most 8 KiB. Its base must be a print or filament preset of the
+slicer a job with presets takes. Each value must be a setting of that kind a
+job may change, and is checked as an override is. A person keeps at most 32. The module
+makes a preset and counts the caller's presets in one step, so two saves at the
+last free place make one preset. A save sent again with the same
+`Idempotency-Key` answers the preset the first one made, with `200`. The same
+key with another preset is refused with `server-slicing/IDEMPOTENCY_KEY_REUSED`.
+
+The Slicing page kept these presets in the person's module store before
+0.13.0. The first time it reads the presets, it saves each one it finds there
+on the server once, then stops reading the module store.
 [ADR-20261129-qy3](../../docs/decisions/20261129-qy3-presets-come-from-the-vendor-bundle-of-the-installed-slicer.md)
 records these rules.
 
@@ -583,6 +605,10 @@ takes `operate_resource`, which a token with the `operate` scope reaches.
 | `GET /presets` | read | the printer presets of the installed slicer and the saved profiles |
 | `GET /presets/compatible` | read | the print and filament presets that fit a printer preset |
 | `GET /presets/values` | read | the settings a job may change, as a print and a filament preset set them |
+| `GET /user-presets` | read | the caller's own print and filament presets |
+| `POST /user-presets` | operate | save a preset of the caller's own |
+| `PUT /user-presets/{id}` | operate | change a preset of the caller's own |
+| `DELETE /user-presets/{id}` | operate | delete a preset of the caller's own |
 
 Send `{"device_id":"mk4"}` to `POST /jobs/{id}/enqueue`. The job must belong
 to the caller and have a finished print file. Slicing sends the file's storage
