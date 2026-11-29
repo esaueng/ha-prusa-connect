@@ -8,6 +8,7 @@ import { commands } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 
 import type { STLBed } from '../api';
+import { zip, type ZipEntry } from '../test/zip';
 import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { ThreeMFArchive } from '../views/prepare-panel/three-mf-archive';
 import { boxOf } from './modifiers';
@@ -345,6 +346,127 @@ describe('the project a plate is sliced as', () => {
     );
   });
 });
+
+describe('the order of an object’s volumes', () => {
+  const box = (minX: number, maxX: number): BufferGeometry =>
+    new BoxGeometry(maxX - minX, 10, 10)
+      .toNonIndexed()
+      .translate((minX + maxX) / 2, 5, 5);
+
+  const namesOf = async (written: Blob): Promise<(string | undefined)[][]> =>
+    ((await entriesOf(written))['Metadata/Slic3r_PE_model.config'] ?? '')
+      .split('<volume ')
+      .slice(1)
+      .map((volume) => [
+        /key="name" value="([^"]*)"/u.exec(volume)?.[1],
+        /key="volume_type" value="([^"]*)"/u.exec(volume)?.[1],
+      ]);
+
+  it('puts a modifier added after a delete at the end, under a name of its own', async () => {
+    const plate = new Plate(() => bed);
+    plate.add(
+      await readMeshFile(
+        new File([await writeProject(orderedObjects(box))], 'ordered.3mf'),
+      ),
+      'ordered.3mf',
+    );
+    const part = plate.parts[0];
+    const cut = part?.modifiers.find((one) => one.name === 'Cut');
+    if (!part || !cut) throw new Error('the cut did not come in');
+
+    plate.removeModifier({ part: part.id, modifier: cut.id });
+    plate.undo();
+    expect(await namesOf(await makeProject(plate.parts))).toEqual([
+      ['Base', 'ModelPart'],
+      ['Cut', 'NegativeVolume'],
+      ['Insert', 'ModelPart'],
+    ]);
+
+    plate.removeModifier({ part: part.id, modifier: cut.id });
+    const added = plate.addModifier(part.id, 'NegativeVolume', 'box');
+    expect(added).not.toBe(cut.id);
+    const volumes = await namesOf(await makeProject(plate.parts));
+    expect(volumes.map((volume) => volume[1])).toEqual([
+      'ModelPart',
+      'ModelPart',
+      'NegativeVolume',
+    ]);
+    expect(volumes.slice(0, 2).map((volume) => volume[0])).toEqual([
+      'Base',
+      'Insert',
+    ]);
+  });
+
+  it('reads the volumes in the order of the model config, as PrusaSlicer does', async () => {
+    // The triangles run Base, Cut, Insert; the config lists Base, Insert,
+    // Cut. PrusaSlicer takes the config's order, so the cut, last, removes
+    // the insert too.
+    const source = await withConfigOrder(
+      await writeProject(orderedObjects(box)),
+    );
+    const plate = new Plate(() => bed);
+    plate.add(
+      await readMeshFile(new File([source], 'config-order.3mf')),
+      'config-order.3mf',
+    );
+    const written = await makeProject(plate.parts);
+    expect(await namesOf(written)).toEqual([
+      ['Base', 'ModelPart'],
+      ['Insert', 'ModelPart'],
+      ['Cut', 'NegativeVolume'],
+    ]);
+
+    // The Go tests slice both files with a real PrusaSlicer and compare.
+    await expectFixture(
+      './testdata/plate-config-order-source.3mf',
+      'src/plate/testdata/plate-config-order-source.3mf',
+      source,
+      () =>
+        // eslint-disable-next-line no-restricted-globals -- The fixture is a bundled asset and calls no core API.
+        fetch(
+          new URL('./testdata/plate-config-order-source.3mf', import.meta.url),
+        ),
+    );
+    await expectFixture(
+      './testdata/plate-config-order.3mf',
+      'src/plate/testdata/plate-config-order.3mf',
+      written,
+      () =>
+        // eslint-disable-next-line no-restricted-globals -- The fixture is a bundled asset and calls no core API.
+        fetch(new URL('./testdata/plate-config-order.3mf', import.meta.url)),
+    );
+  });
+});
+
+/**
+ * The project with its first object's second and third <volume> elements
+ * swapped in the model config, their triangles left where they are.
+ */
+const withConfigOrder = async (project: Blob): Promise<Blob> => {
+  const archive = new ThreeMFArchive(
+    new Uint8Array(await project.arrayBuffer()),
+  );
+  const entries: ZipEntry[] = [];
+  for (const name of [
+    '[Content_Types].xml',
+    '_rels/.rels',
+    '3D/3dmodel.model',
+    'Metadata/Slic3r_PE_model.config',
+  ]) {
+    const bytes = await archive.read(name);
+    if (!bytes) throw new Error(`the project has no ${name}`);
+    let text = new TextDecoder().decode(bytes);
+    if (name === 'Metadata/Slic3r_PE_model.config') {
+      const parts = text.split(/(?= {2}<volume )/u);
+      const [head, base, cut, insert] = parts;
+      const last = insert?.split(' </object>');
+      if (!head || !base || !cut || !last?.[0]) throw new Error('no volumes');
+      text = `${head}${base}${last[0]}${cut} </object>${last.slice(1).join(' </object>')}`;
+    }
+    entries.push({ name, data: text });
+  }
+  return new Blob([Uint8Array.from(await zip(entries))]);
+};
 
 /** The same file as the browser's file commands name it, from the package. */
 const ORDER_FILE = 'src/plate/testdata/plate-order.3mf';

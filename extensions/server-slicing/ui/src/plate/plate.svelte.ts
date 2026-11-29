@@ -12,6 +12,7 @@ import {
   combineParts,
   type ImportedMesh,
   type ImportedSolid,
+  type ImportedVolume,
 } from '../views/prepare-panel/mesh-import';
 import { arrange, findFree } from './arrange';
 import { faceNormal, layFlatRotation } from './lay-flat';
@@ -107,25 +108,23 @@ const solidsOf = (
  * reader writes, are dropped and the part takes the plain order.
  */
 const orderOf = (
-  kinds: readonly ('solid' | 'modifier')[] | undefined,
+  read: readonly ImportedVolume[] | undefined,
   solids: number,
   modifiers: readonly Modifier[],
 ): { order?: readonly VolumeKey[] } => {
-  if (!kinds) return {};
-  let solid = 0;
-  let modifier = 0;
+  if (!read) return {};
   const order: VolumeKey[] = [];
-  for (const kind of kinds) {
-    if (kind === 'solid') {
-      order.push({ kind, index: solid });
-      solid += 1;
+  for (const volume of read) {
+    if (volume.kind === 'solid') {
+      if (volume.index >= solids) return {};
+      order.push({ kind: 'solid', index: volume.index });
       continue;
     }
-    const id = modifiers[modifier]?.id;
-    modifier += 1;
-    if (id !== undefined) order.push({ kind, id });
+    const id = modifiers[volume.index]?.id;
+    if (id === undefined) return {};
+    order.push({ kind: 'modifier', id });
   }
-  return solid === solids && modifier === modifiers.length ? { order } : {};
+  return order.length === solids + modifiers.length ? { order } : {};
 };
 
 /** The name a project gives an object, or the file's when it gives none. */
@@ -204,6 +203,12 @@ export class Plate {
   #gesture: { before: readonly Part[]; modifier?: ModifierRef } | undefined;
   #revision = $state(0);
   #next = 1;
+  /**
+   * The number of the next modifier. Modifier ids are never used twice, so a
+   * modifier added after another was deleted never takes the deleted one's
+   * place in its part's order of volumes.
+   */
+  #nextModifier = 1;
   /** Every mesh the plate took, so dispose frees one that only Undo held. */
   readonly #meshes: BufferGeometry[] = [];
 
@@ -329,7 +334,7 @@ export class Plate {
         // A modifier is read in the coordinates of its object's mesh, so the
         // object's transform puts it where the object's mesh goes.
         modifiers.push(
-          (part.modifiers ?? []).map((modifier, at) => {
+          (part.modifiers ?? []).map((modifier) => {
             const geometry = combineParts([
               {
                 geometry: modifier.geometry,
@@ -342,7 +347,7 @@ export class Plate {
             );
             if (mesh !== geometry) made.push(mesh);
             return {
-              id: `modifier-${String(at + 1)}`,
+              id: `modifier-${String(this.#nextModifier++)}`,
               name: modifier.name,
               type: modifier.type,
               shape: 'mesh',
@@ -513,12 +518,9 @@ export class Plate {
     const geometry = shapeGeometry(shape);
     if (this.triangles + triangleCount(geometry) > MAX_TRIANGLES)
       return undefined;
-    const taken = owner.modifiers.map((one) => one.id);
-    let number = owner.modifiers.length + 1;
-    while (taken.includes(`modifier-${String(number)}`)) number += 1;
     const modifier: Modifier = {
-      id: `modifier-${String(number)}`,
-      name: `${shape}-${String(number)}`,
+      id: `modifier-${String(this.#nextModifier++)}`,
+      name: `${shape}-${String(owner.modifiers.length + 1)}`,
       type,
       shape,
       geometry,

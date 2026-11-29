@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -182,33 +184,54 @@ func TestTheRealSlicerKeepsTheOrderOfAnObjectsVolumes(t *testing.T) {
 	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
 	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
 
-	written, err := os.ReadFile("ui/src/plate/testdata/plate-order.3mf")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	r.host.Put("plates/order.3mf", written)
-
-	var job jobs.Job
-	if status := r.as(t, alice, http.MethodPost, "/jobs", []byte(
-		`{"source":{"storage":"shelf","path":"plates/order.3mf"},"profile":"plate","format":"gcode"}`,
-	), &job); status != http.StatusAccepted {
-		t.Fatalf("the job answered %d", status)
-	}
-
-	done := r.waitJob(t, job.ID)
-	if done.State != jobs.Done {
-		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
-	}
-
-	gcode, ok := r.host.File(done.Result.Path)
-	if !ok {
-		t.Fatal("the storage holds no G-code")
-	}
-
-	ordered := toolpaths(gcode)["Ordered"]
+	ordered := sliceFile(t, r, "ui/src/plate/testdata/plate-order.3mf")["Ordered"]
 	if ordered.maxX < 125 || ordered.minX > 105 {
 		t.Errorf("the object prints from X %.1f to %.1f, and it prints the base at 100 to 110 and the insert "+
 			"at 120 to 130", ordered.minX, ordered.maxX)
 	}
+
+	// A project whose model config lists Base, Insert, Cut, with the
+	// triangles in another order: PrusaSlicer builds the volumes in the
+	// config's order, so the cut removes the insert. The page's copy of it
+	// prints the same.
+	source := sliceFile(t, r, "ui/src/plate/testdata/plate-config-order-source.3mf")["Ordered"]
+	copied := sliceFile(t, r, "ui/src/plate/testdata/plate-config-order.3mf")["Ordered"]
+
+	if source.maxX > 115 || math.Abs(source.maxX-copied.maxX) > 0.01 || math.Abs(source.minX-copied.minX) > 0.01 {
+		t.Errorf("the project prints from X %.3f to %.3f and the page's copy from %.3f to %.3f, and both print "+
+			"the base alone, at 100 to 110", source.minX, source.maxX, copied.minX, copied.maxX)
+	}
+}
+
+// sliceFile slices one project of this module's tree with the profile plate
+// and answers what it prints.
+func sliceFile(t *testing.T, r rig, file string) map[string]objectToolpaths {
+	t.Helper()
+
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name := "plates/" + filepath.Base(file)
+	r.host.Put(name, data)
+
+	var job jobs.Job
+	if status := r.as(t, alice, http.MethodPost, "/jobs", []byte(
+		`{"source":{"storage":"shelf","path":"`+name+`"},"profile":"plate","format":"gcode"}`,
+	), &job); status != http.StatusAccepted {
+		t.Fatalf("the job for %s answered %d", file, status)
+	}
+
+	done := r.waitJob(t, job.ID)
+	if done.State != jobs.Done {
+		t.Fatalf("the job for %s ended as %s %+v", file, done.State, done.Error)
+	}
+
+	gcode, ok := r.host.File(done.Result.Path)
+	if !ok {
+		t.Fatalf("the storage holds no G-code for %s", file)
+	}
+
+	return toolpaths(gcode)
 }

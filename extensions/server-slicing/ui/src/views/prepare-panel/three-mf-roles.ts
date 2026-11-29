@@ -33,6 +33,8 @@ export interface TriangleRange {
   modifier?: ModifierType | undefined;
   name: string;
   settings: Settings;
+  /** The volume's place among the object's <volume> elements, from 0. */
+  config: number;
 }
 
 /** One object of a PrusaSlicer project: its name, settings and volumes. */
@@ -121,9 +123,10 @@ const prusaRole = (volume: Element): ModifierType | undefined => {
 const prusaObject = (object: Element): PrusaObject => ({
   name: nameOf(object),
   settings: settingsOf(object, new Set(['name'])),
-  ranges: Array.from(children(object, 'volume'), (volume) => {
+  ranges: Array.from(children(object, 'volume'), (volume, config) => {
     const modifier = prusaRole(volume);
     return {
+      config,
       first: idOf(volume, 'firstid'),
       last: idOf(volume, 'lastid'),
       printable: modifier === undefined,

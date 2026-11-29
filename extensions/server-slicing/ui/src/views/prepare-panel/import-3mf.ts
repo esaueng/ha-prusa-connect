@@ -6,13 +6,19 @@ import {
   ModelLimitError,
   ModelReadError,
 } from './import-limits';
-import type { ImportedModifier, MeshPart, MeshReader } from './mesh-import';
+import type {
+  ImportedModifier,
+  ImportedVolume,
+  MeshPart,
+  MeshReader,
+} from './mesh-import';
 import { LOCAL_FILE, ThreeMFArchive } from './three-mf-archive';
 import {
   readProjectRoles,
   selectPrusaTriangles,
   ThreeMFRoleError,
   type ProjectRoles,
+  type TriangleRange,
 } from './three-mf-roles';
 import { child, children, idOf, invalid } from './three-mf-xml';
 
@@ -270,9 +276,7 @@ class ThreeMFReader {
       ...(keepSolids ? { solids } : {}),
       ...(object && modifiers.length > 0
         ? {
-            order: object.ranges.map((range) =>
-              range.printable ? ('solid' as const) : ('modifier' as const),
-            ),
+            order: volumeOrder(object.ranges),
           }
         : {}),
     });
@@ -370,6 +374,26 @@ class ThreeMFReader {
     }
   }
 }
+
+/**
+ * The volumes of an object in the order of its <volume> elements, the order
+ * PrusaSlicer builds them in (3mf.cpp, _generate_volumes). Each is named by
+ * its place among the printed volumes or among the modifiers, which are
+ * read in the order of their triangles.
+ */
+const volumeOrder = (ranges: readonly TriangleRange[]): ImportedVolume[] => {
+  let solids = 0;
+  let modifiers = 0;
+  return ranges
+    .map((range) => ({
+      config: range.config,
+      volume: range.printable
+        ? { kind: 'solid' as const, index: solids++ }
+        : { kind: 'modifier' as const, index: modifiers++ },
+    }))
+    .sort((one, other) => one.config - other.config)
+    .map((one) => one.volume);
+};
 
 /** The triangles from `first` to `last` of an indexed mesh, as a mesh of their own. */
 const rangeGeometry = (
