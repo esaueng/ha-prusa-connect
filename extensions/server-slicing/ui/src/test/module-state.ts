@@ -11,6 +11,9 @@ import { ModuleRecords } from '../remembered.svelte';
 /** The namespace the host gives this module. */
 export const NAMESPACE = 'com.github.aux.prusa3d.server-slicing';
 
+/** `defaultMaxStateValueBytes` in internal/transport/http/httpapi/modulestate.go. */
+const MAX_VALUE_BYTES = 4096;
+
 /** `maxStateKeyLength` in internal/transport/http/httpapi/modulestate.go. */
 const MAX_KEY = 63;
 
@@ -224,6 +227,20 @@ export class StateBackend {
         // The SDK sends the body as JSON text.
         const text = typeof init?.body === 'string' ? init.body : '{}';
         const body = JSON.parse(text) as { value: unknown };
+        // `defaultMaxStateValueBytes` in modulestate.go, which counts the
+        // value as the JSON it was sent.
+        const size = new TextEncoder().encode(
+          JSON.stringify(body.value),
+        ).length;
+        if (size > MAX_VALUE_BYTES) {
+          this.refused.push(`PUT ${key}: the value is ${String(size)} bytes`);
+          return problem(
+            413,
+            'core.validation/STATE_VALUE_TOO_LARGE',
+            'Value too large',
+            key,
+          );
+        }
         this.records.set(key, body.value);
         return json(200, { key, value: body.value });
       }

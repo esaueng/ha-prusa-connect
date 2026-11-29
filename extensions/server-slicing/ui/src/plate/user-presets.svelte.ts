@@ -3,32 +3,30 @@
 // the server never reads one: a job names the base preset and sends the values
 // as overrides. Nobody else sees or changes them (ADR-20261129-qy3 rule 8).
 //
-// The index is one record and the values of each preset another, because the
-// core keeps at most 4 kB in one record.
+// The core keeps at most 4 kB in one record. So each preset is a record of its
+// own, and the index lists the presets by id alone.
 import type { Remembered } from '../remembered.svelte';
 import type { SettingSection } from '../settings/types';
 import { checkedValues, type UserPreset, type Values } from './presets';
 
-/** The record that lists the presets. */
+/** The record that lists the presets, by id. */
 export const INDEX_KEY = 'presets.user';
 
-/** The record that holds one preset's values. */
-export const valuesKey = (id: string): string => `presets.user.${id}`;
+/** The record that holds one preset. */
+export const presetKey = (id: string): string => `presets.user.${id}`;
 
-/** How many presets one person keeps, so the index fits one record. */
+/** How many presets one person keeps. */
 export const MAX_PRESETS = 32;
 
 /** The longest name of a preset. */
 export const MAX_NAME = 60;
 
-interface Entry {
-  readonly id: string;
-  readonly kind: SettingSection;
-  readonly name: string;
-  readonly base: string;
-}
+/** The most bytes the core keeps in one record. */
+export const MAX_RECORD_BYTES = 4096;
 
-const entriesOf = (text: string | null): Entry[] => {
+const encoder = new TextEncoder();
+
+const idsOf = (text: string | null): string[] => {
   if (!text) return [];
   let value: unknown;
   try {
@@ -36,26 +34,26 @@ const entriesOf = (text: string | null): Entry[] => {
   } catch {
     return [];
   }
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item: unknown): Entry[] => {
-    if (typeof item !== 'object' || item === null) return [];
-    const { id, kind, name, base } = item as Record<string, unknown>;
-    return typeof id === 'string' &&
-      (kind === 'print' || kind === 'filament') &&
-      typeof name === 'string' &&
-      typeof base === 'string'
-      ? [{ id, kind, name, base }]
-      : [];
-  });
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === 'string')
+    : [];
 };
 
-const valuesOf = (text: string | null): Values => {
-  if (!text) return {};
+const presetOf = (id: string, text: string | null): UserPreset | undefined => {
+  if (!text) return undefined;
+  let value: unknown;
   try {
-    return checkedValues(JSON.parse(text));
+    value = JSON.parse(text);
   } catch {
-    return {};
+    return undefined;
   }
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { kind, name, base, values } = value as Record<string, unknown>;
+  return (kind === 'print' || kind === 'filament') &&
+    typeof name === 'string' &&
+    typeof base === 'string'
+    ? { id, kind, name, base, values: checkedValues(values) }
+    : undefined;
 };
 
 const newId = (): string =>
@@ -63,8 +61,13 @@ const newId = (): string =>
     byte.toString(16).padStart(2, '0'),
   ).join('');
 
-/** Why a preset could not be saved, as a key under `slicer.presets.refused`. */
-export type PresetRefusal = 'full' | 'name';
+/**
+ * Why a preset was not saved, as a key under `slicer.presets.refused`: the
+ * person keeps as many as there may be, the name is empty or too long, the
+ * preset is larger than one record, or the person's presets are still being
+ * read.
+ */
+export type PresetRefusal = 'full' | 'name' | 'large' | 'reading';
 
 /**
  * The presets of the person on the page. A shared store of this page: the
@@ -80,22 +83,30 @@ export class UserPresets {
 
   /** Every preset, in the order they were saved. Read-only by design. */
   get list(): readonly UserPreset[] {
-    return entriesOf(this.#remember.read(INDEX_KEY)).map((entry) => ({
-      ...entry,
-      values: valuesOf(this.#remember.read(valuesKey(entry.id))),
-    }));
+    return idsOf(this.#remember.read(INDEX_KEY)).flatMap((id) => {
+      const preset = presetOf(id, this.#remember.read(presetKey(id)));
+      return preset ? [preset] : [];
+    });
   }
 
   get(id: string): UserPreset | undefined {
     return this.list.find((one) => one.id === id);
   }
 
-  /** True when the store did not keep the last change of a preset. */
+  /**
+   * True when the store did not keep the last change of the presets, or of
+   * one of them: the core refused it.
+   */
   unsaved(id?: string): boolean {
-    const index = this.#remember.unsaved?.(INDEX_KEY) ?? false;
-    return id === undefined
-      ? index
-      : index || (this.#remember.unsaved?.(valuesKey(id)) ?? false);
+    const unsaved = (name: string): boolean =>
+      this.#remember.unsaved?.(name) ?? false;
+    if (id !== undefined) return unsaved(INDEX_KEY) || unsaved(presetKey(id));
+    return (
+      unsaved(INDEX_KEY) ||
+      idsOf(this.#remember.read(INDEX_KEY)).some((one) =>
+        unsaved(presetKey(one)),
+      )
+    );
   }
 
   /** Saves a new preset and answers its id, or why it was not saved. */
@@ -105,41 +116,54 @@ export class UserPresets {
     base: string,
     values: Values,
   ): { id: string } | { refused: PresetRefusal } {
+    // The count is only known once the person's records are read.
+    if (this.#remember.reading) return { refused: 'reading' };
     const trimmed = name.trim();
     if (trimmed === '' || trimmed.length > MAX_NAME) return { refused: 'name' };
-    if (entriesOf(this.#remember.read(INDEX_KEY)).length >= MAX_PRESETS)
+    if (idsOf(this.#remember.read(INDEX_KEY)).length >= MAX_PRESETS)
       return { refused: 'full' };
     const id = newId();
-    this.#remember.write(valuesKey(id), JSON.stringify(checkedValues(values)));
+    const refused = this.#put({ id, kind, name: trimmed, base, values });
+    if (refused) return { refused };
     this.#remember.update(INDEX_KEY, (stored) =>
-      JSON.stringify([...entriesOf(stored), { id, kind, name: trimmed, base }]),
+      JSON.stringify([...idsOf(stored), id]),
     );
     return { id };
   }
 
-  /** Writes new values over a preset. */
-  update(id: string, values: Values): void {
-    this.#remember.write(valuesKey(id), JSON.stringify(checkedValues(values)));
+  /** Writes new values over a preset, or answers why it cannot. */
+  update(id: string, values: Values): PresetRefusal | undefined {
+    const preset = this.get(id);
+    return preset ? this.#put({ ...preset, values }) : 'name';
   }
 
   rename(id: string, name: string): PresetRefusal | undefined {
     const trimmed = name.trim();
     if (trimmed === '' || trimmed.length > MAX_NAME) return 'name';
-    this.#remember.update(INDEX_KEY, (stored) =>
-      JSON.stringify(
-        entriesOf(stored).map((one) =>
-          one.id === id ? { ...one, name: trimmed } : one,
-        ),
-      ),
-    );
-    return undefined;
+    const preset = this.get(id);
+    return preset ? this.#put({ ...preset, name: trimmed }) : 'name';
   }
 
-  /** Removes a preset. Its values record is left empty. */
+  /** Removes a preset. Its record is left empty. */
   remove(id: string): void {
     this.#remember.update(INDEX_KEY, (stored) =>
-      JSON.stringify(entriesOf(stored).filter((one) => one.id !== id)),
+      JSON.stringify(idsOf(stored).filter((one) => one !== id)),
     );
-    this.#remember.write(valuesKey(id), '{}');
+    this.#remember.write(presetKey(id), '');
+  }
+
+  /** Writes one preset's record, when it fits one record. */
+  #put(preset: UserPreset): PresetRefusal | undefined {
+    const text = JSON.stringify({
+      kind: preset.kind,
+      name: preset.name,
+      base: preset.base,
+      values: checkedValues(preset.values),
+    });
+    // The core counts the record as the JSON string it is sent as.
+    if (encoder.encode(JSON.stringify(text)).length > MAX_RECORD_BYTES)
+      return 'large';
+    this.#remember.write(presetKey(preset.id), text);
+    return undefined;
   }
 }

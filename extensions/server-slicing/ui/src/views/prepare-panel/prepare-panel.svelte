@@ -454,15 +454,36 @@
     return undefined;
   };
 
+  /** Why the last change of the person's own presets was not made. */
+  let ownRefusal = $state<PresetRefusal>();
+
   const saveInto = (section: SettingSection): void => {
     const chosen = chosenOf(section);
     if (!chosen.own) return;
-    own.update(chosen.own.id, {
+    ownRefusal = own.update(chosen.own.id, {
       ...chosen.own.values,
       ...sectionOf(choices.changes, section),
     });
-    keep({ ...choices, changes: withoutSection(section) });
+    // The changes stay on the plate when the preset did not take them.
+    if (!ownRefusal) keep({ ...choices, changes: withoutSection(section) });
   };
+
+  // A preset the core did not keep is gone the next time the page opens.
+  const ownFault = $derived.by(() => {
+    if (ownRefusal)
+      return {
+        code: undefined,
+        title: t('slicer.presets.unsaved'),
+        detail: t(`slicer.presets.refused.${ownRefusal}`),
+      };
+    return own.unsaved()
+      ? {
+          code: undefined,
+          title: t('slicer.presets.unsaved'),
+          detail: t('slicer.presets.unsavedDetail'),
+        }
+      : undefined;
+  });
 
   const removeOwn = (section: SettingSection): void => {
     const chosen = chosenOf(section);
@@ -1214,7 +1235,8 @@
             {filaments}
             filament={filamentId}
             loading={presetStore.loadingFor(printerPreset)}
-            fault={presetStore.listFault ??
+            fault={ownFault ??
+              presetStore.listFault ??
               presetStore.faultFor(printerPreset, selection)}
             {t}
             onPrinter={(next: string | undefined) => {

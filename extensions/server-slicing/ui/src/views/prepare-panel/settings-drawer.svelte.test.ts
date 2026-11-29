@@ -196,8 +196,13 @@ describe('the settings drawer', () => {
     });
     await core.settled();
     expect(core.refused).toEqual([]);
-    expect(String(core.records.get(storeKey(INDEX_KEY)))).toContain(
-      'Strong walls',
+    expect(
+      [...core.records.values()].some((value) =>
+        String(value).includes('Strong walls'),
+      ),
+    ).toBe(true);
+    expect(String(core.records.get(storeKey(INDEX_KEY)))).toMatch(
+      /^\["[0-9a-f]{12}"\]$/u,
     );
     await shown.unmount();
 

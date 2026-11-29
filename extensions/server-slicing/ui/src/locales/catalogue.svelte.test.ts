@@ -149,7 +149,9 @@ const drawerKeys = (): string[] => [
     `slicer.presets.actions.${section}`,
     `slicer.presets.saveAsTitle.${section}`,
   ]),
-  ...['full', 'name'].map((refusal) => `slicer.presets.refused.${refusal}`),
+  ...['full', 'name', 'large', 'reading'].map(
+    (refusal) => `slicer.presets.refused.${refusal}`,
+  ),
   OTHER_GROUP,
 ];
 
