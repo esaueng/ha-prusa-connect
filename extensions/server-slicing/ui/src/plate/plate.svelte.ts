@@ -16,7 +16,7 @@ import {
   type MeshPart,
 } from '../views/prepare-panel/mesh-import';
 import { arrange, ARRANGE_GROW, findFree } from './arrange';
-import { grown, outlineOf, outlinesMeet } from './outline';
+import { grown, outlineOf, outlinesMeet, shadowsMeet } from './outline';
 import {
   NO_PAINT,
   painted,
@@ -284,9 +284,10 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
   });
 
 /**
- * Two parts whose boxes overlap in all three directions and whose outlines
- * on the bed share a cell, so an L-shaped part with another in its corner
- * does not count.
+ * Two parts whose boxes overlap in all three directions and whose shadows on
+ * the bed share some area, read from their triangles, so an L-shaped part
+ * with another in its corner does not count. The outlines rule most pairs
+ * out first.
  */
 const collide = (a: Part, b: Part): boolean => {
   const ra = footprintOf(a);
@@ -298,7 +299,8 @@ const collide = (a: Part, b: Part): boolean => {
     rb.minY < ra.maxY &&
     a.z < b.z + b.size.height &&
     b.z < a.z + a.size.height &&
-    outlinesMeet(outlineOf(a), [a.x, a.y], outlineOf(b), [b.x, b.y])
+    outlinesMeet(outlineOf(a), [a.x, a.y], outlineOf(b), [b.x, b.y]) &&
+    shadowsMeet(a, [a.x, a.y], b, [b.x, b.y])
   );
 };
 

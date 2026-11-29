@@ -306,7 +306,7 @@ onto it, and a part that stands on another keeps its height. Arrange and
 takes its whole rectangle. Arrange reads the outline each part casts on the
 bed instead, on a grid of 1 mm, so a part can stand in the corner of an L.
 When a part has no room, Arrange moves nothing and Add a copy adds nothing,
-and the plate says so. Parts whose outlines overlap at the same height are
+and the plate says so. Parts whose shadows overlap at the same height are
 counted in the status line as a warning.
 
 #### The settings drawer

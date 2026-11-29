@@ -1,13 +1,13 @@
 // A part's true outline on the bed, and Arrange by it: an L-shaped part
 // leaves its corner free, so a cube fits in it, a bar too long for the bed
 // fits once it may be turned, and no two arranged parts ever meet.
-import { BoxGeometry, type BufferGeometry } from 'three';
+import { BoxGeometry, type BufferGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { ARRANGE_GAP_MM } from './arrange';
 import { cornersOf, geometryOf } from './mesh-cut';
 import { grown, outlineOf, outlinesMeet } from './outline';
-import { insideBed } from './part';
+import { insideBed, type Part, worldMatrix } from './part';
 import { Plate } from './plate.svelte';
 
 const boxAt = (
@@ -153,3 +153,139 @@ describe('Arrange by outline', () => {
     }
   });
 });
+
+describe('an outline never hides an overlap', () => {
+  /** A plate of boxes, each `size` across, placed with the file's place. */
+  const boxes = (...placed: [number, number, number][]): Plate => {
+    const plate = new Plate(() => ({
+      min_x: 0,
+      min_y: 0,
+      max_x: 250,
+      max_y: 210,
+      height: 100,
+    }));
+    for (const [size, x, y] of placed)
+      plate.add(
+        {
+          parts: [{ geometry: geometryOf(boxAt([size, size, 10], [x, y, 5])) }],
+          preservePlacement: true,
+        },
+        'box.stl',
+      );
+    return plate;
+  };
+
+  it('finds an overlap of 0.2 mm between parts placed off the grid', () => {
+    // Two boxes of 10 mm whose sides overlap by 0.2 mm at X 110.2 to 110.4.
+    const plate = boxes([10, 105.4, 100.3], [10, 115.2, 100.3]);
+    const [one, two] = plate.parts;
+    if (!one || !two) throw new Error('no parts');
+    expect(
+      outlinesMeet(outlineOf(one), [one.x, one.y], outlineOf(two), [
+        two.x,
+        two.y,
+      ]),
+    ).toBe(true);
+    expect(plate.overlapping).toHaveLength(2);
+  });
+
+  it('warns of no overlap between parts 0.2 mm apart', () => {
+    const plate = boxes([10, 105.4, 100.3], [10, 115.6, 100.3]);
+    expect(plate.overlapping).toEqual([]);
+  });
+
+  it('keeps the whole gap between parts arranged round one that stands off the grid', () => {
+    for (let seed = 30; seed <= 55; seed += 1) {
+      let state = seed;
+      const next = (): number => {
+        state = (state * 1103515245 + 12345) % 2 ** 31;
+        return state / 2 ** 31;
+      };
+      const plate = boxes();
+      for (let k = 0; k < 8; k += 1)
+        plate.add(
+          {
+            parts: [
+              {
+                geometry: geometryOf(
+                  boxAt(
+                    [5 + next() * 30, 5 + next() * 30, 10],
+                    [20 + k * 25, 100, 5],
+                  ),
+                ),
+              },
+            ],
+            preservePlacement: true,
+          },
+          'box.stl',
+        );
+      const fixed = plate.parts[0]?.id ?? '';
+      plate.place(fixed, { x: 125.37 + next() * 3, y: 105.21 + next() * 3 });
+      plate.selectAll();
+      plate.press(fixed, true);
+      for (const turn of [false, true]) {
+        if (plate.arrange('selection', turn) !== 0) continue;
+        expect(
+          nearestGap(plate.parts),
+          `seed ${String(seed)}`,
+        ).toBeGreaterThanOrEqual(ARRANGE_GAP_MM - 1e-6);
+      }
+    }
+  });
+});
+
+/** The shadow of a part's mesh on the bed, three corners a triangle. */
+const shadowOf = (part: Part): [number, number][] => {
+  const position = part.geometry.getAttribute('position');
+  const matrix = worldMatrix(part);
+  const point = new Vector3();
+  const out: [number, number][] = [];
+  for (let at = 0; at < position.count; at += 1) {
+    point.fromBufferAttribute(position, at).applyMatrix4(matrix);
+    out.push([point.x, point.y]);
+  }
+  return out;
+};
+
+const toSegment = (
+  point: readonly [number, number],
+  a: readonly [number, number],
+  b: readonly [number, number],
+): number => {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const share = Math.max(
+    0,
+    Math.min(
+      1,
+      ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) /
+        (dx * dx + dy * dy || 1),
+    ),
+  );
+  return Math.hypot(point[0] - a[0] - share * dx, point[1] - a[1] - share * dy);
+};
+
+/**
+ * The least distance between the shadows of two parts that do not overlap,
+ * from each corner of one to each side of the other's triangles.
+ */
+const nearestGap = (parts: readonly Part[]): number => {
+  const shadows = parts.map(shadowOf);
+  let nearest = Infinity;
+  shadows.forEach((one, at) => {
+    for (const other of shadows.slice(at + 1))
+      for (const [sides, corners] of [
+        [one, other],
+        [other, one],
+      ] as const)
+        for (let t = 0; t + 2 < sides.length; t += 3)
+          for (let e = 0; e < 3; e += 1) {
+            const a = sides[t + e];
+            const b = sides[t + ((e + 1) % 3)];
+            if (!a || !b) continue;
+            for (const corner of corners)
+              nearest = Math.min(nearest, toSegment(corner, a, b));
+          }
+  });
+  return nearest;
+};

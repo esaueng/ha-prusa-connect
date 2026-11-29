@@ -13,7 +13,7 @@ What changed in this module, newest first. The top heading is the version
 
 ### Changed
 
-- Arrange places parts by the outline each one casts on the bed instead of its bounding box, so a part can stand in the corner of an L-shaped part. The overlap warning reads the same outlines.
+- Arrange places parts by the outline each one casts on the bed instead of its bounding box, so a part can stand in the corner of an L-shaped part. The overlap warning reads the shadow of each part's mesh too.
 
 ## 0.17.0 - 2026-11-29
 
