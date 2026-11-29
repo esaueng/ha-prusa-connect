@@ -39,6 +39,22 @@ export const paintMeshOfPart = (part: Part) =>
  * turns the normals back out.
  */
 export const placedMesh = (mesh: PaintMesh, world: Matrix4): PaintMesh => {
+  const key = world.elements.join(',');
+  const known = placed.get(mesh);
+  if (known?.key === key) return known.mesh;
+  const made = placeMesh(mesh, world);
+  placed.set(mesh, { key, mesh: made });
+  return made;
+};
+
+/**
+ * The last placement of each paint mesh. Every stroke on a part that has not
+ * moved since its last stroke takes it again: placing two million triangles
+ * takes about 60 ms.
+ */
+const placed = new WeakMap<PaintMesh, { key: string; mesh: PaintMesh }>();
+
+const placeMesh = (mesh: PaintMesh, world: Matrix4): PaintMesh => {
   const corners = new Float32Array(mesh.corners.length);
   const point = new Vector3();
   for (let at = 0; at < mesh.corners.length; at += 3) {

@@ -6,8 +6,8 @@ import type { ModifierType, Settings } from '../../plate/part';
 import { threeMFReader } from './import-3mf';
 import {
   MAX_COORDINATE_MM,
-  MAX_MODEL_BYTES,
-  MAX_TRIANGLES,
+  maxBytesOf,
+  MAX_PLATE_TRIANGLES,
   ModelLimitError,
   ModelReadError,
   type ModelReadReason,
@@ -105,8 +105,8 @@ export const readMeshFile = async (
   file: File,
   options: ImportOptions = {},
 ): Promise<ImportedMesh> => {
-  if (file.size > MAX_MODEL_BYTES)
-    throw new ModelLimitError('Model exceeds 20 MiB', 'fileSize');
+  if (file.size > maxBytesOf(file.name))
+    throw new ModelLimitError('Model is over its size limit', 'fileSize');
   const extension = /\.([^.]+)$/u.exec(file.name)?.[1]?.toLowerCase();
   const reader = extension && readers.get(extension);
   if (!reader)
@@ -134,9 +134,10 @@ export const combineParts = (parts: readonly MeshPart[]): BufferGeometry => {
     (total, part) => total + triangleCorners(part),
     0,
   );
-  if (corners / 3 > MAX_TRIANGLES)
+  // Each reader holds its own format to its bound; this is the plate's.
+  if (corners / 3 > MAX_PLATE_TRIANGLES)
     throw new ModelLimitError(
-      'Model has more than 300,000 triangles',
+      'Model has more triangles than the plate holds',
       'triangles',
     );
   if (!corners || parts.some((part) => triangleCorners(part) % 3 !== 0))

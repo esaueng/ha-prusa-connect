@@ -133,15 +133,18 @@ describe('the parts on the plate', () => {
     plate.dispose();
   });
 
-  it('refuses a file that would take the plate over 300,000 triangles', () => {
+  it('refuses a file that would take the plate over 2,500,000 triangles', () => {
     const plate = plateOf();
     const huge = new BufferGeometry().setAttribute(
       'position',
-      new Float32BufferAttribute(new Float32Array(300_001 * 9), 3),
+      new Float32BufferAttribute(new Float32Array(2_500_001 * 9), 3),
     );
     expect(
-      plate.add({ parts: [{ geometry: huge }], preservePlacement: false }, 'x'),
-    ).toBe('tooManyTriangles');
+      plate.add(
+        { parts: [{ geometry: huge }], preservePlacement: false },
+        'x',
+      ) === 'tooManyTriangles',
+    ).toBe(true);
     expect(plate.parts).toEqual([]);
     plate.dispose();
   });

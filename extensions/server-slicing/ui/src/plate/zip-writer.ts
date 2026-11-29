@@ -19,26 +19,44 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
   return byte;
 });
 
-/** The CRC-32 of the bytes, as ZIP stores it. */
-export const crc32 = (chunks: Iterable<Uint8Array>): number => {
-  let crc = 0xffffffff;
-  for (const chunk of chunks)
-    for (const byte of chunk)
-      crc = (crc >>> 8) ^ (crcTable[(crc ^ byte) & 0xff] ?? 0);
-  return (crc ^ 0xffffffff) >>> 0;
+/** Carries a CRC-32 over one more chunk. */
+const crcOver = (crc: number, chunk: Uint8Array): number => {
+  let next = crc;
+  for (const byte of chunk)
+    next = (next >>> 8) ^ (crcTable[(next ^ byte) & 0xff] ?? 0);
+  return next;
 };
 
-/** The bytes, compressed with raw deflate. */
-export const deflate = async (
+/** Lets the page draw and answer the pointer before the work goes on. */
+const nextTask = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/**
+ * The bytes compressed with raw deflate, and their CRC-32, in one pass. A
+ * stream piped whole runs in microtasks and holds the page for as long as a
+ * large plate's project takes, about a second at two million triangles. So
+ * each chunk, about 1 MB, is written on its own, with a pause after it.
+ */
+const deflateWithCrc = async (
   chunks: readonly Uint8Array<ArrayBuffer>[],
-): Promise<Uint8Array<ArrayBuffer>> =>
-  new Uint8Array(
-    await new Response(
-      new Blob([...chunks])
-        .stream()
-        .pipeThrough(new CompressionStream('deflate-raw')),
-    ).arrayBuffer(),
-  );
+): Promise<{ crc: number; data: Uint8Array<ArrayBuffer> }> => {
+  const stream = new CompressionStream('deflate-raw');
+  const writer = stream.writable.getWriter();
+  const read = new Response(stream.readable).arrayBuffer();
+  let crc = 0xffffffff;
+  for (const chunk of chunks) {
+    crc = crcOver(crc, chunk);
+    await writer.write(chunk);
+    await nextTask();
+  }
+  await writer.close();
+  return {
+    crc: (crc ^ 0xffffffff) >>> 0,
+    data: new Uint8Array(await read),
+  };
+};
 
 export interface ZipEntry {
   readonly name: string;
@@ -87,8 +105,7 @@ export const writeZip = async (entries: readonly ZipEntry[]): Promise<Blob> => {
   for (const entry of entries) {
     const name = encoder.encode(entry.name);
     const size = entry.data.reduce((total, chunk) => total + chunk.length, 0);
-    const crc = crc32(entry.data);
-    const packed = await deflate(entry.data);
+    const { crc, data: packed } = await deflateWithCrc(entry.data);
 
     const local = new Record(30 + name.length)
       .u32(LOCAL_FILE)

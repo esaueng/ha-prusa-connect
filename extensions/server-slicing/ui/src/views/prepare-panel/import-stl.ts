@@ -1,7 +1,7 @@
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 import {
-  MAX_TRIANGLES,
+  MAX_PLATE_TRIANGLES,
   ModelLimitError,
   ModelReadError,
   PLACED_HEADER,
@@ -105,18 +105,18 @@ export const stlReader: MeshReader = {
       let vertices = 0;
       while (pattern.exec(text)) {
         vertices += 1;
-        if (vertices > 3 * MAX_TRIANGLES)
+        if (vertices > 3 * MAX_PLATE_TRIANGLES)
           throw new ModelLimitError(
-            'STL has more than 300,000 triangles',
+            'STL has more triangles than the plate holds',
             'triangles',
           );
       }
       // A `solid` with no facet in it.
       if (vertices === 0)
         throw new ModelReadError('stlEmpty', 'STL has no triangles');
-    } else if (faceCount(bytes) > MAX_TRIANGLES) {
+    } else if (faceCount(bytes) > MAX_PLATE_TRIANGLES) {
       throw new ModelLimitError(
-        'STL has more than 300,000 triangles',
+        'STL has more triangles than the plate holds',
         'triangles',
       );
     }

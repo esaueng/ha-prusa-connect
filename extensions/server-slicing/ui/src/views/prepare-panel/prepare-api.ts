@@ -22,7 +22,7 @@ import type {
 import type { Values } from '../../plate/presets';
 import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
-import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
+import { maxBytesOf, ModelLimitError } from './import-limits';
 
 /**
  * A fresh name for a file the plate is saved as, from the name of the file
@@ -200,8 +200,8 @@ const readFile = async (response: Response, name: string): Promise<File> => {
       const { value, done } = await reader.read();
       if (done) return new File(chunks, name);
       size += value.byteLength;
-      if (size > MAX_MODEL_BYTES)
-        throw new ModelLimitError('Model exceeds 20 MiB', 'fileSize');
+      if (size > maxBytesOf(name))
+        throw new ModelLimitError('Model is over its size limit', 'fileSize');
       chunks.push(Uint8Array.from(value));
     }
   } finally {

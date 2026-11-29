@@ -142,15 +142,27 @@ class TextChunks {
 }
 
 /**
+ * How many triangles are written between two pauses. A plate of two million
+ * triangles takes seconds to write, and the page keeps drawing in the pauses.
+ */
+const TRIANGLES_PER_TASK = 20_000;
+
+/** Lets the page draw and answer the pointer before the writing goes on. */
+const nextTask = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/**
  * Writes the vertices and triangles of one volume into an object's mesh, and
  * answers how many triangles it added. Equal corners are written once.
  */
-const writeVolume = (
+const writeVolume = async (
   volume: ProjectVolume,
   vertices: TextChunks,
   triangles: TextChunks,
   firstVertex: number,
-): { vertices: number; triangles: number } => {
+): Promise<{ vertices: number; triangles: number }> => {
   const position = volume.geometry.getAttribute('position');
   const index = volume.geometry.index;
   const corners = index?.count ?? position.count;
@@ -182,6 +194,7 @@ const writeVolume = (
     at + 2 < Math.min(corners, (lastTriangle + 1) * 3);
     at += 3
   ) {
+    if (at > 0 && (at / 3) % TRIANGLES_PER_TASK === 0) await nextTask();
     const a = corner(at);
     const b = corner(mirrored ? at + 2 : at + 1);
     const c = corner(mirrored ? at + 1 : at + 2);
@@ -250,7 +263,7 @@ export const writeProject = async (
     let vertexCount = 0;
     let triangleCount = 0;
     for (const volume of object.volumes) {
-      const added = writeVolume(volume, vertices, triangles, vertexCount);
+      const added = await writeVolume(volume, vertices, triangles, vertexCount);
       ranges.push([triangleCount, triangleCount + added.triangles - 1]);
       vertexCount += added.vertices;
       triangleCount += added.triangles;

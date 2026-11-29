@@ -32,6 +32,7 @@ import type { ModifierType, Rect } from './part';
 import { gizmoOn, type SceneGizmo } from './plate-gizmo';
 import type { ModifierRef, PartChange, PlateMode } from './plate.svelte';
 import { stageOn } from './stage';
+import { raycastByTree } from './triangle-tree';
 
 export type { SceneGizmo } from './plate-gizmo';
 
@@ -810,6 +811,7 @@ export const plateScene = (
             mesh = new Mesh(modifier.geometry);
             mesh.name = key;
             mesh.matrixAutoUpdate = false;
+            mesh.raycast = raycastByTree;
             // Drawn after the parts, so a modifier inside a part shows through.
             mesh.renderOrder = 1;
             modifierMeshes.set(key, mesh);
@@ -834,6 +836,8 @@ export const plateScene = (
           mesh = new Mesh(part.geometry, materials.normal);
           mesh.name = part.id;
           mesh.matrixAutoUpdate = false;
+          // Every hover and stroke asks which triangle is under the pointer.
+          mesh.raycast = raycastByTree;
           meshes.set(part.id, mesh);
           partGroup.add(mesh);
         }

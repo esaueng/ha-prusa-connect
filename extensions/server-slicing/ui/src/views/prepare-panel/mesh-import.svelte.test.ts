@@ -1,12 +1,16 @@
-import { Vector3 } from 'three';
+import { BufferGeometry, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 
 import {
   MAX_MODEL_BYTES,
+  MAX_PLATE_TRIANGLES,
+  MAX_STL_BYTES,
+  MAX_TRIANGLES,
   ModelLimitError,
   ModelReadError,
 } from './import-limits';
 import { combineParts, readMeshFile } from './mesh-import';
+import { triangleCount } from '../../plate/part';
 import { Plate } from '../../plate/plate.svelte';
 
 import { bed, failingFiles, loadFixture } from './prepare-fixtures';
@@ -66,9 +70,44 @@ it.each([
   await expect(result).rejects.toThrow(message);
 });
 
+/** A binary STL of `count` triangles, every one a small flat triangle. */
+const binarySTL = (count: number, name: string): File => {
+  const bytes = new ArrayBuffer(84 + count * 50);
+  const view = new DataView(bytes);
+  view.setUint32(80, count, true);
+  for (let face = 0; face < count; face += 1) {
+    const at = 84 + face * 50 + 12;
+    const x = (face % 1000) * 0.1;
+    const y = Math.floor(face / 1000) * 0.1;
+    [x, y, 0, x + 0.05, y, 0, x, y + 0.05, 0].forEach((value, k) => {
+      view.setFloat32(at + k * 4, value, true);
+    });
+  }
+  return new File([bytes], name);
+};
+
+it('reads an STL of more triangles than a 3MF or a STEP file may bring', async () => {
+  const read = await readMeshFile(binarySTL(MAX_TRIANGLES + 1000, 'dense.stl'));
+  expect(triangleCount(read.parts[0]?.geometry ?? new BufferGeometry())).toBe(
+    MAX_TRIANGLES + 1000,
+  );
+  // One triangle over the plate's bound is refused from the count in its
+  // header, before a triangle is read.
+  const over = new Uint8Array(84 + (MAX_PLATE_TRIANGLES + 1) * 50);
+  new DataView(over.buffer).setUint32(80, MAX_PLATE_TRIANGLES + 1, true);
+  await expect(
+    readMeshFile(new File([over], 'over.stl')),
+  ).rejects.toBeInstanceOf(ModelLimitError);
+});
+
 it('checks the file size and matches the extension to the file signature', async () => {
   const large = new File([new Uint8Array(MAX_MODEL_BYTES + 1)], 'large.3mf');
   await expect(readMeshFile(large)).rejects.toBeInstanceOf(ModelLimitError);
+  // An STL takes more bytes than a 3MF, up to its own bound.
+  const stl = new File([new Uint8Array(MAX_MODEL_BYTES + 1)], 'large.stl');
+  await expect(readMeshFile(stl)).rejects.not.toBeInstanceOf(ModelLimitError);
+  const largeStl = new File([new Uint8Array(MAX_STL_BYTES + 1)], 'large.stl');
+  await expect(readMeshFile(largeStl)).rejects.toBeInstanceOf(ModelLimitError);
   await expect(
     readMeshFile(await loadFixture('plain.stl', 'renamed.3mf')),
   ).rejects.toThrow('signature');
