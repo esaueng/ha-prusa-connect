@@ -135,29 +135,55 @@ export const paintMeshOf = (
     )
       volumeOf[face] = volume;
   });
+  // The sides of the triangles, filed under the lower id of their two
+  // corners in face order, in typed arrays: a map of every side took most of
+  // a second at two million triangles. Within one corner's few sides, the
+  // first two that join the same two corners in one volume are neighbours,
+  // and a third finds none, as PrusaSlicer reads a side that is not manifold.
   const neighbors = new Int32Array(count * 3).fill(-1);
-  const sidesOf = new Map<number, Map<number, number>>();
-  const span = places.length + 1;
-  for (let face = 0; face < count; face += 1) {
-    const volume = volumeOf[face] ?? -1;
-    if (volume < 0) continue;
-    let sides = sidesOf.get(volume);
-    if (!sides) {
-      sides = new Map();
-      sidesOf.set(volume, sides);
-    }
-    for (let j = 0; j < 3; j += 1) {
-      const a = ids[face * 3 + j] ?? 0;
-      const b = ids[face * 3 + ((j + 1) % 3)] ?? 0;
-      const key = Math.min(a, b) * span + Math.max(a, b);
-      const other = sides.get(key);
-      if (other === undefined) {
-        sides.set(key, face * 3 + j);
-      } else if (other >= 0) {
-        neighbors[face * 3 + j] = Math.floor(other / 3);
-        neighbors[other] = face;
-        // A third triangle on one side finds no neighbour there.
-        sides.set(key, -1);
+  const starts = new Int32Array(places.length + 1);
+  for (let side = 0; side < count * 3; side += 1) {
+    if ((volumeOf[Math.floor(side / 3)] ?? -1) < 0) continue;
+    const a = ids[side] ?? 0;
+    const b = ids[side - (side % 3) + ((side + 1) % 3)] ?? 0;
+    starts[Math.min(a, b) + 1] = (starts[Math.min(a, b) + 1] ?? 0) + 1;
+  }
+  for (let at = 1; at <= places.length; at += 1)
+    starts[at] = (starts[at] ?? 0) + (starts[at - 1] ?? 0);
+  const filed = new Int32Array(starts[places.length] ?? 0);
+  const next = starts.slice(0, places.length);
+  for (let side = 0; side < count * 3; side += 1) {
+    if ((volumeOf[Math.floor(side / 3)] ?? -1) < 0) continue;
+    const a = ids[side] ?? 0;
+    const b = ids[side - (side % 3) + ((side + 1) % 3)] ?? 0;
+    const low = Math.min(a, b);
+    filed[next[low] ?? 0] = side;
+    next[low] = (next[low] ?? 0) + 1;
+  }
+  const highOf = (side: number): number =>
+    Math.max(ids[side] ?? 0, ids[side - (side % 3) + ((side + 1) % 3)] ?? 0);
+  // 1 for a side that has met its neighbour, or found the pair taken.
+  const done = new Uint8Array(count * 3);
+  for (let low = 0; low < places.length; low += 1) {
+    const end = starts[low + 1] ?? 0;
+    for (let at = starts[low] ?? 0; at < end; at += 1) {
+      const side = filed[at] ?? 0;
+      const high = highOf(side);
+      const volume = volumeOf[Math.floor(side / 3)];
+      for (let earlier = starts[low] ?? 0; earlier < at; earlier += 1) {
+        const other = filed[earlier] ?? 0;
+        if (
+          highOf(other) !== high ||
+          volumeOf[Math.floor(other / 3)] !== volume
+        )
+          continue;
+        if (done[other] === 0) {
+          neighbors[side] = Math.floor(other / 3);
+          neighbors[other] = Math.floor(side / 3);
+        }
+        done[other] = 1;
+        done[side] = 1;
+        break;
       }
     }
   }
