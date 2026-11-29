@@ -3,7 +3,8 @@
 import { BoxGeometry } from 'three';
 
 import { PAINT_STATES, type PaintState } from '../plate/paint-codec';
-import { PaintSelector, paintMeshOf } from '../plate/paint-selector';
+import { PaintSelector } from '../plate/paint-selector';
+import { paintMeshOfPart } from '../plate/paint-stroke';
 import type { PaintTool } from '../plate/paint';
 import { Plate } from '../plate/plate.svelte';
 import { bed } from '../views/prepare-panel/prepare-fixtures';
@@ -68,12 +69,9 @@ export const paintAt = (
 ): void => {
   const part = plate.parts.find((one) => one.id === id);
   if (!part) throw new Error(`no part ${id}`);
-  const selector = new PaintSelector(
-    paintMeshOf(part.geometry),
-    part.paint?.[tool],
-  );
+  const mesh = paintMeshOfPart(part);
+  const selector = new PaintSelector(mesh, part.paint?.[tool]);
   // The face nearest the place is where a press there would land.
-  const mesh = paintMeshOf(part.geometry);
   let face = 0;
   let best = Infinity;
   for (let at = 0; at < mesh.count; at += 1) {

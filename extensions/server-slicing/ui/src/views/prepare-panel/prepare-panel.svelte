@@ -368,6 +368,12 @@
     live = { frame: undefined };
   };
 
+  /** Draws a part's own painting again, in place of a stroke's. */
+  const unpaint = (id: string): void => {
+    const part = plate.parts.find((one) => one.id === id);
+    scene?.overlay(id, part ? layers.paintOf(part, brush.tool) : undefined);
+  };
+
   /** One place of a stroke the 3D view reports. */
   const painting = (event: SceneStroke): void => {
     if (event.phase === 'start') {
@@ -386,15 +392,36 @@
     if (event.phase === 'end') {
       const done = stroke;
       stroke = undefined;
-      const map = done.result();
-      if (map) plate.paint(done.part.id, done.brush.tool, map);
       endLive();
+      const end = done.finish(plate);
+      if (end === 'tooLong')
+        notice = { key: 'slicer.paint.tooLong', params: {} };
+      // A stroke that kept nothing gives the view back the painting it hid.
+      if (end !== 'kept') unpaint(done.part.id);
+      return;
+    }
+    // Undo, or anything else that changed the part's painting under the
+    // stroke, ends it, and it keeps nothing.
+    if (!stroke.current(plate.parts)) {
+      stroke = undefined;
+      endLive();
+      unpaint(event.id);
       return;
     }
     // A smart fill paints once, where the press was.
     if (event.phase === 'move' && stroke.brush.cursor === 'fill') return;
     if (stroke.at(event)) showLive();
   };
+  // Undo, Redo or Clear in the middle of a stroke ends it at once, so the
+  // view stops drawing what it would have painted.
+  $effect(() => {
+    const { parts } = plate;
+    if (!stroke || stroke.current(parts)) return;
+    const { id } = stroke.part;
+    stroke = undefined;
+    endLive();
+    unpaint(id);
+  });
   const destination = $derived(
     destinations.find((one) => one.name === choices.storage) ?? destinations[0],
   );

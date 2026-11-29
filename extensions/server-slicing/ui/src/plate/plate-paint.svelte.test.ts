@@ -5,6 +5,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Matrix4,
+  Vector3,
 } from 'three';
 import { commands } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
@@ -12,8 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { paintAt, paintedPlate } from '../test/plates';
 import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { ThreeMFArchive } from '../views/prepare-panel/three-mf-archive';
-import { decodePaint } from './paint-codec';
+import { PAINT_STATES, decodePaint } from './paint-codec';
 import { reorderMap } from './paint';
+import { PaintStroke, type StrokeBrush } from './paint-stroke';
+import { worldMatrix } from './part';
 import { Plate } from './plate.svelte';
 import { makeProject } from './project-3mf';
 
@@ -211,6 +214,51 @@ describe('the painting of a part', () => {
       reorderMap(supports, [0, 2, 1]),
     );
     expect(plate.parts[0]?.paint?.supports.get(0)).toBe('841');
+  });
+
+  it('is kept from a stroke only on the painting the stroke started from', () => {
+    const { plate, id } = onePart();
+    paintAt(plate, id, 'supports', [0, 0, -10], 4);
+    const brush: StrokeBrush = {
+      tool: 'supports',
+      cursor: 'sphere',
+      state: PAINT_STATES.enforce,
+      radius: 4,
+      angle: 30,
+    };
+    const part = plate.parts[0];
+    if (!part) throw new Error('no part');
+    const world = worldMatrix(part);
+    // A dab on the side at +X, from an eye in front of it.
+    const where = {
+      face: 0,
+      point: new Vector3(10, 3, 2).applyMatrix4(world),
+      eye: new Vector3(30, 3, 2).applyMatrix4(world),
+    };
+
+    // Undo in the middle of the stroke leaves it nothing to keep.
+    const undone = new PaintStroke(part, brush);
+    expect(undone.at(where)).toBe(true);
+    plate.undo();
+    expect(undone.current(plate.parts)).toBe(false);
+    expect(undone.finish(plate)).toBe('superseded');
+    expect(plate.parts[0]?.paint).toBeUndefined();
+
+    // A stroke that would leave a painting longer than the cap is refused,
+    // and the plate keeps what it had.
+    const fresh = plate.parts[0];
+    if (!fresh) throw new Error('no part');
+    const long = new PaintStroke(fresh, brush, 4);
+    expect(long.at(where)).toBe(true);
+    const revision = plate.revision;
+    expect(long.finish(plate)).toBe('tooLong');
+    expect(plate.revision).toBe(revision);
+    expect(plate.parts[0]?.paint).toBeUndefined();
+
+    const kept = new PaintStroke(fresh, brush);
+    expect(kept.at(where)).toBe(true);
+    expect(kept.finish(plate)).toBe('kept');
+    expect(plate.parts[0]?.paint?.supports.size).toBeGreaterThan(0);
   });
 
   it('is the painted project the Go tests slice', async () => {

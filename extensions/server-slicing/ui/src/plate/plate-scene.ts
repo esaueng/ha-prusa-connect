@@ -90,8 +90,11 @@ export interface PlateScene {
   view(top: boolean): void;
   /** The brush in paint mode. */
   brush(brush: SceneBrush): void;
-  /** Draws a part's painting while a stroke changes it. */
-  overlay(id: string, paint: BufferGeometry): void;
+  /**
+   * Draws a part's painting while a stroke changes it, or, with none, takes
+   * it off.
+   */
+  overlay(id: string, paint: BufferGeometry | undefined): void;
   dispose(): void;
 }
 

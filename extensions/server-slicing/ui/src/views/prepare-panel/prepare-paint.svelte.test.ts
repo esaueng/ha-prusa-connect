@@ -135,6 +135,60 @@ describe('the Paint tool', () => {
     await expect.element(painted()).toBeVisible();
   });
 
+  it('keeps nothing of a stroke that Undo ran in the middle of', async () => {
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: {
+        api: recording() as PrepareApi,
+        hasSlicer: true,
+        devices: [henry, charlie, xl],
+        remember: memory(),
+        source: 'local:parts/bracket.stl',
+        t,
+      },
+    });
+    await expect
+      .element(page.getByTestId('plate-status'))
+      .toMatchTextContent('1 part');
+    await page.getByRole('radio', { name: 'Paint' }).click();
+    const start = overModel();
+    await userEvent.dragAndDrop(
+      page.getByLabelText('3D build plate view'),
+      page.getByLabelText('3D build plate view'),
+      {
+        sourcePosition: start,
+        targetPosition: { x: start.x + 6, y: start.y + 4 },
+      },
+    );
+    await expect.element(painted()).toBeVisible();
+
+    // A second stroke is pressed and moved, Undo takes the first one back
+    // while the button is still down, and the stroke is let go after it.
+    const view = canvas();
+    const box = view.getBoundingClientRect();
+    const pointer = (type: string, dx: number) =>
+      view.dispatchEvent(
+        new PointerEvent(type, {
+          clientX: box.left + start.x + dx,
+          clientY: box.top + start.y,
+          pointerId: 1,
+          button: 0,
+          buttons: 1,
+          isPrimary: true,
+          bubbles: true,
+        }),
+      );
+    pointer('pointerdown', 0);
+    pointer('pointermove', 3);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await expect.element(painted()).not.toBeInTheDocument();
+    pointer('pointermove', 6);
+    pointer('pointerup', 6);
+    pointer('lostpointercapture', 6);
+    await new Promise((done) => setTimeout(done, 200));
+    await expect.element(painted()).not.toBeInTheDocument();
+  });
+
   it('marks a slice out of date when the model is painted after it', async () => {
     await page.viewport(1440, 900);
     await render(PreparePanel, {

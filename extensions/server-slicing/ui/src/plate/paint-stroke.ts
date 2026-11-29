@@ -9,11 +9,28 @@ import {
   Vector3,
 } from 'three';
 
-import { PAINT_STATES, type PaintState } from './paint-codec';
+import { MAX_PAINT_TEXT, PAINT_STATES, type PaintState } from './paint-codec';
 import { type PaintCursor } from './paint-brush.svelte';
-import { PaintSelector, paintMeshOf } from './paint-selector';
+import { type MeshVolumes, PaintSelector, paintMeshOf } from './paint-selector';
 import type { PaintTool } from './paint';
 import { type Part, worldMatrix } from './part';
+import type { Plate } from './plate.svelte';
+
+/** The volumes of a part's mesh, which painting finds neighbours within. */
+export const volumesOf = (part: Part): MeshVolumes =>
+  part.solids?.map((solid) => [solid.first, solid.last] as const) ?? [];
+
+/** The mesh a part is painted on. */
+export const paintMeshOfPart = (part: Part) =>
+  paintMeshOf(part.geometry, volumesOf(part));
+
+/**
+ * What became of a stroke: kept on the plate, changed nothing, left out
+ * because the part's painting changed under it, as Undo changes it, or
+ * refused because a triangle's painting would be longer than the server
+ * takes.
+ */
+export type StrokeEnd = 'kept' | 'unchanged' | 'superseded' | 'tooLong';
 
 /** What a stroke is set to when it starts. */
 export interface StrokeBrush {
@@ -39,15 +56,18 @@ export class PaintStroke {
   readonly #selector: PaintSelector;
   readonly #inverse: Matrix4;
   readonly #scale: number;
+  /** The painting the stroke started from, which it must still be on. */
+  readonly #baseline: ReadonlyMap<number, string> | undefined;
+  readonly #maxText: number;
   #changed = false;
 
-  constructor(part: Part, brush: StrokeBrush) {
+  /** `maxText` is the longest painting of one triangle a stroke may leave. */
+  constructor(part: Part, brush: StrokeBrush, maxText = MAX_PAINT_TEXT) {
     this.part = part;
     this.brush = brush;
-    this.#selector = new PaintSelector(
-      paintMeshOf(part.geometry),
-      part.paint?.[brush.tool],
-    );
+    this.#baseline = part.paint?.[brush.tool];
+    this.#maxText = maxText;
+    this.#selector = new PaintSelector(paintMeshOfPart(part), this.#baseline);
     const world = worldMatrix(part);
     this.#inverse = world.clone().invert();
     // A part is scaled the same on every axis.
@@ -79,9 +99,28 @@ export class PaintStroke {
     return touched.size > 0;
   }
 
-  /** The tool's painting after the stroke, when it changed anything. */
-  result(): Map<number, string> | undefined {
-    return this.#changed ? this.#selector.serialize() : undefined;
+  /**
+   * True while the plate's parts still hold the part and the painting the
+   * stroke started from. Undo, Clear or anything else that changes them
+   * makes the stroke one that must keep nothing.
+   */
+  current(parts: readonly Part[]): boolean {
+    const now = parts.find((one) => one.id === this.part.id);
+    return (
+      now?.geometry === this.part.geometry &&
+      now.paint?.[this.brush.tool] === this.#baseline
+    );
+  }
+
+  /** Puts the stroke's painting on the plate, as one step of Undo, if it may. */
+  finish(plate: Plate): StrokeEnd {
+    if (!this.current(plate.parts)) return 'superseded';
+    if (!this.#changed) return 'unchanged';
+    const painting = this.#selector.serialize();
+    for (const text of painting.values())
+      if (text.length > this.#maxText) return 'tooLong';
+    plate.paint(this.part.id, this.brush.tool, painting);
+    return 'kept';
   }
 
   /** The painting as the stroke has left it so far, as the view draws it. */
@@ -168,9 +207,7 @@ export class PaintLayers {
     known?.geometry.dispose();
     this.#paint.delete(part.id);
     if (!map || map.size === 0) return undefined;
-    const geometry = overlayOf(
-      new PaintSelector(paintMeshOf(part.geometry), map),
-    );
+    const geometry = overlayOf(new PaintSelector(paintMeshOfPart(part), map));
     this.#paint.set(part.id, { map, geometry });
     return geometry;
   }

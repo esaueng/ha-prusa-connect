@@ -292,6 +292,7 @@
   "slicer.paint.hint": "Tažením po objektu malujete. Tažením po podložce otáčíte pohledem.",
   "slicer.paint.hintFill": "Kliknutím na plochu objektu vyplníte ji i okolní plochy.",
   "slicer.paint.clear": "Smazat malování",
+  "slicer.paint.tooLong": "Tah by udělal malování jednoho trojúhelníku delší, než server přijme, a proto nebyl uložen. Malujte větším štětcem nebo méně.",
   "slicer.plate.layer": "Výška vrstvy",
   "slicer.plate.more": "Další",
   "slicer.plate.moreWalls": "O jednu stěnu více",

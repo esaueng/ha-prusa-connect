@@ -292,6 +292,7 @@
   "slicer.paint.hint": "Drag on an object to paint it. Drag on the bed to turn the view.",
   "slicer.paint.hintFill": "Click a face of an object to fill it and the faces around it.",
   "slicer.paint.clear": "Clear the painting",
+  "slicer.paint.tooLong": "The stroke would make the painting of one triangle longer than the server takes, so it was not kept. Paint with a larger brush, or paint less.",
   "slicer.plate.layer": "Layer height",
   "slicer.plate.more": "More",
   "slicer.plate.moreWalls": "One wall more",
