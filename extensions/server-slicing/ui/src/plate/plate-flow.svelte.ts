@@ -68,6 +68,12 @@ export interface PlateInput {
    * change to a part moves on, however small.
    */
   readonly meshKey: string;
+  /**
+   * Names the pictures the project carries for the printer, by their sizes
+   * and formats. A preset that asks for others needs a new project, though
+   * the parts are the same.
+   */
+  readonly pictures?: string;
   /** The file the plate came from, for the name of the saved files. */
   readonly name: string;
   /** The placed parts, for Save STL. */
@@ -154,8 +160,12 @@ export class PlateFlow {
   #current = $state.raw<
     { signature: string; job: Job; kind: SliceKind } | undefined
   >(undefined);
+  /** The job a cancel was sent for, so it is sent once for each job. */
+  #canceled: string | undefined;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
-  #savedProject: { meshKey: string; storage: string; path: string } | undefined;
+  #savedProject:
+    | { meshKey: string; pictures: string; storage: string; path: string }
+    | undefined;
   readonly #api: PrepareApi;
   readonly #signal: AbortSignal;
   readonly #pollMs: number;
@@ -199,7 +209,13 @@ export class PlateFlow {
    */
   async cancel(): Promise<void> {
     const current = this.#current;
-    if (!current || ENDED.has(current.job.state)) return;
+    if (
+      !current ||
+      ENDED.has(current.job.state) ||
+      this.#canceled === current.job.id
+    )
+      return;
+    this.#canceled = current.job.id;
     try {
       const job = await this.#api.cancel(current.job.id, this.#signal);
       if (this.#current?.job.id === job.id)
@@ -500,7 +516,12 @@ export class PlateFlow {
 
   async #projectPath(input: PlateInput, send: Send): Promise<string> {
     const saved = this.#savedProject;
-    if (saved?.storage === input.storage && saved.meshKey === input.meshKey)
+    const pictures = input.pictures ?? '';
+    if (
+      saved?.storage === input.storage &&
+      saved.meshKey === input.meshKey &&
+      saved.pictures === pictures
+    )
       return saved.path;
 
     send.guard();
@@ -515,6 +536,7 @@ export class PlateFlow {
     );
     this.#savedProject = {
       meshKey: input.meshKey,
+      pictures,
       storage: input.storage,
       path,
     };
@@ -562,8 +584,14 @@ export class PlateFlow {
     } catch (thrown) {
       // A job the page stops following is stopped on the server too, so it
       // holds no worker for a plate that is gone.
-      if (!ENDED.has(job.state) && !this.#signal.aborted)
+      if (
+        !ENDED.has(job.state) &&
+        !this.#signal.aborted &&
+        this.#canceled !== job.id
+      ) {
+        this.#canceled = job.id;
         void this.#api.cancel(job.id, this.#signal).catch(() => undefined);
+      }
       throw thrown;
     } finally {
       this.#current = undefined;

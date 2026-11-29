@@ -883,3 +883,28 @@ describe('following a job while it slices', () => {
     expect(api.cancel).not.toHaveBeenCalled();
   });
 });
+
+describe('the project a slice uploads', () => {
+  it('is written again when the printer asks for other pictures, for the same parts', async () => {
+    const api = recording();
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const coreOne = {
+      ...inputOf(50),
+      pictures: '[{"width":16,"height":16,"format":"qoi"}]',
+    };
+    await flow.slice(coreOne);
+    // Another printer preset with the same plate: other presets, other
+    // pictures.
+    await flow.slice({
+      ...coreOne,
+      presets: { ...SELECTION, printer: 'vendor:Original Prusa MK4S' },
+      pictures: '[{"width":440,"height":240,"format":"qoi"}]',
+    });
+    expect(api.save).toHaveBeenCalledTimes(2);
+    // The same pictures again reuse the project.
+    await flow.slice({ ...coreOne, overrides: { perimeters: '3' } });
+    expect(api.save).toHaveBeenCalledTimes(3);
+    await flow.slice({ ...coreOne, overrides: { perimeters: '4' } });
+    expect(api.save).toHaveBeenCalledTimes(3);
+  });
+});

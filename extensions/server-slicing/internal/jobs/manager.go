@@ -615,6 +615,15 @@ func (m *Manager) Cancel(id, by string, all bool) (Job, error) {
 		return copied, refuse(CodeFinished, "the job has finished already")
 	}
 
+	// A job asked to stop already stays as it is: a second cancel changes
+	// nothing, wakes no reader and writes nothing.
+	if m.canceled[id] {
+		copied := *job
+		m.mu.Unlock()
+
+		return copied, nil
+	}
+
 	if cancel, running := m.cancels[id]; running {
 		m.canceled[id] = true
 		job.Step = "stopping the slicer"
