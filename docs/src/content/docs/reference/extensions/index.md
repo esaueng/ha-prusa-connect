@@ -31,6 +31,6 @@ Each page below says what the extension adds to the app, what it needs from the 
 - **[Parts](./parts.md)** 0.3.8. A private catalogue of parts, with folders, versions of their files, comments and printing.
 - **[Server slicing](./server-slicing.md)** 0.11.0. Slices 3MF projects and STL models into G-code on this server with the PrusaSlicer command line.
 - **[Print queue](./simple-queue.md)** 0.1.1. A queue of print files for each printer. The next file starts when the bed is clear.
-- **[3MF projects](./threemf.md)** 0.1.14. Shows a 3MF project on the page of its file, with its beds, objects and settings, and reads 3MF files for the server.
+- **[3MF projects](./threemf.md)** 0.1.15. Shows a 3MF project on the page of its file, with its beds, objects and settings, and reads 3MF files for the server.
 
 <!-- end generated -->
