@@ -92,6 +92,69 @@ func TestTheRealSlicerPrintsThePaintOfAPlate(t *testing.T) {
 	if hits, all := inStrip("Unseamed", 160); all == 0 || hits > all/10 {
 		t.Errorf("%d of %d seams of the block with no paint are on the strip, and the seam goes elsewhere", hits, all)
 	}
+
+	pagePaint(t, r)
+}
+
+// pagePaint slices the painted plate the Slicing page wrote with its own
+// brush (ui/src/plate/plate-paint.svelte.test.ts): a sphere of 6 mm under the
+// right arm of a tee, whose triangles the brush split, and a sphere of 4 mm on
+// the middle of a block's side.
+func pagePaint(t *testing.T, r rig) {
+	t.Helper()
+
+	page, err := os.ReadFile(filepath.Join("ui", "src", "plate", "testdata", "plate-paint.3mf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	written := sliceWithPlate(t, r, "page-paint", page)
+	paths := toolpaths(written)
+	seams := seamsOf(written)
+
+	for name, held := range paths {
+		t.Logf("page %s: support %.0f mm at X %.1f to %.1f, %d seams", name, held.extruded["Support material"],
+			held.kindMinX["Support material"], held.kindMaxX["Support material"], len(seams[name]))
+	}
+
+	// The tee stands at X 20 to 60, its stem at 35 to 45 and its right arm at
+	// 45 to 60. The brush is round, 6 mm across from X 53.
+	painted, plain := paths["Painted"], paths["Unpainted"]
+
+	switch {
+	case painted.extruded["Support material"] <= 0:
+		t.Error("the support enforcer the page painted made no support")
+	case painted.kindMinX["Support material"] < 40 || painted.kindMaxX["Support material"] > 63:
+		t.Errorf("the support the page painted prints at X %.1f to %.1f, and the brush is at 47 to 59",
+			painted.kindMinX["Support material"], painted.kindMaxX["Support material"])
+	case plain.extruded["Support material"] > 0:
+		t.Errorf("the tee the page left unpainted has %.0f mm of support", plain.extruded["Support material"])
+	}
+
+	// The brush is on the side at X 160, from Y 96 to 104 and Z 1 to 9.
+	count := func(name string, x float64) (int, int) {
+		hits := 0
+
+		for _, seam := range seams[name] {
+			if seam[0] > x-0.6 && seam[0] < x+0.6 && seam[1] > 95 && seam[1] < 105 {
+				hits++
+			}
+		}
+
+		return hits, len(seams[name])
+	}
+
+	seamed, seamedAll := count("Seamed", 160)
+	unseamed, unseamedAll := count("Unseamed", 190)
+	t.Logf("page seams on the brush: Seamed %d of %d, Unseamed %d of %d", seamed, seamedAll, unseamed, unseamedAll)
+
+	if hits, all := seamed, seamedAll; all == 0 || hits < all*3/4 {
+		t.Errorf("%d of %d seams of the block the page painted are on the brush", hits, all)
+	}
+
+	if hits, all := unseamed, unseamedAll; all == 0 || hits > all/10 {
+		t.Errorf("%d of %d seams of the block the page left unpainted are on the same place", hits, all)
+	}
 }
 
 // paintedPlate is two tees with automatic supports off, one painted with a

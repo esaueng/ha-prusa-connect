@@ -7,6 +7,7 @@
 // profile, which wins over one (ADR-20261129-rt6).
 import { Matrix4, Vector3, type BufferGeometry } from 'three';
 
+import { painted, type PartPaint } from './paint';
 import { type Part, type Settings, worldMatrix } from './part';
 import { writeZip, type ZipEntry } from './zip-writer';
 
@@ -27,6 +28,8 @@ export interface ProjectVolume {
   /** The first and the last triangle of the mesh the volume takes; all when unset. */
   readonly triangles?: readonly [number, number];
   readonly settings: Settings;
+  /** The painting of the mesh's triangles, by their place in the mesh. */
+  readonly paint?: PartPaint;
 }
 
 /** One object: its volumes, the model part first, and where it stands. */
@@ -184,8 +187,13 @@ const writeVolume = (
     const c = corner(mirrored ? at + 1 : at + 2);
     // A triangle whose corners meet has no area, and PrusaSlicer drops it.
     if (a === b || b === c || a === c) continue;
+    const supports = volume.paint?.supports.get(at / 3);
+    const seam = volume.paint?.seam.get(at / 3);
     triangles.add(
-      `<triangle v1="${String(a)}" v2="${String(b)}" v3="${String(c)}"/>`,
+      `<triangle v1="${String(a)}" v2="${String(b)}" v3="${String(c)}"` +
+        (supports ? ` slic3rpe:custom_supports="${supports}"` : '') +
+        (seam ? ` slic3rpe:custom_seam="${seam}"` : '') +
+        '/>',
     );
     written += 1;
   }
@@ -209,6 +217,9 @@ export const writeProject = async (
     '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n',
   ];
   const build: string[] = [];
+  const paint = objects.flatMap((object) =>
+    object.volumes.map((volume) => volume.paint),
+  );
 
   model.add(
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -219,6 +230,14 @@ export const writeProject = async (
       // it keeps each object whole and its build transform as it is.
       ' <metadata name="slic3rpe:Version3mf">1</metadata>\n' +
       ` <metadata name="Application">${APPLICATION}</metadata>\n` +
+      // PrusaSlicer refuses a painting of a version newer than it reads, and
+      // writes these for any painting it saves.
+      (paint.some((one) => (one?.supports.size ?? 0) > 0)
+        ? ' <metadata name="slic3rpe:FdmSupportsPaintingVersion">1</metadata>\n'
+        : '') +
+      (paint.some((one) => (one?.seam.size ?? 0) > 0)
+        ? ' <metadata name="slic3rpe:SeamPaintingVersion">1</metadata>\n'
+        : '') +
       ' <resources>\n',
   );
 
@@ -322,6 +341,7 @@ const volumesOf = (part: Part): ProjectVolume[] => {
     type: 'ModelPart',
     geometry: part.geometry,
     settings: solid.settings,
+    ...(painted(part.paint) ? { paint: part.paint } : {}),
     ...(solid.last === undefined
       ? {}
       : { triangles: [solid.first, solid.last] as const }),

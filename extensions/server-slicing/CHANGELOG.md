@@ -9,6 +9,7 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - A plate keeps the support and seam painting of its objects when it is sliced, and PrusaSlicer prints the supports and seams painted on it. A job whose painting PrusaSlicer would misread fails with `server-slicing/NOT_A_PROJECT`, and the message names the object and the triangle.
+- A PrusaSlicer project opened on the Slicing page keeps the support and seam painting of its objects through moving, turning, scaling and Undo, and the plate is sliced with it.
 
 ## 0.13.0 - 2026-11-29
 

@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Vector3, type Matrix4 } from 'three';
 
+import type { PartPaint } from '../../plate/paint';
 import type { ModifierType, Settings } from '../../plate/part';
 
 import { threeMFReader } from './import-3mf';
@@ -43,6 +44,11 @@ export interface MeshPart {
    * `modifiers` by its place in that list.
    */
   order?: readonly ImportedVolume[];
+  /**
+   * The support and seam painting a project put on the mesh's triangles, by
+   * their place in `geometry`, before `transform`.
+   */
+  paint?: PartPaint;
 }
 
 /** One volume of an imported object, as its place in `solids` or `modifiers`. */

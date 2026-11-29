@@ -1,5 +1,8 @@
 import { BufferAttribute, BufferGeometry, Matrix4 } from 'three';
 
+import { decodePaint } from '../../plate/paint-codec';
+import { painted, type PartPaint } from '../../plate/paint';
+
 import {
   MAX_COORDINATE_MM,
   MAX_TRIANGLES,
@@ -119,7 +122,18 @@ const packagePath = (base: string, target: string): string => {
 interface ReadObject {
   geometry: BufferGeometry | null;
   modifiers: ImportedModifier[];
+  /** The painting of the printed triangles, by their place in `geometry`. */
+  paint?: PartPaint;
 }
+
+/**
+ * The attributes PrusaSlicer writes support and seam painting in. Its reader
+ * takes them by the name as written, prefix and all.
+ */
+const PAINT_ATTRIBUTES = [
+  ['supports', 'slic3rpe:custom_supports'],
+  ['seam', 'slic3rpe:custom_seam'],
+] as const;
 
 interface Model {
   unit: number;
@@ -237,7 +251,7 @@ class ThreeMFReader {
       read = readMesh(mesh, triangles, model.unit, selection);
       model.meshes.set(id, read);
     }
-    const { geometry, modifiers } = read;
+    const { geometry, modifiers, paint } = read;
     if (!geometry) {
       // An object of modifiers alone prints nothing, so they go with it.
       for (const modifier of modifiers) modifier.geometry.dispose();
@@ -273,6 +287,7 @@ class ThreeMFReader {
       ...(object?.name ? { name: object.name } : {}),
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
       ...(modifiers.length > 0 ? { modifiers } : {}),
+      ...(paint ? { paint } : {}),
       ...(keepSolids ? { solids } : {}),
       ...(object && (keepSolids || modifiers.length > 0)
         ? {
@@ -448,8 +463,18 @@ const readMesh = (
   at = 0;
   let next = 0;
   let triangleIndex = 0;
+  // The painting PrusaSlicer reads, of the printed triangles alone; one that
+  // does not read is left off, as the server would refuse it.
+  const supports = new Map<number, string>();
+  const seam = new Map<number, string>();
+  const paintMaps = { supports, seam };
   for (const triangle of children(triangles, 'triangle')) {
     const printable = !selection || selection.mask[triangleIndex] === 1;
+    if (printable && triangle.attributes.length > 3)
+      for (const [tool, name] of PAINT_ATTRIBUTES) {
+        const text = triangle.getAttribute(name);
+        if (text && decodePaint(text)) paintMaps[tool].set(at / 3, text);
+      }
     for (const corner of ['v1', 'v2', 'v3']) {
       const vertex = idOf(triangle, corner);
       if (vertex >= vertexCount) throw invalid('missing triangle vertex');
@@ -479,6 +504,7 @@ const readMesh = (
         : [],
   );
   if (kept === 0) return { geometry: null, modifiers };
+  const paint = painted(paintMaps) ? paintMaps : undefined;
 
   if (kept !== triangleCount) {
     // Use only the vertices of printable triangles so dropped volumes cannot
@@ -493,6 +519,7 @@ const readMesh = (
         new BufferAttribute(compact, 3),
       ),
       modifiers,
+      ...(paint ? { paint } : {}),
     };
   }
 
@@ -501,6 +528,7 @@ const readMesh = (
       .setAttribute('position', new BufferAttribute(position, 3))
       .setIndex(new BufferAttribute(index, 1)),
     modifiers,
+    ...(paint ? { paint } : {}),
   };
 };
 
