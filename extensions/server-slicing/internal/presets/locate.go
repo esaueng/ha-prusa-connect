@@ -152,8 +152,8 @@ func (l *Library) Bundle(ctx context.Context, binary string, args []string) (*Bu
 }
 
 // unpacked answers the bundle of an AppImage, unpacked once. The folder is
-// named by the AppImage's path, size and time, so an AppImage replaced at
-// the same path is unpacked again. It is unpacked into a folder of its own
+// named by the AppImage's path, size, times and inode, so an AppImage
+// replaced at the same path is unpacked again. It is unpacked into a folder of its own
 // and renamed into place whole, so no request reads half of it.
 func (l *Library) unpacked(ctx context.Context, binary string) (string, error) {
 	info, err := os.Stat(binary)
@@ -161,7 +161,11 @@ func (l *Library) unpacked(ctx context.Context, binary string) (string, error) {
 		return "", fmt.Errorf("%w: %w", ErrNoBundle, err)
 	}
 
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d", binary, info.Size(), info.ModTime().UnixNano()))
+	// The inode and the change time tell apart a file replaced at the same
+	// path with the same size and modification time.
+	inode, changed := identity(info)
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d\x00%d\x00%d",
+		binary, info.Size(), info.ModTime().UnixNano(), inode, changed))
 	dir := filepath.Join(l.Dir, hex.EncodeToString(sum[:8]))
 
 	if path, found := extracted(dir); found {

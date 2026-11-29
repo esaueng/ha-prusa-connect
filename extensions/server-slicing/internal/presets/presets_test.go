@@ -635,3 +635,58 @@ func TestRequestsAtOnceUnpackAnAppImageOnce(t *testing.T) {
 		t.Errorf("the AppImage ran %d times for %d requests at once, and once unpacks it", n, requests)
 	}
 }
+
+// An AppImage replaced by one of the same size, with its modification time
+// set back, kept the bundle of the one it replaced.
+func TestAnAppImageReplacedWithTheSameSizeAndTimeIsUnpackedAgain(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in AppImage is a shell script")
+	}
+
+	dir := t.TempDir()
+	library := &presets.Library{Dir: filepath.Join(dir, "bundles")}
+	binary, _ := appImage(t, dir, "1.0.0", "0")
+
+	before, err := os.Stat(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := library.Bundle(t.Context(), binary, []string{"--appimage-extract-and-run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The new release is written beside the old one and renamed over it,
+	// as an installer does, with the old time set on it.
+	// A folder whose path is as long, so the stand-in is as large.
+	next, _ := appImage(t, t.TempDir(), "2.0.0", "0")
+	if err = os.Chtimes(next, before.ModTime(), before.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Rename(next, binary); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.Stat(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("the stand-in changed its size or time: %d %v, %d %v",
+			before.Size(), before.ModTime(), after.Size(), after.ModTime())
+	}
+
+	second, err := library.Bundle(t.Context(), binary, []string{"--appimage-extract-and-run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first.Version != "1.0.0" || second.Version != "2.0.0" {
+		t.Fatalf("the bundles are %s and %s, and the AppImage was replaced by 2.0.0", first.Version, second.Version)
+	}
+}
