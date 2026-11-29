@@ -351,6 +351,7 @@
   "slicer.plate.notice.cutRefused.open": "The object's mesh is not closed, so it cannot be cut.",
   "slicer.plate.notice.cutRefused.missed": "The plane does not cut the object, so nothing was cut.",
   "slicer.plate.notice.cutRefused.uncapped": "The cut face could not be closed, so nothing was cut.",
+  "slicer.plate.notice.cutRefused.unsound": "The cut would leave a part that is not a clean solid, so nothing was cut.",
   "slicer.plate.notice.cutRefused.noPart": "Select one object to cut.",
   "slicer.plate.notice.splitObjects": "{count, plural, one {Split into # object} other {Split into # objects}}",
   "slicer.plate.notice.splitParts": "{count, plural, one {Split into # part} other {Split into # parts}}",
