@@ -106,6 +106,13 @@ describe('the printer preset of a printer', () => {
     expect(
       autoPrinterPreset(xlOf(heads([0, 1, 2, 3, 4])), presets),
     ).toBeUndefined();
+    // Five tools, the four after tool 0 disabled: still an XL of five.
+    const disabled = heads([0, 1, 2, 3, 4]);
+    for (const tool of [1, 2, 3, 4])
+      disabled[`/tools/${String(tool)}/enabled`] = false;
+    expect(autoPrinterPreset(xlOf(disabled), presets)).toBeUndefined();
+    // The same XL of one tool is matched.
+    expect(autoPrinterPreset(xlOf(heads([0])), presets)).toBe(XL);
     // One tool, but not tool 0.
     expect(autoPrinterPreset(xlOf(heads([1])), presets)).toBeUndefined();
     // No tool reported.

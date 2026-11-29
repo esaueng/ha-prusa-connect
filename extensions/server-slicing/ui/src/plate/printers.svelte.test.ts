@@ -35,7 +35,7 @@ describe('a printer in the picker', () => {
       material: 'PETG',
       bed: { min_x: 0, min_y: 0, max_x: 250, max_y: 210, height: 220 },
       mayPrint: true,
-      nozzles: [{ tool: 0, mm: 0.4, highFlow: true }],
+      nozzle: { mm: 0.4, highFlow: true },
     });
   });
 

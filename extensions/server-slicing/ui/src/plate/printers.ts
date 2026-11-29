@@ -32,17 +32,15 @@ export interface PrinterChoice {
   /** The printer takes prints and this person may start one. */
   readonly mayPrint: boolean;
   /**
-   * The nozzle of each tool the printer reports, in order of the tool's
-   * number: its diameter in mm and whether it is a high-flow one, each when
-   * the printer says.
+   * The nozzle of the printer's one tool: its diameter in mm and whether it
+   * is a high-flow one, each when the printer says. Undefined for a printer
+   * that reports more than one tool, a disabled one too, or no tool 0.
    */
-  readonly nozzles: readonly ToolNozzle[];
+  readonly nozzle: ToolNozzle | undefined;
 }
 
-/** What a printer reports about the nozzle of one tool. */
+/** What a printer reports about the nozzle of a tool. */
 export interface ToolNozzle {
-  /** The tool's number, from 0. A printer may leave a number out. */
-  readonly tool: number;
   readonly mm: number | undefined;
   readonly highFlow: boolean | undefined;
 }
@@ -50,12 +48,29 @@ export interface ToolNozzle {
 /** The fleet's rows carry no live telemetry, so material is read from the snapshot. */
 const SNAPSHOT_ONLY = { value: (): undefined => undefined };
 
+/** A path of one tool's tree, as `toolsOf` reads it, with the tool's number. */
+const TOOL_PATH = /^\/tools\/(0|[1-9]\d*)\//u;
+
+/**
+ * The nozzle of a printer of one tool. The tools are counted before the
+ * disabled ones are left out, so an XL whose other tools are disabled is
+ * still a printer of several tools.
+ */
+const oneNozzleOf = (device: Device): ToolNozzle | undefined => {
+  const reported = new Set(
+    Object.keys(device.state).flatMap((path) => {
+      const tool = TOOL_PATH.exec(path)?.[1];
+      return tool === undefined ? [] : [tool];
+    }),
+  );
+  if (reported.size !== 1 || !reported.has('0')) return undefined;
+  const tool = toolsOf(SNAPSHOT_ONLY, device).find((one) => one.index === 0);
+  return tool
+    ? { mm: tool.features.diameter, highFlow: tool.features.highFlow }
+    : undefined;
+};
+
 export const printerChoiceOf = (device: Device): PrinterChoice => {
-  const nozzles = toolsOf(SNAPSHOT_ONLY, device).map((tool) => ({
-    tool: tool.index,
-    mm: tool.features.diameter,
-    highFlow: tool.features.highFlow,
-  }));
   const state = device.connected
     ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
@@ -84,7 +99,7 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
     mayPrint:
       (device.capabilities ?? []).includes(START_PRINT_VERB) &&
       (device.verbs ?? []).includes(START_PRINT_VERB),
-    nozzles,
+    nozzle: oneNozzleOf(device),
   };
 };
 

@@ -52,28 +52,19 @@ const nearly = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
 
 /**
  * The printer preset of a printer of the fleet, when one is certain: the
- * printer reports one tool, tool 0, with the diameter of its nozzle and
- * whether it is a high-flow one, and one vendor preset of a single extruder
- * of its model has that nozzle. A printer of several tools, such as an XL,
- * is never matched: the person chooses, because the tools it reports need
- * not be the extruders of a preset. Between a model and its input-shaper
+ * printer has one tool, and says the diameter of its nozzle and whether it is
+ * a high-flow one, and one vendor preset of a single extruder of its model
+ * has that nozzle. A printer that reports more than one tool, such as an XL,
+ * is never matched: the person chooses. Between a model and its input-shaper
  * model the input-shaper one is taken, as current firmware runs it.
  */
 export const autoPrinterPreset = (
   printer: PrinterChoice | undefined,
   presets: readonly PrinterPreset[],
 ): string | undefined => {
-  const [nozzle, ...more] = printer?.nozzles ?? [];
-  if (
-    !printer ||
-    !nozzle ||
-    more.length > 0 ||
-    nozzle.tool !== 0 ||
-    nozzle.mm === undefined ||
-    nozzle.highFlow === undefined
-  )
-    return undefined;
-  const { mm, highFlow } = nozzle;
+  if (!printer?.nozzle) return undefined;
+  const { mm, highFlow } = printer.nozzle;
+  if (mm === undefined || highFlow === undefined) return undefined;
   const model = normal(printer.model);
   if (model === '') return undefined;
   const fits = presets.filter(
