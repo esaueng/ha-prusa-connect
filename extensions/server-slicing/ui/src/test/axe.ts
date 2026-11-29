@@ -18,7 +18,9 @@ export const expectNoViolations = async (
     document
       .getAnimations()
       .filter((animation) => animation instanceof CSSTransition)
-      .map((animation) => animation.finished),
+      // A transition the page cancels, as a control re-renders, rejects
+      // its `finished`; it has stopped all the same.
+      .map((animation) => animation.finished.catch(() => undefined)),
   );
   const { violations } = await axe.run(element, {
     rules: {
