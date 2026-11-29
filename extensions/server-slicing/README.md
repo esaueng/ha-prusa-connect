@@ -425,8 +425,18 @@ G-code, so the storage must take `.3mf` files. **Save STL** lists the
 storages that take `.stl` files. Each object of the plate is one object of the project, and the
 G-code labels each with `M486`, so a printer can cancel one object.
 
-A plate holds files up to 20 MiB each and 300,000 triangles in all, copies
-included. A 3MF archive can expand to 64 MiB.
+A plate holds 2,500,000 triangles in all, copies included. An STL file may
+be up to 128 MiB, which a binary STL of that many triangles fits in. A 3MF or
+a STEP file may be up to 20 MiB and bring 300,000 triangles, because the
+browser reads it whole as text or meshes it first. A 3MF archive can expand
+to 64 MiB.
+
+A large model stays quick to work with. Each part's triangles are sorted
+into a tree of boxes the first time the pointer passes over it. A hover, a
+press or a brush stroke then tests a few dozen triangles instead of every
+one.
+Writing the project for a slice pauses after every 20,000 triangles and
+every megabyte it compresses, so the view keeps drawing while it writes.
 
 #### STEP files
 

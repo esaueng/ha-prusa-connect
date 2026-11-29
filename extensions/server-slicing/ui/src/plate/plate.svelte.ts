@@ -7,7 +7,7 @@
 import { Matrix3, Matrix4, Vector3, type BufferGeometry } from 'three';
 
 import type { STLBed } from '../api';
-import { MAX_TRIANGLES } from '../views/prepare-panel/import-limits';
+import { MAX_PLATE_TRIANGLES } from '../views/prepare-panel/import-limits';
 import {
   combineParts,
   type ImportedMesh,
@@ -472,7 +472,7 @@ export class Plate {
         ),
       0,
     );
-    if (this.triangles + incoming > MAX_TRIANGLES) {
+    if (this.triangles + incoming > MAX_PLATE_TRIANGLES) {
       for (const part of imported.parts) {
         part.geometry.dispose();
         for (const modifier of part.modifiers ?? [])
@@ -696,7 +696,7 @@ export class Plate {
     )
       return undefined;
     const geometry = shapeGeometry(shape);
-    if (this.triangles + triangleCount(geometry) > MAX_TRIANGLES)
+    if (this.triangles + triangleCount(geometry) > MAX_PLATE_TRIANGLES)
       return undefined;
     const modifier: Modifier = {
       id: `modifier-${String(this.#nextModifier++)}`,
@@ -958,7 +958,7 @@ export class Plate {
     );
     if (
       this.triangles - partTriangles(part) + incoming + modifierTriangles >
-      MAX_TRIANGLES
+      MAX_PLATE_TRIANGLES
     )
       return { kind: 'refused', reason: 'tooManyTriangles' };
 
@@ -1312,7 +1312,8 @@ export class Plate {
       (total, part) => total + partTriangles(part),
       0,
     );
-    if (this.triangles + incoming > MAX_TRIANGLES) return 'tooManyTriangles';
+    if (this.triangles + incoming > MAX_PLATE_TRIANGLES)
+      return 'tooManyTriangles';
 
     const bed = this.#bedOf();
     if (!bed) return 'noRoom';

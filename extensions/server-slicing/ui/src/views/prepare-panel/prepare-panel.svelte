@@ -9,6 +9,8 @@
   import {
     describeFault,
     type FaultText,
+    formatBytes,
+    formatNumber,
     type MessageParams,
   } from '@prusa/connect-ui/i18n';
   import {
@@ -109,7 +111,13 @@
   import { TransformPanel } from '../transform-panel';
   import { WorkspaceMode, type WorkspaceView } from '../workspace-mode';
   import { importFaultKey } from './import-faults';
-  import { ModelReadError } from './import-limits';
+  import {
+    MAX_PLATE_TRIANGLES,
+    MAX_TRIANGLES,
+    maxBytesOf,
+    maxTrianglesOf,
+    ModelReadError,
+  } from './import-limits';
   import {
     STEP_TOLERANCE_MM,
     StepError,
@@ -739,7 +747,7 @@
           faults.push(
             t('slicer.plate.fileFault', {
               file: loaded.name,
-              reason: t('slicer.plate.notice.tooManyTriangles'),
+              reason: t('slicer.plate.notice.tooManyTriangles', plateLimit),
             }),
           );
           continue;
@@ -774,7 +782,7 @@
           });
       } catch (error) {
         if (closed()) return;
-        const reason = reasonOf(error, reading);
+        const reason = reasonOf(error, reading, name);
         faults.push(
           name ? t('slicer.plate.fileFault', { file: name, reason }) : reason,
         );
@@ -789,7 +797,10 @@
 
   const isStep = (name: string): boolean => /\.(?:step|stp)$/iu.test(name);
 
-  const reasonOf = (error: unknown, reading: boolean): string => {
+  /** The plate's triangle limit, as the notices that name it take it. */
+  const plateLimit = { count: formatNumber(MAX_PLATE_TRIANGLES) };
+
+  const reasonOf = (error: unknown, reading: boolean, name: string): string => {
     if (error instanceof StepError)
       return error.reason === 'empty'
         ? t('slicer.prepare.noSolids')
@@ -799,13 +810,16 @@
         error.reason === 'time'
           ? 'slicer.prepare.tooSlow'
           : 'slicer.prepare.tooDense',
+        { count: formatNumber(MAX_TRIANGLES) },
       );
-    return t(
-      importFaultKey(error, reading),
-      error instanceof ModelReadError && error.format
+    return t(importFaultKey(error, reading), {
+      ...(error instanceof ModelReadError && error.format
         ? { format: error.format }
-        : {},
-    );
+        : {}),
+      // A limit names the bound of this file's own format.
+      size: formatBytes(maxBytesOf(name)),
+      count: formatNumber(maxTrianglesOf(name)),
+    });
   };
 
   /**
@@ -881,7 +895,7 @@
           outcome.reason === 'tooManyTriangles'
             ? 'slicer.plate.notice.tooManyTriangles'
             : `slicer.plate.notice.cutRefused.${outcome.reason}`,
-        params: {},
+        params: outcome.reason === 'tooManyTriangles' ? plateLimit : {},
       };
     else if (outcome.unpainted > 0)
       notice = {
@@ -916,7 +930,10 @@
     if (added === 'noRoom')
       notice = { key: 'slicer.plate.notice.noRoom', params: {} };
     else if (added === 'tooManyTriangles')
-      notice = { key: 'slicer.plate.notice.tooManyTriangles', params: {} };
+      notice = {
+        key: 'slicer.plate.notice.tooManyTriangles',
+        params: plateLimit,
+      };
     else if (added > 0)
       notice = { key: 'slicer.plate.notice.copied', params: { count: added } };
   };

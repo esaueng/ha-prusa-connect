@@ -4,6 +4,17 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.20.0 - 2026-11-29
+
+### Changed
+
+- The Slicing page takes an STL of up to 2,500,000 triangles and 128 MiB, and a plate of that many triangles in all. A 3MF or a STEP file keeps its bound of 300,000 triangles and 20 MiB.
+
+### Fixed
+
+- On a model of two million triangles, a hover, a press and a brush stroke answered in about 50 ms each, and 180 ms for a stroke step. They now answer in under a millisecond.
+- Slicing a large plate held the page for up to a second and a half while it wrote the project. The view now keeps drawing while the project is written.
+
 ## 0.19.0 - 2026-11-29
 
 ### Added

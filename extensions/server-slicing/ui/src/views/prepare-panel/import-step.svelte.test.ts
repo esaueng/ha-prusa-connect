@@ -6,6 +6,8 @@ import type { BufferGeometry } from 'three';
 import * as glue from 'remus-wasm-io/glue';
 import initRemus from 'remus-wasm-io/remus_wasm_io_bg.wasm?init';
 
+import { formatBytes } from '@prusa/connect-ui/i18n';
+
 import { t } from '../../test/fakes';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
 import {
@@ -329,14 +331,14 @@ describe('a STEP file on the build plate', () => {
   });
 
   it('names the size limit for a STEP file over it, and for one from Storage', async () => {
-    const limit = /The file is larger than 20 MiB\./u;
+    const limit = `The file is larger than ${formatBytes(MAX_MODEL_BYTES)}.`;
     const huge = new File(
       [new Uint8Array(MAX_MODEL_BYTES + 1)],
       'huge-assembly.step',
     );
     const screen = await render(PreparePanel, { props: workspace() });
     await pick(screen.container, huge);
-    await expect.element(page.getByText(limit)).toBeVisible();
+    await expect.element(page.getByText(limit, { exact: false })).toBeVisible();
     await screen.unmount();
 
     // The Storage read stops at the limit, before the file is whole.
@@ -351,7 +353,7 @@ describe('a STEP file on the build plate', () => {
         'local:huge.step',
       ),
     });
-    await expect.element(page.getByText(limit)).toBeVisible();
+    await expect.element(page.getByText(limit, { exact: false })).toBeVisible();
   });
 
   it('adds a STEP file from Storage that ends after a dropped one, and stops no worker early', async () => {
@@ -578,7 +580,11 @@ describe('what the re-check of the rebase found', () => {
       ),
     });
     await expect
-      .element(page.getByText(/^huge\.step: The file is larger than 20 MiB\./u))
+      .element(
+        page.getByText(
+          `huge.step: The file is larger than ${formatBytes(MAX_MODEL_BYTES)}.`,
+        ),
+      )
       .toBeVisible();
     await expect
       .element(page.getByLabelText('STEP mesh (mm)', { exact: true }))
