@@ -32,14 +32,17 @@ export interface PrinterChoice {
   /** The printer takes prints and this person may start one. */
   readonly mayPrint: boolean;
   /**
-   * The nozzle of each tool the printer reports, in order: its diameter in
-   * mm and whether it is a high-flow one, each when the printer says.
+   * The nozzle of each tool the printer reports, in order of the tool's
+   * number: its diameter in mm and whether it is a high-flow one, each when
+   * the printer says.
    */
   readonly nozzles: readonly ToolNozzle[];
 }
 
 /** What a printer reports about the nozzle of one tool. */
 export interface ToolNozzle {
+  /** The tool's number, from 0. A printer may leave a number out. */
+  readonly tool: number;
   readonly mm: number | undefined;
   readonly highFlow: boolean | undefined;
 }
@@ -49,6 +52,7 @@ const SNAPSHOT_ONLY = { value: (): undefined => undefined };
 
 export const printerChoiceOf = (device: Device): PrinterChoice => {
   const nozzles = toolsOf(SNAPSHOT_ONLY, device).map((tool) => ({
+    tool: tool.index,
     mm: tool.features.diameter,
     highFlow: tool.features.highFlow,
   }));

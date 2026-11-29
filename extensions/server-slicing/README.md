@@ -248,8 +248,10 @@ The settings drawer stands at the right of the plate. It is closed in the
 Simple mode until the print settings button opens it, and open in the other
 modes. The page keeps the mode and whether the drawer is open.
 
-At its top are the three presets. The printer preset is chosen from the model
-and the nozzle the printer reports, and a person may choose another. The print
+At its top are the three presets. For a printer of one tool, the printer
+preset is chosen from the model and the nozzle the printer reports, and a
+person may choose another. For a printer of several tools, such as an XL, the
+person chooses it. The print
 and filament presets list those that fit the printer preset, with the
 person's own presets first. The plate takes the printer preset's bed, and no
 more than the printer's own.

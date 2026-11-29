@@ -18,14 +18,7 @@ import {
   printer,
   xl,
 } from '../views/prepare-panel/prepare-fixtures';
-import {
-  compatibleOf,
-  CORE_ONE,
-  MK4S,
-  presetList,
-  XL,
-  XL5,
-} from '../test/presets';
+import { compatibleOf, CORE_ONE, MK4S, presetList, XL } from '../test/presets';
 
 const choiceOf = (device: Parameters<typeof printerChoicesOf>[0][number]) => {
   const [choice] = printerChoicesOf([device]);
@@ -65,99 +58,65 @@ describe('the printer preset of a printer', () => {
     ).toBe(big.id);
   });
 
-  // An XL mapped to the one-tool XLIS whatever its tools, and a model the
-  // bundle lacks took the first preset of the list.
-  it('matches the tools the printer reports, and chooses nothing it is not sure of', () => {
-    const heads = (count: number): Record<string, number | boolean> => {
+  // A printer of several tools was matched to a preset of as many extruders,
+  // tool by tool in the order reported, though a printer may leave a tool's
+  // number or its high-flow flag out.
+  it('never matches a printer of several tools, and asks instead', () => {
+    const xl2 = {
+      ...presetList.printers[3]!,
+      id: 'vendor:Original Prusa XL 2T Input Shaper 0.4 nozzle',
+      model: 'XL2IS',
+      extruders: 2,
+      nozzles_mm: [0.4, 0.4],
+      high_flows: [false, false],
+    };
+    const presets = [...presetList.printers, xl2];
+    const heads = (
+      tools: readonly number[],
+      flag: (tool: number) => boolean | undefined = () => false,
+    ): Record<string, number | boolean> => {
       const state: Record<string, number | boolean> = {};
-      for (let at = 0; at < count; at += 1) {
-        state[`/tools/${String(at)}/features/nozzle_diameter`] = 0.4;
-        state[`/tools/${String(at)}/features/nozzle_high_flow`] = false;
+      for (const tool of tools) {
+        state[`/tools/${String(tool)}/features/nozzle_diameter`] = 0.4;
+        const highFlow = flag(tool);
+        if (highFlow !== undefined)
+          state[`/tools/${String(tool)}/features/nozzle_high_flow`] = highFlow;
       }
       return state;
     };
-    const fiveTools = printer('five', 'Five', 'IDLE', {
-      model: 'XL',
-      state: { '/state': 'IDLE', ...heads(5) },
-    });
-    expect(autoPrinterPreset(choiceOf(fiveTools), presetList.printers)).toBe(
-      XL5,
-    );
-    // Two tools: the list has no XL of two.
-    const twoTools = printer('two', 'Two', 'IDLE', {
-      model: 'XL',
-      state: { '/state': 'IDLE', ...heads(2) },
-    });
+    const xlOf = (state: Record<string, number | boolean>) =>
+      choiceOf(
+        printer('many', 'Many', 'IDLE', {
+          model: 'XL',
+          state: { '/state': 'IDLE', ...state },
+        }),
+      );
+    // Tools 0 and 2, tool 1 taken off.
+    expect(autoPrinterPreset(xlOf(heads([0, 2])), presets)).toBeUndefined();
+    // Five tools, one of which does not say whether its nozzle is high-flow.
     expect(
-      autoPrinterPreset(choiceOf(twoTools), presetList.printers),
+      autoPrinterPreset(
+        xlOf(
+          heads([0, 1, 2, 3, 4], (tool) => (tool === 3 ? undefined : false)),
+        ),
+        presets,
+      ),
     ).toBeUndefined();
-    // No tool reported: the XL of one tool and of five both fit.
-    const silent = printer('silent', 'Silent', 'IDLE', {
-      model: 'XL',
-      state: { '/state': 'IDLE' },
-    });
+    // Five tools, every one reported.
     expect(
-      autoPrinterPreset(choiceOf(silent), presetList.printers),
+      autoPrinterPreset(xlOf(heads([0, 1, 2, 3, 4])), presets),
     ).toBeUndefined();
+    // One tool, but not tool 0.
+    expect(autoPrinterPreset(xlOf(heads([1])), presets)).toBeUndefined();
+    // No tool reported.
+    expect(autoPrinterPreset(xlOf({}), presets)).toBeUndefined();
     // A model the bundle lacks takes no preset at all.
-    const odd = printer('odd', 'Odd', 'IDLE', { model: 'Voron' });
-    expect(
-      autoPrinterPreset(choiceOf(odd), presetList.printers),
-    ).toBeUndefined();
-    expect(autoPrinterPreset(undefined, presetList.printers)).toBeUndefined();
-  });
-
-  // An XL of a 0.4 and a 0.6 nozzle mapped to a preset of 0.4 on both, as
-  // only the first tool was compared.
-  it('compares the nozzle of every tool, and chooses nothing for a tool it is not told of', () => {
-    const xl2 = (id: string, nozzles: number[]) => ({
-      ...presetList.printers[3]!,
-      id,
-      model: 'XL2IS',
-      extruders: 2,
-      nozzles_mm: nozzles,
-      high_flows: [false, false],
+    const odd = printer('odd', 'Odd', 'IDLE', {
+      model: 'Voron',
+      state: { '/state': 'IDLE', ...heads([0]) },
     });
-    const same = xl2('vendor:XL 2T 0.4', [0.4, 0.4]);
-    const mixed = xl2('vendor:XL 2T 0.4 0.6', [0.4, 0.6]);
-    const tools = (second: number | undefined) =>
-      printer('two', 'Two', 'IDLE', {
-        model: 'XL',
-        state: {
-          '/state': 'IDLE',
-          '/tools/0/features/nozzle_diameter': 0.4,
-          '/tools/0/features/nozzle_high_flow': false,
-          '/tools/1/features/nozzle_high_flow': false,
-          ...(second === undefined
-            ? {}
-            : { '/tools/1/features/nozzle_diameter': second }),
-        },
-      });
-    expect(
-      autoPrinterPreset(choiceOf(tools(0.6)), [...presetList.printers, same]),
-    ).toBeUndefined();
-    expect(
-      autoPrinterPreset(choiceOf(tools(0.6)), [
-        ...presetList.printers,
-        same,
-        mixed,
-      ]),
-    ).toBe(mixed.id);
-    expect(
-      autoPrinterPreset(choiceOf(tools(0.4)), [
-        ...presetList.printers,
-        same,
-        mixed,
-      ]),
-    ).toBe(same.id);
-    // The second tool's nozzle is not reported.
-    expect(
-      autoPrinterPreset(choiceOf(tools(undefined)), [
-        ...presetList.printers,
-        same,
-        mixed,
-      ]),
-    ).toBeUndefined();
+    expect(autoPrinterPreset(choiceOf(odd), presets)).toBeUndefined();
+    expect(autoPrinterPreset(undefined, presets)).toBeUndefined();
   });
 
   it('chooses nothing between a high-flow and a plain nozzle it cannot tell apart', () => {
@@ -174,6 +133,11 @@ describe('the printer preset of a printer', () => {
     });
     expect(
       autoPrinterPreset(choiceOf(unknownFlow), [...presetList.printers, plain]),
+    ).toBeUndefined();
+    // Not told the flag, the printer is not matched even to the one preset
+    // of its nozzle.
+    expect(
+      autoPrinterPreset(choiceOf(unknownFlow), presetList.printers),
     ).toBeUndefined();
     expect(
       autoPrinterPreset(choiceOf(charlie), [...presetList.printers, plain]),

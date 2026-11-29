@@ -8,7 +8,7 @@ What changed in this module, newest first. The top heading is the version
 
 ### Changed
 
-- The print settings of the Slicing page are a drawer at the right of the plate, with PrusaSlicer's Simple, Advanced and Expert modes. The material choice is a printer, a print and a filament preset, and a printer is matched to its printer preset by the model and nozzle it reports.
+- The print settings of the Slicing page are a drawer at the right of the plate, with PrusaSlicer's Simple, Advanced and Expert modes. The material choice is a printer, a print and a filament preset. A printer of one tool is matched to its printer preset by the model and nozzle it reports.
 
 ### Added
 
