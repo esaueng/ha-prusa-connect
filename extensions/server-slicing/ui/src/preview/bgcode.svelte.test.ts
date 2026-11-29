@@ -1,7 +1,7 @@
 // The parts of the binary G-code reader, each against bytes built in the test.
 import { describe, expect, it } from 'vitest';
 
-import { BgcodeError, BgcodeReader } from './bgcode';
+import { BgcodeError, BgcodeReader, crc32 } from './bgcode';
 import { fixtureBytes } from './fixtures';
 import { HeatshrinkError, unheatshrink } from './heatshrink';
 import { MeatPack } from './meatpack';
@@ -39,6 +39,21 @@ describe('heatshrink', () => {
     ]);
     expect(new TextDecoder().decode(unheatshrink(packed, 6, 11, 4))).toBe(
       'ababab',
+    );
+  });
+
+  it('refuses a stream that holds more than its size', () => {
+    const packed = bitsOf([
+      [1, 1],
+      [0x61, 8],
+      [1, 1],
+      [0x62, 8],
+      [1, 1],
+      [0x63, 8],
+    ]);
+    expect(() => unheatshrink(packed, 2, 11, 4)).toThrow(HeatshrinkError);
+    expect(new TextDecoder().decode(unheatshrink(packed, 3, 11, 4))).toBe(
+      'abc',
     );
   });
 
@@ -145,4 +160,106 @@ describe('the binary G-code reader', () => {
     expect(gcode).toContain(';TYPE:External perimeter\n');
     expect(gcode).toContain(';LAYER_CHANGE\n;Z:2\n');
   });
+
+  it('refuses a block whose checksum differs', async () => {
+    const bytes = (await fixtureBytes('cube.bgcode')).slice();
+    const last = bytes.length - 1;
+    bytes[last] = (bytes[last] ?? 0) ^ 0xff;
+    const reader = new BgcodeReader({
+      text: () => undefined,
+      meta: () => undefined,
+    });
+    await expect(reader.push(bytes)).rejects.toThrow(/checksum/u);
+  });
+
+  it('refuses a deflate block that unpacks to more or less than its size', async () => {
+    const bytes = await fixtureBytes('cube.bgcode');
+    const block = deflateBlock(bytes);
+    for (const [change, reason] of [
+      [-1, /more than its size/u],
+      [1, /less than its size/u],
+    ] as const) {
+      const damaged = bytes.slice();
+      const view = new DataView(damaged.buffer);
+      view.setUint32(block.at + 4, block.size + change, true);
+      // The checksum is made again, so only the size is wrong.
+      view.setUint32(
+        block.end,
+        crc32(damaged.subarray(block.at, block.end)),
+        true,
+      );
+      const reader = new BgcodeReader({
+        text: () => undefined,
+        meta: () => undefined,
+      });
+      await expect(reader.push(damaged)).rejects.toThrow(reason);
+    }
+  });
+
+  it('stops inflating at the size a block names', async () => {
+    // One metadata block that names 10 bytes and inflates to 4 MiB.
+    const big = await deflated(new Uint8Array(4 * 1024 * 1024));
+    const header = new Uint8Array(12);
+    const view = new DataView(header.buffer);
+    view.setUint16(0, 0, true);
+    view.setUint16(2, 1, true);
+    view.setUint32(4, 10, true);
+    view.setUint32(8, big.length, true);
+    const body = concat(header, new Uint8Array(2), big);
+    const crc = new Uint8Array(4);
+    new DataView(crc.buffer).setUint32(0, crc32(body), true);
+    const file = concat(
+      Uint8Array.from([0x47, 0x43, 0x44, 0x45, 1, 0, 0, 0, 1, 0]),
+      body,
+      crc,
+    );
+    const reader = new BgcodeReader({
+      text: () => undefined,
+      meta: () => undefined,
+    });
+    await expect(reader.push(file)).rejects.toThrow(/more than its size/u);
+  });
+
+  it('knows when MeatPack bytes end inside a character', () => {
+    const decoder = new MeatPack();
+    decoder.decode(Uint8Array.from([0xff, 0xff, 0xfb, 0x5f]));
+    expect(decoder.finished).toBe(false);
+    decoder.decode(Uint8Array.from([0x45]));
+    expect(decoder.finished).toBe(true);
+  });
 });
+
+/** The print metadata block of a file: where it starts, its size, its CRC. */
+const deflateBlock = (
+  bytes: Uint8Array,
+): { at: number; size: number; end: number } => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  let at = 10;
+  for (;;) {
+    const type = view.getUint16(at, true);
+    const compression = view.getUint16(at + 2, true);
+    const size = view.getUint32(at + 4, true);
+    const packed = compression === 0 ? size : view.getUint32(at + 8, true);
+    const head = compression === 0 ? 8 : 12;
+    const end = at + head + (type === 5 ? 6 : 2) + packed;
+    if (compression === 1) return { at, size, end };
+    at = end + 4;
+  }
+};
+
+const deflated = async (bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> =>
+  new Uint8Array(
+    await new Response(
+      new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate')),
+    ).arrayBuffer(),
+  );
+
+const concat = (...parts: Uint8Array[]): Uint8Array<ArrayBuffer> => {
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+};

@@ -2,9 +2,9 @@
 // G-code as text, the way libbgcode writes the format. A file is a 10-byte
 // header and then blocks: metadata, pictures and G-code. Each block is a
 // header, its parameters, its data packed with deflate or heatshrink, and a
-// CRC32 when the header says so. G-code is also encoded with MeatPack. The
-// CRC is not checked: the file came from the server's own storage, and a
-// damaged block fails to unpack.
+// CRC32 when the header says so. G-code is also encoded with MeatPack. A
+// block whose CRC32 differs, or whose data unpacks to any size but the one
+// its header names, stops the read: a damaged file is refused, never drawn.
 import { unheatshrink } from './heatshrink';
 import { MeatPack } from './meatpack';
 
@@ -35,13 +35,56 @@ export interface BgcodeSink {
   meta(key: string, value: string): void;
 }
 
-const inflate = async (data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> => {
+/** The CRC-32 of zlib and libbgcode, with its table built once. */
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, at) => {
+  let value = at;
+  for (let bit = 0; bit < 8; bit += 1)
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+export const crc32 = (bytes: Uint8Array): number => {
+  let crc = 0xffffffff;
+  for (const byte of bytes)
+    crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+};
+
+/**
+ * Inflates a block into exactly `size` bytes. The output is read as it comes
+ * and the read stops at the first byte past `size`, so a block that claims
+ * a small size cannot make the page hold a large one.
+ */
+const inflate = async (
+  data: Uint8Array<ArrayBuffer>,
+  size: number,
+): Promise<Uint8Array> => {
   // libbgcode writes deflate with the zlib header, which is what the
   // platform calls 'deflate'.
-  const stream = new Blob([data])
+  const reader = new Blob([data])
     .stream()
-    .pipeThrough(new DecompressionStream('deflate'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+    .pipeThrough(new DecompressionStream('deflate'))
+    .getReader();
+  const out = new Uint8Array(size);
+  let written = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (written + value.byteLength > size) {
+        void reader.cancel().catch(() => undefined);
+        throw new BgcodeError('A deflate block holds more than its size');
+      }
+      out.set(value, written);
+      written += value.byteLength;
+    }
+  } catch (error) {
+    if (error instanceof BgcodeError) throw error;
+    throw new BgcodeError('A deflate block is damaged');
+  }
+  if (written !== size)
+    throw new BgcodeError('A deflate block holds less than its size');
+  return out;
 };
 
 export class BgcodeReader {
@@ -71,7 +114,12 @@ export class BgcodeReader {
         throw new BgcodeError(
           `Binary G-code version ${String(version)} is not read`,
         );
-      this.#checksum = view.getUint16(8, true) === 1 ? 4 : 0;
+      const checksum = view.getUint16(8, true);
+      if (checksum > 1)
+        throw new BgcodeError(
+          `Binary G-code checksum ${String(checksum)} is not read`,
+        );
+      this.#checksum = checksum === 1 ? 4 : 0;
       this.#headerRead = true;
       at = FILE_HEADER;
     }
@@ -84,10 +132,12 @@ export class BgcodeReader {
     this.#length -= at;
   }
 
-  /** Says whether the file ended on a block's end. */
+  /** Says whether the file ended on a block's end, and between characters. */
   end(): void {
     if (!this.#headerRead || this.#length > 0)
       throw new BgcodeError('The binary G-code file ends inside a block');
+    if (!this.#meatpack.finished)
+      throw new BgcodeError('The binary G-code ends inside a character');
   }
 
   #append(bytes: Uint8Array): void {
@@ -125,6 +175,12 @@ export class BgcodeReader {
     if (left < total) return 0;
     const encoding = view.getUint16(head, true);
     const start = at + head + params;
+    if (this.#checksum > 0) {
+      const end = start + packed;
+      const stored = new DataView(this.#buffer.buffer).getUint32(end, true);
+      if (crc32(this.#buffer.subarray(at, end)) !== stored)
+        throw new BgcodeError('A binary G-code block fails its checksum');
+    }
     // A copy, because the buffer is reused for the next bytes.
     const data = this.#buffer.slice(start, start + packed);
     if (type === GCODE) {
@@ -154,7 +210,7 @@ export class BgcodeReader {
       case 0:
         return data;
       case 1:
-        return inflate(data);
+        return inflate(data, size);
       case 2:
         return unheatshrink(data, size, 11, 4);
       case 3:

@@ -57,6 +57,11 @@ export class MeatPack {
     return this.#text.decode(Uint8Array.from(out), { stream: true });
   }
 
+  /** True when the bytes so far end between two characters. */
+  get finished(): boolean {
+    return this.#pending === 0 && this.#signals === 0;
+  }
+
   /** A character an escaped half announced, then the packed one after it. */
   #full(byte: number, out: number[]): void {
     out.push(byte);

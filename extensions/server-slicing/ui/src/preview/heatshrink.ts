@@ -7,7 +7,7 @@
 // starts filled with zeros, and the encoder may refer to them, so a reference
 // before the first byte written reads a zero.
 
-/** The input ended before `size` bytes came out. */
+/** The input ended before `size` bytes came out, or holds more than them. */
 export class HeatshrinkError extends Error {
   constructor(message: string) {
     super(message);
@@ -59,5 +59,9 @@ export const unheatshrink = (
       written += 1;
     }
   }
+  // Only the padding of the last byte may be left: anything more is data
+  // past the size the block names.
+  if (byte < input.length)
+    throw new HeatshrinkError('The heatshrink stream holds more than its size');
   return out;
 };
