@@ -21,8 +21,7 @@ export type SlicerApi = Pick<
   | 'listCompatiblePresets'
   | 'readPresetValues'
   | 'listUserPresets'
-  | 'createUserPreset'
-  | 'updateUserPreset'
+  | 'putUserPreset'
   | 'deleteUserPreset'
 >;
 export type Slicers = components['schemas']['Slicers'];

@@ -3,24 +3,32 @@
 // the values changed over it, so a job never names one: it sends the base
 // preset and the values as overrides.
 //
-// The server makes a preset and counts the person's presets in one step, and
-// a create carries a key of the page's own. A create the server may have made
-// without the page hearing back is sent again under the same key, so a retry
-// answers the preset the first one made and never makes a second.
+// The page names each preset with an id of its own choosing, and a save is a
+// put of that id. The server makes a preset it does not have and writes over
+// one it has, so a save sent again after no answer is the same write. A save
+// of the same preset reuses the id of the one that was not answered.
 //
 // The presets were once kept in the person's module store, one record each
-// beside an index of their ids. The first time the page reads the presets, it
-// creates each one found there on the server under a key made from its old
-// id, so a run cut short and run again makes none twice. Once every one is on
-// the server or was refused for good, the old records are emptied and a mark
-// says they are never read again.
+// beside an index of their ids. The first time the page reads the presets,
+// it puts each one found there on the server as `moved-<old id>`. A record is
+// emptied only once the server says that id is there, or that the person
+// deleted it. A refusal that may pass leaves the record for the next time the
+// page opens; one that says the preset itself is not valid leaves it too, and
+// the page says it could not be moved. A plate that chose `user:<old id>` is
+// written over to choose `user:moved-<old id>`, and an old choice read later
+// is taken as that too.
 import { describeFault, type FaultText } from '@prusa/connect-ui/i18n';
 
 import type { ServerUserPreset, UserPresetDraft } from '../api';
 import type { Remembered } from '../remembered.svelte';
 import type { SettingSection } from '../settings/types';
 import type { PrepareApi } from '../views/prepare-panel/prepare-api';
-import { checkedValues, type UserPreset, type Values } from './presets';
+import {
+  checkedValues,
+  USER_PREFIX,
+  type UserPreset,
+  type Values,
+} from './presets';
 
 /** The record that listed the presets kept in the module store, by id. */
 export const OLD_INDEX_KEY = 'presets.user';
@@ -37,8 +45,8 @@ export const MAX_PRESETS = 32;
 /** The longest name of a preset. */
 export const MAX_NAME = 60;
 
-/** The key a preset moved from the module store is created under. */
-export const movedKey = (id: string): string => `moved-${id}`;
+/** The id a preset moved from the module store is kept under on the server. */
+export const movedId = (id: string): string => `moved-${id}`;
 
 /**
  * Why a change of the presets was not made, as a key under
@@ -50,16 +58,26 @@ export const movedKey = (id: string): string => `moved-${id}`;
 export type PresetRefusal =
   'full' | 'name' | 'large' | 'reading' | 'invalid' | 'failed';
 
-/** The module's codes a change of the presets is refused with for good. */
-const REFUSALS: Readonly<Record<string, PresetRefusal>> = {
-  'server-slicing/PRESETS_FULL': 'full',
+/** A preset of the module store the server will not take as it is. */
+export interface UnmovedPreset {
+  readonly name: string;
+  /** What the server said, in English. */
+  readonly reason: string;
+}
+
+const DELETED = 'server-slicing/PRESET_DELETED';
+
+/** The codes that say the preset itself is not one the server takes. */
+const NOT_VALID: Readonly<Record<string, PresetRefusal>> = {
   'server-slicing/PRESET_TOO_LARGE': 'large',
   'server-slicing/INVALID': 'invalid',
-  'server-slicing/IDEMPOTENCY_KEY_REUSED': 'invalid',
 };
 
-const refusalOf = (error: unknown): PresetRefusal =>
-  REFUSALS[describeFault(error).code ?? ''] ?? 'failed';
+const refusalOf = (error: unknown): PresetRefusal => {
+  const code = describeFault(error).code ?? '';
+  if (code === 'server-slicing/PRESETS_FULL') return 'full';
+  return NOT_VALID[code] ?? 'failed';
+};
 
 const idsOf = (text: string | null): string[] => {
   if (!text) return [];
@@ -100,19 +118,46 @@ const presetOf = (served: ServerUserPreset): UserPreset => ({
   values: checkedValues(served.values),
 });
 
-const newKey = (): string =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-
 const nameOf = (name: string): string | undefined => {
   const trimmed = name.trim();
   return trimmed === '' || trimmed.length > MAX_NAME ? undefined : trimmed;
 };
 
-/** A create sent under a key, and the preset it sent. */
+/**
+ * A stored plate choice with each `user:<old id>` of a moved preset written
+ * as `user:moved-<old id>`, or undefined when it names none.
+ */
+const movedChoice = (
+  text: string | null,
+  moved: readonly string[],
+): string | undefined => {
+  if (!text) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return undefined;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    const old =
+      typeof field === 'string' && field.startsWith(USER_PREFIX)
+        ? field.slice(USER_PREFIX.length)
+        : undefined;
+    if (old !== undefined && moved.includes(old)) {
+      out[key] = USER_PREFIX + movedId(old);
+      changed = true;
+    } else out[key] = field;
+  }
+  return changed ? JSON.stringify(out) : undefined;
+};
+
+/** A save sent under an id, and the preset it sent. */
 interface Attempt {
-  readonly key: string;
+  readonly id: string;
   readonly draft: string;
 }
 
@@ -128,7 +173,8 @@ export class UserPresets {
   #max = $state(MAX_PRESETS);
   #loaded = $state(false);
   #fault = $state.raw<FaultText>();
-  /** The last create the server did not answer, which a retry sends again. */
+  #unmoved = $state.raw<readonly UnmovedPreset[]>([]);
+  /** The last save the server did not answer, which a retry sends again. */
   #attempt: Attempt | undefined;
 
   constructor(api: PrepareApi['ownPresets'], remember: Remembered) {
@@ -151,17 +197,38 @@ export class UserPresets {
     return this.#fault;
   }
 
+  /** The presets of the module store the server would not take. */
+  get unmoved(): readonly UnmovedPreset[] {
+    return this.#unmoved;
+  }
+
   get(id: string): UserPreset | undefined {
     return this.#list.find((one) => one.id === id);
   }
 
   /**
-   * Reads the presets, after moving any the module store holds to the
-   * server.
+   * A choice of the pickers, with `user:<old id>` of a preset moved from the
+   * module store taken as `user:moved-<old id>`.
    */
-  async load(signal: AbortSignal): Promise<void> {
+  resolve(choice: string | undefined): string | undefined {
+    if (!choice?.startsWith(USER_PREFIX)) return choice;
+    const id = choice.slice(USER_PREFIX.length);
+    return !this.get(id) && this.get(movedId(id))
+      ? USER_PREFIX + movedId(id)
+      : choice;
+  }
+
+  /**
+   * Reads the presets, after moving any the module store holds to the
+   * server. `choices` names the stored plate choices that may name a moved
+   * preset.
+   */
+  async load(
+    signal: AbortSignal,
+    choices: readonly string[] = [],
+  ): Promise<void> {
     try {
-      await this.#move(signal);
+      await this.#move(signal, choices);
       const served = await this.#api.list(signal);
       this.#list = served.items.map(presetOf);
       this.#max = served.max;
@@ -191,11 +258,12 @@ export class UserPresets {
       values: checkedValues(values),
     };
     const text = JSON.stringify(draft);
-    // The same preset sent again after no answer is the same create.
-    const key = this.#attempt?.draft === text ? this.#attempt.key : newKey();
-    this.#attempt = { key, draft: text };
+    // The same preset sent again after no answer is the same write.
+    const id =
+      this.#attempt?.draft === text ? this.#attempt.id : crypto.randomUUID();
+    this.#attempt = { id, draft: text };
     try {
-      const made = presetOf(await this.#api.create(key, draft, signal));
+      const made = presetOf(await this.#api.put(id, draft, signal));
       this.#attempt = undefined;
       this.#list = [...this.#list.filter((one) => one.id !== made.id), made];
       return { id: made.id };
@@ -249,7 +317,7 @@ export class UserPresets {
   ): Promise<PresetRefusal | undefined> {
     try {
       const written = presetOf(
-        await this.#api.update(
+        await this.#api.put(
           preset.id,
           {
             kind: preset.kind,
@@ -270,30 +338,55 @@ export class UserPresets {
   }
 
   /**
-   * Creates on the server each preset the module store holds, and empties
-   * the old records once every one is there or was refused for good. A
-   * failure that may pass leaves them for the next time the page opens.
+   * Puts on the server each preset the module store holds, and empties each
+   * record the server confirmed. The plate choices that named a moved
+   * preset are written to name it as the server keeps it.
    */
-  async #move(signal: AbortSignal): Promise<void> {
+  async #move(signal: AbortSignal, choices: readonly string[]): Promise<void> {
     const remember = this.#remember;
     if (!((await remember.ready?.()) ?? true)) return;
     if (remember.read(MOVED_KEY) === '1') return;
     const ids = idsOf(remember.read(OLD_INDEX_KEY));
-    let done = true;
+    if (ids.length === 0) return;
+    const moved: string[] = [];
+    const left: string[] = [];
+    const unmoved: UnmovedPreset[] = [];
     for (const id of ids) {
       const draft = oldDraftOf(remember.read(oldPresetKey(id)));
       if (!draft) continue;
       try {
-        await this.#api.create(movedKey(id), draft, signal);
+        await this.#api.put(movedId(id), draft, signal);
+        moved.push(id);
       } catch (error) {
         if (signal.aborted) throw error;
-        // A preset the server will never take is left behind.
-        if (refusalOf(error) === 'failed') done = false;
+        const fault = describeFault(error);
+        if (fault.code === DELETED) {
+          // Moved before, and deleted since.
+          moved.push(id);
+          continue;
+        }
+        left.push(id);
+        if (fault.code !== undefined && fault.code in NOT_VALID)
+          unmoved.push({
+            name: draft.name,
+            reason: fault.detail ?? fault.title,
+          });
       }
     }
-    if (!done || ids.length === 0) return;
-    remember.write(MOVED_KEY, '1');
+    this.#unmoved = unmoved;
+    for (const name of choices) {
+      if (movedChoice(remember.read(name), moved) === undefined) continue;
+      remember.update(
+        name,
+        (stored) => movedChoice(stored, moved) ?? stored ?? '',
+      );
+    }
+    for (const id of moved) remember.write(oldPresetKey(id), '');
+    if (left.length > 0) {
+      remember.write(OLD_INDEX_KEY, JSON.stringify(left));
+      return;
+    }
     remember.write(OLD_INDEX_KEY, '');
-    for (const id of ids) remember.write(oldPresetKey(id), '');
+    remember.write(MOVED_KEY, '1');
   }
 }

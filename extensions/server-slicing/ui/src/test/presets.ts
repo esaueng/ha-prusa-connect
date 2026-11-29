@@ -147,26 +147,33 @@ export const valuesOf = (selection: PresetSelection): PresetValues => ({
 });
 
 /** A refusal as the client throws it, with the module's code. */
-export const refusalOf = (code: string, status: number): Error =>
-  Object.assign(new Error(code), { code, status, retryable: false });
+export const refusalOf = (
+  code: string,
+  status: number,
+  message = code,
+): Error =>
+  Object.assign(new Error(message), { code, status, retryable: false });
 
 /**
  * The routes of a person's own presets, for one person, held in memory as
- * the module holds them: a create counts the presets in the same step, and a
- * create sent again under its key answers the preset it made.
+ * the module holds them: a put of a new id makes the preset and counts the
+ * presets in the same step, a put of a kept one writes over it, and a put of
+ * a deleted id makes nothing.
  */
 export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
   readonly presets: ServerUserPreset[] = [];
-  /** The key of every create that made a preset, with its id and preset. */
-  readonly keys = new Map<string, { id: string; draft: string }>();
-  /** Every create that reached the server, by key. */
-  readonly created: string[] = [];
+  /** The ids deleted. */
+  readonly deleted = new Set<string>();
+  /** Every put that reached the server, by id. */
+  readonly puts: string[] = [];
   max = 32;
-  /** Makes the next create, then answers it as a connection that dropped. */
+  /** Writes the next put, then answers it as a connection that dropped. */
   loseNextReply = false;
+  /** Answers a put with this instead, while it answers one. */
+  refusePut:
+    ((id: string, draft: UserPresetDraft) => Error | undefined) | undefined;
   /** Answers every request with this, while it is set. */
   failWith: Error | undefined;
-  #next = 0;
 
   readonly list = (): Promise<UserPresetList> =>
     this.#answer(() => ({
@@ -174,46 +181,14 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
       max: this.max,
     }));
 
-  readonly create = (
-    key: string,
-    draft: UserPresetDraft,
-  ): Promise<ServerUserPreset> =>
-    this.#answer(() => {
-      this.created.push(key);
-      const text = JSON.stringify(draft);
-      const earlier = this.keys.get(key);
-      if (earlier) {
-        if (earlier.draft !== text)
-          throw refusalOf('server-slicing/IDEMPOTENCY_KEY_REUSED', 409);
-        const made = this.presets.find((one) => one.id === earlier.id);
-        if (made) return { ...made };
-      }
-      if (this.presets.length >= this.max)
-        throw refusalOf('server-slicing/PRESETS_FULL', 409);
-      this.#next += 1;
-      const made: ServerUserPreset = {
-        id: `p${String(this.#next)}`,
-        kind: draft.kind,
-        name: draft.name,
-        base: draft.base,
-        values: { ...draft.values },
-      };
-      this.presets.push(made);
-      this.keys.set(key, { id: made.id, draft: text });
-      if (this.loseNextReply) {
-        this.loseNextReply = false;
-        throw new TypeError('Failed to fetch');
-      }
-      return { ...made };
-    });
-
-  readonly update = (
+  readonly put = (
     id: string,
     draft: UserPresetDraft,
   ): Promise<ServerUserPreset> =>
     this.#answer(() => {
-      const at = this.presets.findIndex((one) => one.id === id);
-      if (at < 0) throw refusalOf('server-slicing/PRESET_NOT_FOUND', 404);
+      this.puts.push(id);
+      const refused = this.refusePut?.(id, draft);
+      if (refused) throw refused;
       const written: ServerUserPreset = {
         id,
         kind: draft.kind,
@@ -221,8 +196,18 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
         base: draft.base,
         values: { ...draft.values },
       };
-      this.presets[at] = written;
-      return { ...written };
+      const at = this.presets.findIndex((one) => one.id === id);
+      if (at >= 0) this.presets[at] = written;
+      else if (this.deleted.has(id))
+        throw refusalOf('server-slicing/PRESET_DELETED', 410);
+      else if (this.presets.length >= this.max)
+        throw refusalOf('server-slicing/PRESETS_FULL', 409);
+      else this.presets.push(written);
+      if (this.loseNextReply) {
+        this.loseNextReply = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return { ...written, values: { ...written.values } };
     });
 
   readonly remove = (id: string): Promise<void> =>
@@ -230,6 +215,7 @@ export class OwnPresetServer implements Required<PrepareApi['ownPresets']> {
       const at = this.presets.findIndex((one) => one.id === id);
       if (at < 0) throw refusalOf('server-slicing/PRESET_NOT_FOUND', 404);
       this.presets.splice(at, 1);
+      this.deleted.add(id);
     });
 
   #answer<T>(work: () => T): Promise<T> {
@@ -254,14 +240,8 @@ export const presetOperations = {
   readPresetValues: (request: { query: PresetSelection }) =>
     Promise.resolve(valuesOf(request.query)),
   listUserPresets: () => storyPresets.list(),
-  createUserPreset: (request: {
-    header: { 'Idempotency-Key': string };
-    body: UserPresetDraft;
-  }) => storyPresets.create(request.header['Idempotency-Key'], request.body),
-  updateUserPreset: (request: {
-    path: { id: string };
-    body: UserPresetDraft;
-  }) => storyPresets.update(request.path.id, request.body),
+  putUserPreset: (request: { path: { id: string }; body: UserPresetDraft }) =>
+    storyPresets.put(request.path.id, request.body),
   deleteUserPreset: (request: { path: { id: string } }) =>
     storyPresets.remove(request.path.id),
 };
@@ -269,7 +249,6 @@ export const presetOperations = {
 /** The routes of a person's own presets, for a test that reads none. */
 export const noOwnPresets = {
   listUserPresets: () => Promise.reject(new Error('no own presets here')),
-  createUserPreset: () => Promise.reject(new Error('no own presets here')),
-  updateUserPreset: () => Promise.reject(new Error('no own presets here')),
+  putUserPreset: () => Promise.reject(new Error('no own presets here')),
   deleteUserPreset: () => Promise.reject(new Error('no own presets here')),
 };

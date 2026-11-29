@@ -126,8 +126,7 @@ Every path is under `/api/v1/modules/com.github.aux.prusa3d.server-slicing`. The
 | `DELETE /slicers/{version}` | Remove one installed version. |
 | `GET /status` | Whether the module can slice, and its bounds. |
 | `GET /user-presets` | Your own presets. |
-| `POST /user-presets` | Save a preset of your own. |
 | `DELETE /user-presets/{id}` | Delete a preset of your own. |
-| `PUT /user-presets/{id}` | Change a preset of your own. |
+| `PUT /user-presets/{id}` | Save a preset of your own. |
 
 <!-- end generated -->

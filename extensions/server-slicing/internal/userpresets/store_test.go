@@ -34,7 +34,7 @@ func fill(t *testing.T, store *Store, by string, count int) {
 	t.Helper()
 
 	for at := range count {
-		if _, _, err := store.Create(by, fmt.Sprintf("fill-%d", at), draftOf(fmt.Sprintf("Kept %d", at))); err != nil {
+		if _, _, err := store.Put(by, fmt.Sprintf("fill-%d", at), draftOf(fmt.Sprintf("Kept %d", at))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func TestCreatesAtTheLastPlaceMakeOnePreset(t *testing.T) {
 
 	for at := range racers {
 		wait.Go(func() {
-			_, created, err := store.Create("ann", fmt.Sprintf("race-%d", at), draftOf(fmt.Sprintf("Race %d", at)))
+			_, created, err := store.Put("ann", fmt.Sprintf("race-%d", at), draftOf(fmt.Sprintf("Race %d", at)))
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -82,43 +82,31 @@ func TestCreatesAtTheLastPlaceMakeOnePreset(t *testing.T) {
 	if got := len(store.List("ann")); got != MaxPerPerson {
 		t.Fatalf("the person keeps %d presets, want %d", got, MaxPerPerson)
 	}
+
+	// A write over a preset the person has is no create, so it is taken at
+	// the limit.
+	if _, created, err := store.Put("ann", "fill-0", draftOf("Renamed")); err != nil || created {
+		t.Fatalf("a write over a kept preset at the limit: created %v, %v", created, err)
+	}
 }
 
-func TestACreateSentAgainAnswersThePresetItMade(t *testing.T) {
+func TestAWriteSentAgainIsTheSameWrite(t *testing.T) {
 	t.Parallel()
 
 	store, dir := open(t)
 
-	first, created, err := store.Create("ann", "key-1", draftOf("Strong"))
-	if err != nil || !created {
-		t.Fatalf("create: created %v, %v", created, err)
+	first, created, err := store.Put("ann", "a1", draftOf("Strong"))
+	if err != nil || !created || first.ID != "a1" {
+		t.Fatalf("the create answered %+v, created %v, %v", first, created, err)
 	}
 
-	again, created, err := store.Create("ann", "key-1", draftOf("  Strong  "))
-	if err != nil || created || again.ID != first.ID {
-		t.Fatalf("the retry answered %+v, created %v, %v; want %s and nothing made", again, created, err, first.ID)
+	again, created, err := store.Put("ann", "a1", draftOf("  Strong  "))
+	if err != nil || created || again.ID != "a1" || again.Name != "Strong" {
+		t.Fatalf("the retry answered %+v, created %v, %v; want the same preset, made before", again, created, err)
 	}
 
-	// After a rename, a late retry of the create still answers the preset.
-	renamed := draftOf("Stronger")
-	if _, err = store.Put("ann", first.ID, renamed); err != nil {
-		t.Fatal(err)
-	}
-
-	late, created, err := store.Create("ann", "key-1", draftOf("Strong"))
-	if err != nil || created || late.ID != first.ID || late.Name != "Stronger" {
-		t.Fatalf("a late retry answered %+v, created %v, %v", late, created, err)
-	}
-
-	// The same key with another preset makes nothing and changes nothing.
-	if _, _, err = store.Create("ann", "key-1", draftOf("Other")); !errors.Is(err, ErrKeyReused) {
-		t.Fatalf("the key sent with another preset: %v, want ErrKeyReused", err)
-	}
-
-	// Another person's same key is that person's own.
-	bob, created, err := store.Create("bob", "key-1", draftOf("Other"))
-	if err != nil || !created || bob.ID == first.ID {
-		t.Fatalf("bob's create with ann's key answered %+v, created %v, %v", bob, created, err)
+	if got := store.List("ann"); len(got) != 1 {
+		t.Fatalf("ann keeps %+v, want one preset", got)
 	}
 
 	reopened, err := Open(dir)
@@ -126,8 +114,71 @@ func TestACreateSentAgainAnswersThePresetItMade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := reopened.List("ann"); len(got) != 1 || got[0].Name != "Stronger" {
-		t.Fatalf("ann keeps %+v after a reopen, want one preset named Stronger", got)
+	if got := reopened.List("ann"); len(got) != 1 || got[0].ID != "a1" {
+		t.Fatalf("ann keeps %+v after a reopen", got)
+	}
+}
+
+// A create retried after the preset it made was deleted made it again.
+func TestADeletedPresetIsNotMadeAgain(t *testing.T) {
+	t.Parallel()
+
+	store, dir := open(t)
+
+	if _, _, err := store.Put("ann", "a1", draftOf("Strong")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Delete("ann", "a1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := store.Put("ann", "a1", draftOf("Strong")); !errors.Is(err, ErrDeleted) {
+		t.Fatalf("a late write of a deleted preset: %v, want ErrDeleted", err)
+	}
+
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err = reopened.Put("ann", "a1", draftOf("Strong")); !errors.Is(err, ErrDeleted) {
+		t.Fatalf("after a reopen, a late write of a deleted preset: %v, want ErrDeleted", err)
+	}
+
+	if got := reopened.List("ann"); len(got) != 0 {
+		t.Fatalf("ann keeps %+v, want none", got)
+	}
+
+	// Another person's id is that person's own.
+	if _, created, bobs := reopened.Put("bob", "a1", draftOf("Bob's")); bobs != nil || !created {
+		t.Fatalf("bob's create of an id ann deleted: created %v, %v", created, bobs)
+	}
+}
+
+func TestTheStoreRemembersTheNewestDeletedIDs(t *testing.T) {
+	t.Parallel()
+
+	store, _ := open(t)
+
+	for at := range MaxDeleted + 1 {
+		id := fmt.Sprintf("d%d", at)
+		if _, _, err := store.Put("ann", id, draftOf("Gone")); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := store.Delete("ann", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, _, err := store.Put("ann", fmt.Sprintf("d%d", MaxDeleted), draftOf("Gone")); !errors.Is(err, ErrDeleted) {
+		t.Fatalf("the newest deleted id: %v, want ErrDeleted", err)
+	}
+
+	// The oldest fell out of the bound.
+	if _, created, err := store.Put("ann", "d0", draftOf("Back")); err != nil || !created {
+		t.Fatalf("the oldest deleted id past the bound: created %v, %v", created, err)
 	}
 }
 
@@ -136,8 +187,7 @@ func TestAPersonReadsAndChangesOnlyTheirOwnPresets(t *testing.T) {
 
 	store, _ := open(t)
 
-	ann, _, err := store.Create("ann", "key", draftOf("Ann's"))
-	if err != nil {
+	if _, _, err := store.Put("ann", "same", draftOf("Ann's")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -145,24 +195,21 @@ func TestAPersonReadsAndChangesOnlyTheirOwnPresets(t *testing.T) {
 		t.Fatalf("bob lists %+v, which are ann's", got)
 	}
 
-	if _, err = store.Put("bob", ann.ID, draftOf("Bob's now")); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("bob's put over ann's preset: %v, want ErrNotFound", err)
+	// bob's write of ann's id makes bob's own and leaves ann's alone.
+	if _, created, err := store.Put("bob", "same", draftOf("Bob's")); err != nil || !created {
+		t.Fatalf("bob's write of ann's id: created %v, %v", created, err)
 	}
 
-	if err = store.Delete("bob", ann.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("bob's delete of ann's preset: %v, want ErrNotFound", err)
+	if err := store.Delete("bob", "same"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Delete("bob", "same"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bob's second delete: %v, want ErrNotFound", err)
 	}
 
 	if got := store.List("ann"); len(got) != 1 || got[0].Name != "Ann's" {
 		t.Fatalf("ann keeps %+v", got)
-	}
-
-	if err = store.Delete("ann", ann.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if err = store.Delete("ann", ann.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("a second delete: %v, want ErrNotFound", err)
 	}
 }
 
@@ -171,27 +218,33 @@ func TestAWriteThatFailsChangesNothing(t *testing.T) {
 
 	store, _ := open(t)
 
-	kept, _, err := store.Create("ann", "key", draftOf("Kept"))
-	if err != nil {
+	if _, _, err := store.Put("ann", "kept", draftOf("Kept")); err != nil {
 		t.Fatal(err)
 	}
 
 	store.write = func(string, []byte) error { return errors.New("disk full") }
 
-	if _, _, err = store.Create("ann", "other", draftOf("Lost")); !errors.Is(err, ErrStore) {
+	if _, _, err := store.Put("ann", "lost", draftOf("Lost")); !errors.Is(err, ErrStore) {
 		t.Fatalf("a create whose write failed: %v, want ErrStore", err)
 	}
 
-	if _, err = store.Put("ann", kept.ID, draftOf("Renamed")); !errors.Is(err, ErrStore) {
-		t.Fatalf("a put whose write failed: %v, want ErrStore", err)
+	if _, _, err := store.Put("ann", "kept", draftOf("Renamed")); !errors.Is(err, ErrStore) {
+		t.Fatalf("a write whose write failed: %v, want ErrStore", err)
 	}
 
-	if err = store.Delete("ann", kept.ID); !errors.Is(err, ErrStore) {
+	if err := store.Delete("ann", "kept"); !errors.Is(err, ErrStore) {
 		t.Fatalf("a delete whose write failed: %v, want ErrStore", err)
 	}
 
 	if got := store.List("ann"); len(got) != 1 || got[0].Name != "Kept" {
 		t.Fatalf("after failed writes ann keeps %+v, want only Kept as it was", got)
+	}
+
+	// The failed delete left no deleted id behind.
+	store.write = func(string, []byte) error { return nil }
+
+	if _, _, err := store.Put("ann", "lost", draftOf("Lost")); err != nil {
+		t.Fatalf("a create after the failures: %v", err)
 	}
 }
 
@@ -201,13 +254,13 @@ func TestTheStoreRefusesWhatItDoesNotTake(t *testing.T) {
 	store, _ := open(t)
 
 	cases := map[string]struct {
-		key   string
+		id    string
 		draft Draft
 		want  error
 	}{
-		"no key":       {"", draftOf("A"), ErrInvalid},
-		"a long key":   {strings.Repeat("k", MaxKey+1), draftOf("A"), ErrInvalid},
-		"a space key":  {"a b", draftOf("A"), ErrInvalid},
+		"no id":        {"", draftOf("A"), ErrInvalid},
+		"a long id":    {strings.Repeat("k", MaxID+1), draftOf("A"), ErrInvalid},
+		"a slash id":   {"a/b", draftOf("A"), ErrInvalid},
 		"no name":      {"k", draftOf("   "), ErrInvalid},
 		"a long name":  {"k", draftOf(strings.Repeat("x", MaxName+1)), ErrInvalid},
 		"a newline":    {"k", draftOf("A\nB"), ErrInvalid},
@@ -218,12 +271,12 @@ func TestTheStoreRefusesWhatItDoesNotTake(t *testing.T) {
 	}
 
 	for name, test := range cases {
-		if _, _, err := store.Create("ann", test.key, test.draft); !errors.Is(err, test.want) {
+		if _, _, err := store.Put("ann", test.id, test.draft); !errors.Is(err, test.want) {
 			t.Errorf("%s: %v, want %v", name, err, test.want)
 		}
 	}
 
 	if got := store.List("ann"); len(got) != 0 {
-		t.Fatalf("refused creates made %+v", got)
+		t.Fatalf("refused writes made %+v", got)
 	}
 }

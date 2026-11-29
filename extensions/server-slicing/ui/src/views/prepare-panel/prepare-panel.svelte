@@ -202,12 +202,21 @@
   const printer = $derived(
     printers.find((one) => one.id === printerChoice) ?? printers[0],
   );
-  const choices = $derived(readChoices(remember.read(choicesKey(printer?.id))));
   const presetStore = new PresetStore(untrack(() => api));
   const own = new UserPresets(
     untrack(() => api.ownPresets),
     untrack(() => remember),
   );
+  // A choice of a preset moved from the module store names it as the server
+  // keeps it.
+  const choices = $derived.by(() => {
+    const read = readChoices(remember.read(choicesKey(printer?.id)));
+    return {
+      ...read,
+      print: own.resolve(read.print),
+      filament: own.resolve(read.filament),
+    };
+  });
   const printerPresets = $derived(presetStore.list?.printers ?? []);
   const autoPrinter = $derived(autoPrinterPreset(printer, printerPresets));
   // A printer preset chosen by hand, else the one the printer maps to.
@@ -485,7 +494,16 @@
         title: t('slicer.presets.unsaved'),
         detail: t(`slicer.presets.refused.${ownRefusal}`),
       };
-    return own.fault;
+    if (own.fault) return own.fault;
+    return own.unmoved.length > 0
+      ? {
+          code: undefined,
+          title: t('slicer.presets.unmoved', { count: own.unmoved.length }),
+          detail: own.unmoved
+            .map((one) => `${one.name}: ${one.reason}`)
+            .join('\n'),
+        }
+      : undefined;
   });
 
   const removeOwn = async (section: SettingSection): Promise<void> => {
@@ -871,7 +889,10 @@
   onMount(() => {
     const { signal } = controller;
     void presetStore.load(signal);
-    void own.load(signal);
+    void own.load(signal, [
+      choicesKey(undefined),
+      ...devices.map((device) => choicesKey(device.id)),
+    ]);
     // The list opens where it leaves the plate room: the workspace is at
     // least as wide as the container size its layout switches at (@4xl).
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);

@@ -3120,34 +3120,38 @@
             }
           }
         }
-      },
-      "post": {
-        "operationId": "create-user-preset",
+      }
+    },
+    "/user-presets/{id}": {
+      "put": {
+        "operationId": "put-user-preset",
         "summary": "Save a preset of your own",
-        "description": "Saves a print or filament preset of the person's. The create and the count of the person's presets are one step, so two creates at the last free place make one preset. A create sent again with the same Idempotency-Key answers the preset the first one made, with 200, and the same key with another preset is refused. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
+        "description": "Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
         "x-scope": "operate",
         "x-codes": [
           "server-slicing/BODY_TOO_LARGE",
-          "server-slicing/IDEMPOTENCY_KEY_REUSED",
           "server-slicing/INVALID",
           "server-slicing/NOT_READY",
           "server-slicing/NO_DATA_DIRECTORY",
           "server-slicing/NO_PRINCIPAL",
           "server-slicing/NO_SLICER",
           "server-slicing/PRESETS_FULL",
+          "server-slicing/PRESETS_UNAVAILABLE",
+          "server-slicing/PRESET_DELETED",
           "server-slicing/PRESET_TOO_LARGE",
           "server-slicing/STORE_FAILED"
         ],
         "parameters": [
           {
-            "name": "Idempotency-Key",
-            "in": "header",
+            "name": "id",
+            "in": "path",
             "required": true,
-            "description": "A key of the client's own, 1 to 128 printable ASCII characters, the same for every retry of one create.",
+            "description": "The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset.",
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._-]+$"
             }
           }
         ],
@@ -3163,7 +3167,7 @@
         },
         "responses": {
           "200": {
-            "description": "The preset an earlier create with the same key made.",
+            "description": "The preset as it is now, written over the one the person had.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3238,18 +3242,6 @@
                   "$ref": "#/components/schemas/Refusal"
                 },
                 "examples": {
-                  "server-slicing/IDEMPOTENCY_KEY_REUSED": {
-                    "summary": "the idempotency key was sent before with another preset",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 409,
-                      "code": "server-slicing/IDEMPOTENCY_KEY_REUSED",
-                      "title": "the idempotency key was sent before with another preset",
-                      "detail": "the idempotency key was sent before with another preset",
-                      "params": {},
-                      "retryable": false
-                    }
-                  },
                   "server-slicing/NO_SLICER": {
                     "summary": "no installed slicer can take the job",
                     "value": {
@@ -3278,242 +3270,22 @@
               }
             }
           },
-          "413": {
-            "description": "Request Entity Too Large",
+          "410": {
+            "description": "Gone",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Refusal"
                 },
                 "examples": {
-                  "server-slicing/BODY_TOO_LARGE": {
-                    "summary": "the request body is larger than this module reads",
+                  "server-slicing/PRESET_DELETED": {
+                    "summary": "you deleted this preset",
                     "value": {
                       "type": "about:blank",
-                      "status": 413,
-                      "code": "server-slicing/BODY_TOO_LARGE",
-                      "title": "the request body is larger than this module reads",
-                      "detail": "the request body is larger than this module reads",
-                      "params": {},
-                      "retryable": false
-                    }
-                  },
-                  "server-slicing/PRESET_TOO_LARGE": {
-                    "summary": "the preset is larger than the module keeps",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 413,
-                      "code": "server-slicing/PRESET_TOO_LARGE",
-                      "title": "the preset is larger than the module keeps",
-                      "detail": "the preset is larger than the module keeps",
-                      "params": {},
-                      "retryable": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/STORE_FAILED": {
-                    "summary": "the module could not write its files",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 500,
-                      "code": "server-slicing/STORE_FAILED",
-                      "title": "the module could not write its files",
-                      "detail": "the module could not write its files",
-                      "params": {},
-                      "retryable": true
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/NOT_READY": {
-                    "summary": "the module is still starting",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 503,
-                      "code": "server-slicing/NOT_READY",
-                      "title": "the module is still starting",
-                      "detail": "the module is still starting",
-                      "params": {},
-                      "retryable": true
-                    }
-                  },
-                  "server-slicing/NO_DATA_DIRECTORY": {
-                    "summary": "the module was granted no data directory, so it cannot slice",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 503,
-                      "code": "server-slicing/NO_DATA_DIRECTORY",
-                      "title": "the module was granted no data directory, so it cannot slice",
-                      "detail": "the module was granted no data directory, so it cannot slice",
-                      "params": {},
-                      "retryable": false
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/user-presets/{id}": {
-      "put": {
-        "operationId": "update-user-preset",
-        "summary": "Change a preset of your own",
-        "description": "Writes a new name, base or values over one of the person's presets. Writing the same preset again changes nothing, so a retry is safe. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
-        "x-scope": "operate",
-        "x-codes": [
-          "server-slicing/BODY_TOO_LARGE",
-          "server-slicing/INVALID",
-          "server-slicing/NOT_READY",
-          "server-slicing/NO_DATA_DIRECTORY",
-          "server-slicing/NO_PRINCIPAL",
-          "server-slicing/NO_SLICER",
-          "server-slicing/PRESET_NOT_FOUND",
-          "server-slicing/PRESET_TOO_LARGE",
-          "server-slicing/STORE_FAILED"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The preset's id.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UserPresetDraft"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The preset as it is now.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserPreset"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/INVALID": {
-                    "summary": "the module did not accept what was sent",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 400,
-                      "code": "server-slicing/INVALID",
-                      "title": "the module did not accept what was sent",
-                      "detail": "the module did not accept what was sent",
-                      "params": {},
-                      "retryable": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/NO_PRINCIPAL": {
-                    "summary": "the request carries no signed-in person",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 403,
-                      "code": "server-slicing/NO_PRINCIPAL",
-                      "title": "the request carries no signed-in person",
-                      "detail": "the request carries no signed-in person",
-                      "params": {},
-                      "retryable": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/PRESET_NOT_FOUND": {
-                    "summary": "you have no such preset",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 404,
-                      "code": "server-slicing/PRESET_NOT_FOUND",
-                      "title": "you have no such preset",
-                      "detail": "you have no such preset",
-                      "params": {},
-                      "retryable": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Refusal"
-                },
-                "examples": {
-                  "server-slicing/NO_SLICER": {
-                    "summary": "no installed slicer can take the job",
-                    "value": {
-                      "type": "about:blank",
-                      "status": 409,
-                      "code": "server-slicing/NO_SLICER",
-                      "title": "no installed slicer can take the job",
-                      "detail": "no installed slicer can take the job",
+                      "status": 410,
+                      "code": "server-slicing/PRESET_DELETED",
+                      "title": "you deleted this preset",
+                      "detail": "you deleted this preset",
                       "params": {},
                       "retryable": false
                     }
@@ -3612,6 +3384,18 @@
                       "detail": "the module was granted no data directory, so it cannot slice",
                       "params": {},
                       "retryable": false
+                    }
+                  },
+                  "server-slicing/PRESETS_UNAVAILABLE": {
+                    "summary": "the slicer's presets could not be read",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "server-slicing/PRESETS_UNAVAILABLE",
+                      "title": "the slicer's presets could not be read",
+                      "detail": "the slicer's presets could not be read",
+                      "params": {},
+                      "retryable": true
                     }
                   }
                 }
@@ -3623,7 +3407,7 @@
       "delete": {
         "operationId": "delete-user-preset",
         "summary": "Delete a preset of your own",
-        "description": "Deletes one of the person's presets. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
+        "description": "Deletes one of the person's presets, and remembers its id so a create of it that arrives later makes nothing. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.",
         "x-scope": "operate",
         "x-codes": [
           "server-slicing/NOT_READY",
@@ -3637,9 +3421,12 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "description": "The preset's id.",
+            "description": "The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._-]+$"
             }
           }
         ],
@@ -4762,7 +4549,8 @@
               "server-slicing/PRESET_NOT_FOUND",
               "server-slicing/PRESETS_FULL",
               "server-slicing/PRESET_TOO_LARGE",
-              "server-slicing/IDEMPOTENCY_KEY_REUSED"
+              "server-slicing/PRESET_DELETED",
+              "server-slicing/PRESETS_UNAVAILABLE"
             ]
           },
           "title": {
@@ -5221,10 +5009,6 @@
         "type": "object",
         "description": "A preset of a person's own.",
         "properties": {
-          "id": {
-            "type": "string",
-            "description": "The preset's id, which the server chose."
-          },
           "kind": {
             "type": "string",
             "enum": [
@@ -5249,6 +5033,10 @@
               "type": "string"
             },
             "description": "The settings changed over the base, by PrusaSlicer key, each as PrusaSlicer's config text. A job sends them as overrides."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id the client chose."
           }
         },
         "required": [

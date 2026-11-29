@@ -14,7 +14,8 @@ import (
 )
 
 // presetRig is a module with the stand-in slicer and one saved profile, whose
-// print and filament presets a person's own preset is made over.
+// print and filament presets a person's own preset is made over. The
+// stand-in ships no vendor bundle.
 func presetRig(t *testing.T) rig {
 	t.Helper()
 
@@ -23,7 +24,8 @@ func presetRig(t *testing.T) rig {
 		"github_releases": false,
 		"stl_profiles": map[string]string{
 			"petg": "printer_technology = FFF\nbed_shape = 0x0,200x0,200x200,0x200\n" +
-				"max_print_height = 200\nnozzle_diameter = 0.4\ngcode_flavor = marlin2\nfilament_type = PETG\nlayer_height = 0.2\n",
+				"max_print_height = 200\nnozzle_diameter = 0.4\ngcode_flavor = marlin2\n" +
+				"filament_type = PETG\nlayer_height = 0.2\n",
 		},
 	})
 	if err != nil {
@@ -36,19 +38,24 @@ func presetRig(t *testing.T) rig {
 	return r
 }
 
-// create sends POST /user-presets with an idempotency key.
-func (r rig) create(t *testing.T, who, key, body string) (int, userpresets.Preset, string) {
+// put sends PUT /user-presets/{id} with the headers a browser sends, through
+// the host's filter.
+func (r rig) put(t *testing.T, who, id, body string) (int, userpresets.Preset, string) {
 	t.Helper()
 
 	response := r.call(t, routesapi.Request{
-		Method: http.MethodPost, Path: "/user-presets", Principal: who, Body: []byte(body),
-		Headers: map[string][]string{routes.IdempotencyKey: {key}},
+		Method: http.MethodPut, Path: "/user-presets/" + id, Principal: who, Body: []byte(body),
+		Headers: map[string][]string{
+			"Content-Type":    {"application/json"},
+			"Idempotency-Key": {"dropped-by-the-host"},
+			"Cookie":          {"session=dropped-by-the-host"},
+		},
 	})
 
 	var preset userpresets.Preset
 	if response.Status < 300 {
 		if err := json.Unmarshal(response.Body, &preset); err != nil {
-			t.Fatalf("POST /user-presets answered %d %s: %v", response.Status, response.Body, err)
+			t.Fatalf("PUT /user-presets/%s answered %d %s: %v", id, response.Status, response.Body, err)
 		}
 	}
 
@@ -57,37 +64,44 @@ func (r rig) create(t *testing.T, who, key, body string) (int, userpresets.Prese
 
 const strongPrint = `{"kind":"print","name":"Strong","base":"profile:petg","values":{"perimeters":"4"}}`
 
-func TestACreateSentAgainWithItsKeyAnswersThePresetItMade(t *testing.T) {
+// A create through the host carried an Idempotency-Key the host drops, so
+// every create was refused.
+func TestAPresetIsMadeAndWrittenByOnePutThroughTheHost(t *testing.T) {
 	t.Parallel()
 
 	r := presetRig(t)
 
-	status, first, body := r.create(t, alice, "save-1", strongPrint)
-	if status != http.StatusCreated || first.ID == "" {
+	const id = "6f1c2a8e-8d0b-4c34-9a57-0b3f6c1d2e4f"
+
+	status, first, body := r.put(t, alice, id, strongPrint)
+	if status != http.StatusCreated || first.ID != id {
 		t.Fatalf("the create answered %d %s", status, body)
 	}
 
-	status, again, body := r.create(t, alice, "save-1", strongPrint)
-	if status != http.StatusOK || again.ID != first.ID {
-		t.Fatalf("the retry answered %d %s, want 200 and preset %s", status, body, first.ID)
-	}
-
-	status, _, body = r.create(t, alice, "save-1", strings.Replace(strongPrint, "Strong", "Other", 1))
-	if status != http.StatusConflict || !strings.Contains(body, routes.KeyReused.Name) {
-		t.Fatalf("the key with another preset answered %d %s", status, body)
-	}
-
-	status = r.call(t, routesapi.Request{
-		Method: http.MethodPost, Path: "/user-presets", Principal: alice, Body: []byte(strongPrint),
-	}).Status
-	if status != http.StatusBadRequest {
-		t.Fatalf("a create without a key answered %d, want 400", status)
+	status, again, body := r.put(t, alice, id, strongPrint)
+	if status != http.StatusOK || again.ID != id {
+		t.Fatalf("the same put again answered %d %s, want 200 and the same preset", status, body)
 	}
 
 	var list routes.UserPresetList
 	if status = r.as(t, alice, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
 		len(list.Items) != 1 || list.Max != userpresets.MaxPerPerson {
 		t.Fatalf("the list answered %d %+v, want the one preset", status, list)
+	}
+
+	if status = r.as(t, alice, http.MethodDelete, "/user-presets/"+id, nil, nil); status != http.StatusNoContent {
+		t.Fatalf("the delete answered %d, want 204", status)
+	}
+
+	// A create sent before the delete and arriving after it makes nothing.
+	status, _, body = r.put(t, alice, id, strongPrint)
+	if status != http.StatusGone || !strings.Contains(body, routes.PresetDeleted.Name) {
+		t.Fatalf("a late create of a deleted preset answered %d %s, want 410", status, body)
+	}
+
+	if status = r.as(t, alice, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
+		len(list.Items) != 0 {
+		t.Fatalf("the list answered %d %+v after the delete", status, list)
 	}
 }
 
@@ -96,54 +110,32 @@ func TestAPersonCannotReadOrChangeAnothersPresets(t *testing.T) {
 
 	r := presetRig(t)
 
-	status, ann, body := r.create(t, alice, "k", strongPrint)
+	status, _, body := r.put(t, alice, "a1", strongPrint)
 	if status != http.StatusCreated {
 		t.Fatalf("the create answered %d %s", status, body)
 	}
 
 	var list routes.UserPresetList
-	if status = r.as(t, bob, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
-		len(list.Items) != 0 {
-		t.Fatalf("bob listed %d %+v, which are alice's", status, list)
-	}
-
-	// alice's key names nothing of bob's: his create with it makes his own.
-	status, his, body := r.create(t, bob, "k", strongPrint)
-	if status != http.StatusCreated || his.ID == ann.ID {
-		t.Fatalf("bob's create with alice's key answered %d %s", status, body)
-	}
-
-	// An administrator sees no one else's presets either.
-	if status = r.as(t, root, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
-		len(list.Items) != 0 {
-		t.Fatalf("root listed %d %+v, which are alice's", status, list)
-	}
-
 	for _, who := range []string{bob, root} {
-		if status = r.as(t, who, http.MethodPut, "/user-presets/"+ann.ID,
-			[]byte(strings.Replace(strongPrint, "Strong", "Mine", 1)), nil); status != http.StatusNotFound {
-			t.Errorf("%s's put over alice's preset answered %d, want 404", who, status)
+		if status = r.as(t, who, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
+			len(list.Items) != 0 {
+			t.Errorf("%s listed %d %+v, which are alice's", who, status, list)
 		}
 
-		if status = r.as(t, who, http.MethodDelete, "/user-presets/"+ann.ID, nil, nil); status != http.StatusNotFound {
+		if status = r.as(t, who, http.MethodDelete, "/user-presets/a1", nil, nil); status != http.StatusNotFound {
 			t.Errorf("%s's delete of alice's preset answered %d, want 404", who, status)
 		}
 	}
 
+	// bob's write of the same id makes bob's own, and alice's stays hers.
+	status, _, body = r.put(t, bob, "a1", strings.Replace(strongPrint, "Strong", "Bob's", 1))
+	if status != http.StatusCreated {
+		t.Fatalf("bob's put of alice's id answered %d %s, want his own made", status, body)
+	}
+
 	if status = r.as(t, alice, http.MethodGet, "/user-presets", nil, &list); status != http.StatusOK ||
-		len(list.Items) != 1 || list.Items[0].ID != ann.ID || list.Items[0].Name != "Strong" {
-		t.Fatalf("alice's presets are %d %+v after bob and root tried", status, list)
-	}
-
-	var renamed userpresets.Preset
-	if status = r.as(t, alice, http.MethodPut, "/user-presets/"+ann.ID,
-		[]byte(strings.Replace(strongPrint, "Strong", "Stronger", 1)), &renamed); status != http.StatusOK ||
-		renamed.ID != ann.ID || renamed.Name != "Stronger" {
-		t.Fatalf("alice's own put answered %d %+v", status, renamed)
-	}
-
-	if status = r.as(t, alice, http.MethodDelete, "/user-presets/"+ann.ID, nil, nil); status != http.StatusNoContent {
-		t.Fatalf("alice's own delete answered %d, want 204", status)
+		len(list.Items) != 1 || list.Items[0].Name != "Strong" {
+		t.Fatalf("alice's presets are %d %+v after bob wrote his", status, list)
 	}
 }
 
@@ -158,26 +150,47 @@ func TestAPresetIsHeldToThePresetsAndTheSettingsAJobTakes(t *testing.T) {
 		"a value out of range": `{"kind":"print","name":"A","base":"profile:petg","values":{"perimeters":"-3"}}`,
 		"a filament setting in a print preset": `{"kind":"print","name":"A","base":"profile:petg",` +
 			`"values":{"temperature":"250"}}`,
-		"a base that is not there": `{"kind":"print","name":"A","base":"vendor:nothing","values":{}}`,
-		"a printer preset":         `{"kind":"printer","name":"A","base":"profile:petg","values":{}}`,
-		"an empty name":            `{"kind":"print","name":" ","base":"profile:petg","values":{}}`,
+		"a saved profile that is not there": `{"kind":"print","name":"A","base":"profile:nothing","values":{}}`,
+		"a printer preset":                  `{"kind":"printer","name":"A","base":"profile:petg","values":{}}`,
+		"an empty name":                     `{"kind":"print","name":" ","base":"profile:petg","values":{}}`,
 	}
 
 	for name, body := range refused {
-		status, _, answer := r.create(t, alice, "k-"+strings.ReplaceAll(name, " ", "-"), body)
+		status, _, answer := r.put(t, alice, "k-"+strings.ReplaceAll(name, " ", "-"), body)
 		if status != http.StatusBadRequest || !strings.Contains(answer, routes.Invalid.Name) {
 			t.Errorf("%s answered %d %s, want 400 %s", name, status, answer, routes.Invalid.Name)
 		}
 	}
 
-	status, made, answer := r.create(t, alice, "ok", `{"kind":"filament","name":"Hot","base":"profile:petg",`+
+	if status, _, answer := r.put(t, alice, "a/b", strongPrint); status != http.StatusBadRequest &&
+		status != http.StatusNotFound {
+		t.Errorf("an id with a slash answered %d %s", status, answer)
+	}
+
+	status, _, answer := r.put(t, alice, "hot", `{"kind":"filament","name":"Hot","base":"profile:petg",`+
 		`"values":{"temperature":"250"}}`)
 	if status != http.StatusCreated {
 		t.Fatalf("a filament preset answered %d %s", status, answer)
 	}
 
-	if status = r.as(t, alice, http.MethodPut, "/user-presets/"+made.ID, []byte(`{"kind":"filament","name":"Hot",`+
-		`"base":"profile:petg","values":{"temperature":"9999"}}`), nil); status != http.StatusBadRequest {
+	if status, _, _ = r.put(t, alice, "hot", `{"kind":"filament","name":"Hot",`+
+		`"base":"profile:petg","values":{"temperature":"9999"}}`); status != http.StatusBadRequest {
 		t.Fatalf("a put out of range answered %d, want 400", status)
+	}
+}
+
+// A preset over a vendor preset was refused as invalid while the slicer's
+// bundle could not be read, and the page took that as a refusal for good.
+func TestAVendorBaseWithNoBundleIsARefusalThatMayPass(t *testing.T) {
+	t.Parallel()
+
+	r := presetRig(t)
+
+	status, _, body := r.put(t, alice, "v1", `{"kind":"print","name":"Vendor","base":"vendor:0.20mm SPEED @MK4S",`+
+		`"values":{}}`)
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, routes.PresetsUnavailable.Name) ||
+		!strings.Contains(body, `"retryable":true`) {
+		t.Fatalf("a vendor base with no bundle answered %d %s, want 503 %s", status, body,
+			routes.PresetsUnavailable.Name)
 	}
 }

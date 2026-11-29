@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { memory } from '../test/module-state';
-import { OwnPresetServer } from '../test/presets';
+import { OwnPresetServer, refusalOf } from '../test/presets';
+import { choicesKey } from './print-settings';
 import {
   MOVED_KEY,
-  movedKey,
+  movedId,
   OLD_INDEX_KEY,
   oldPresetKey,
   UserPresets,
@@ -15,9 +16,13 @@ const BASE = 'vendor:0.20mm SPEED @COREONE';
 const signal = new AbortController().signal;
 
 /** A person's presets on a server, read once. */
-const loaded = async (server = new OwnPresetServer(), remember = memory()) => {
+const loaded = async (
+  server = new OwnPresetServer(),
+  remember = memory(),
+  choices: readonly string[] = [],
+) => {
   const presets = new UserPresets(server, remember);
-  await presets.load(signal);
+  await presets.load(signal, choices);
   return { presets, server, remember };
 };
 
@@ -33,6 +38,7 @@ describe("a person's own presets", () => {
     );
     if (!('id' in saved)) throw new Error('the preset was refused');
 
+    expect(saved.id).toMatch(/^[0-9a-f-]{36}$/u);
     expect(presets.list).toEqual([
       {
         id: saved.id,
@@ -51,11 +57,13 @@ describe("a person's own presets", () => {
         signal,
       ),
     ).toBeUndefined();
-    expect(server.presets[0]).toMatchObject({
-      id: saved.id,
-      name: 'Stronger',
-      values: { perimeters: '5', fill_density: '30%' },
-    });
+    expect(server.presets).toMatchObject([
+      {
+        id: saved.id,
+        name: 'Stronger',
+        values: { perimeters: '5', fill_density: '30%' },
+      },
+    ]);
 
     expect(await presets.remove(saved.id, signal)).toBeUndefined();
     expect(presets.list).toEqual([]);
@@ -95,19 +103,11 @@ describe("a person's own presets", () => {
     const saved = await presets.save('print', 'Kept', BASE, {}, signal);
     if (!('id' in saved)) throw new Error('the preset was refused');
 
-    // Another tab filled the person's places.
-    server.max = 1;
-    server.presets.push({ ...server.presets[0]!, id: 'other' });
-    expect(await presets.save('print', 'More', BASE, {}, signal)).toEqual({
-      refused: 'full',
-    });
-
-    server.failWith = Object.assign(new Error('bad'), {
-      code: 'server-slicing/INVALID',
-    });
+    server.refusePut = () => refusalOf('server-slicing/INVALID', 400);
     expect(await presets.update(saved.id, { perimeters: '4' }, signal)).toBe(
       'invalid',
     );
+    server.refusePut = undefined;
     server.failWith = new TypeError('Failed to fetch');
     expect(await presets.rename(saved.id, 'Renamed', signal)).toBe('failed');
     expect(presets.get(saved.id)?.name).toBe('Kept');
@@ -131,10 +131,8 @@ describe("a person's own presets", () => {
   });
 });
 
-// A save whose answer was lost was sent again as a new preset, so the server
-// kept two of it.
 describe('a save sent again after no answer', () => {
-  it('sends the same preset under the same key, and the server keeps one', async () => {
+  it('puts the same preset under the same id, and the server keeps one', async () => {
     const { presets, server } = await loaded();
     server.loseNextReply = true;
     expect(
@@ -149,25 +147,22 @@ describe('a save sent again after no answer', () => {
       signal,
     );
     if (!('id' in again)) throw new Error('the retry was refused');
-    expect(server.created).toHaveLength(2);
-    expect(server.created[1]).toBe(server.created[0]);
+    expect(server.puts).toEqual([again.id, again.id]);
     expect(server.presets.map((one) => one.id)).toEqual([again.id]);
     expect(presets.list.map((one) => one.id)).toEqual([again.id]);
   });
 
-  it('sends another preset under a key of its own', async () => {
+  it('puts another preset under an id of its own', async () => {
     const { presets, server } = await loaded();
     server.loseNextReply = true;
     await presets.save('print', 'First', BASE, {}, signal);
     await presets.save('print', 'Second', BASE, {}, signal);
-    expect(new Set(server.created).size).toBe(2);
-    await presets.save('print', 'Third', BASE, {}, signal);
-    expect(new Set(server.created).size).toBe(3);
+    expect(new Set(server.puts).size).toBe(2);
   });
 });
 
 /** A module store holding presets as the page kept them before the server. */
-const oldStore = (count: number) => {
+const oldStore = (count: number, values: Record<string, string> = {}) => {
   const remember = memory();
   const ids = Array.from({ length: count }, (_, at) =>
     String(at).padStart(12, '0'),
@@ -177,13 +172,19 @@ const oldStore = (count: number) => {
     remember.write(
       oldPresetKey(id),
       JSON.stringify({
-        kind: at % 2 === 0 ? 'print' : 'filament',
+        kind: 'print',
         name: `Old ${String(at)}`,
         base: BASE,
-        values: { perimeters: '3' },
+        values: { perimeters: '3', ...values },
       }),
     );
   return { remember, ids };
+};
+
+/** The ids the module store still lists. */
+const leftOf = (remember: ReturnType<typeof memory>): unknown => {
+  const text = remember.read(OLD_INDEX_KEY);
+  return text ? JSON.parse(text) : [];
 };
 
 describe('the presets kept in the module store before', () => {
@@ -191,30 +192,97 @@ describe('the presets kept in the module store before', () => {
     const { remember, ids } = oldStore(3);
     const { presets, server } = await loaded(new OwnPresetServer(), remember);
 
-    expect(presets.list.map((one) => one.name)).toEqual([
-      'Old 0',
-      'Old 1',
-      'Old 2',
+    expect(presets.list.map((one) => [one.id, one.name])).toEqual([
+      [movedId(ids[0]!), 'Old 0'],
+      [movedId(ids[1]!), 'Old 1'],
+      [movedId(ids[2]!), 'Old 2'],
     ]);
-    expect(server.created).toEqual(ids.map(movedKey));
     expect(remember.read(MOVED_KEY)).toBe('1');
     expect(remember.read(OLD_INDEX_KEY)).toBe('');
     for (const id of ids) expect(remember.read(oldPresetKey(id))).toBe('');
 
     // The next page reads only the server.
     await new UserPresets(server, remember).load(signal);
-    expect(server.created).toHaveLength(3);
+    expect(server.puts).toHaveLength(3);
+  });
+
+  // At 32 presets a move was refused as full, and the record was emptied
+  // all the same.
+  it('keeps a preset the server has no place for, and moves it once a place frees', async () => {
+    const { remember, ids } = oldStore(2);
+    const server = Object.assign(new OwnPresetServer(), { max: 1 });
+    const first = await loaded(server, remember);
+    expect(first.presets.list.map((one) => one.name)).toEqual(['Old 0']);
+    expect(leftOf(remember)).toEqual([ids[1]]);
+    expect(remember.read(oldPresetKey(ids[1]!))).toContain('Old 1');
+    expect(remember.read(MOVED_KEY)).toBeNull();
+    expect(first.presets.unmoved).toEqual([]);
+
+    server.max = 32;
+    const second = await loaded(server, remember);
+    expect(second.presets.list.map((one) => one.name)).toEqual([
+      'Old 0',
+      'Old 1',
+    ]);
+    expect(remember.read(MOVED_KEY)).toBe('1');
+    expect(remember.read(oldPresetKey(ids[1]!))).toBe('');
+  });
+
+  // While the slicer's bundle could not be read, the server refused a
+  // vendor base, and the record was emptied all the same.
+  it('keeps them while the server cannot read the presets, and moves them once it can', async () => {
+    const { remember, ids } = oldStore(1);
+    const server = new OwnPresetServer();
+    server.refusePut = () =>
+      refusalOf('server-slicing/PRESETS_UNAVAILABLE', 503);
+    await loaded(server, remember);
+    expect(server.presets).toEqual([]);
+    expect(leftOf(remember)).toEqual(ids);
+    expect(remember.read(oldPresetKey(ids[0]!))).toContain('Old 0');
+
+    server.refusePut = undefined;
+    const again = await loaded(server, remember);
+    expect(again.presets.list.map((one) => one.name)).toEqual(['Old 0']);
+    expect(remember.read(MOVED_KEY)).toBe('1');
+  });
+
+  it('keeps a preset the server will not take, and says why', async () => {
+    const { remember, ids } = oldStore(2);
+    const server = new OwnPresetServer();
+    server.refusePut = (id) =>
+      id === movedId(ids[0]!)
+        ? refusalOf(
+            'server-slicing/INVALID',
+            400,
+            'perimeters is at least 0, not -3',
+          )
+        : undefined;
+    const { presets } = await loaded(server, remember);
+    expect(presets.list.map((one) => one.name)).toEqual(['Old 1']);
+    expect(presets.unmoved).toEqual([
+      { name: 'Old 0', reason: 'perimeters is at least 0, not -3' },
+    ]);
+    expect(leftOf(remember)).toEqual([ids[0]]);
+    expect(remember.read(oldPresetKey(ids[0]!))).toContain('Old 0');
+    expect(remember.read(MOVED_KEY)).toBeNull();
+  });
+
+  it('empties the record of a preset moved before and deleted since', async () => {
+    const { remember, ids } = oldStore(1);
+    const server = new OwnPresetServer();
+    server.deleted.add(movedId(ids[0]!));
+    const { presets } = await loaded(server, remember);
+    expect(presets.list).toEqual([]);
+    expect(remember.read(oldPresetKey(ids[0]!))).toBe('');
+    expect(remember.read(MOVED_KEY)).toBe('1');
   });
 
   it('keeps them for the next time when the server fails, and makes none twice', async () => {
     const { remember, ids } = oldStore(2);
     const server = new OwnPresetServer();
-    // The first is made, and its answer is lost.
     server.loseNextReply = true;
-    const first = await loaded(server, remember);
-    expect(first.presets.list).toHaveLength(2);
-    expect(remember.read(MOVED_KEY)).toBeNull();
-    expect(remember.read(OLD_INDEX_KEY)).toBe(JSON.stringify(ids));
+    await loaded(server, remember);
+    expect(leftOf(remember)).toEqual([ids[0]]);
 
     const second = await loaded(server, remember);
     expect(second.presets.list.map((one) => one.name)).toEqual([
@@ -225,12 +293,33 @@ describe('the presets kept in the module store before', () => {
     expect(remember.read(MOVED_KEY)).toBe('1');
   });
 
-  it('leaves behind a preset the server will never take, and moves the rest', async () => {
-    const { remember } = oldStore(3);
-    const server = Object.assign(new OwnPresetServer(), { max: 2 });
-    const { presets } = await loaded(server, remember);
-    expect(presets.list.map((one) => one.name)).toEqual(['Old 0', 'Old 1']);
-    expect(remember.read(MOVED_KEY)).toBe('1');
+  it('writes the plate choices that named a moved preset to name it as the server keeps it', async () => {
+    const { remember, ids } = oldStore(1);
+    remember.write(
+      choicesKey('henry'),
+      JSON.stringify({ print: `user:${ids[0]!}`, changes: {} }),
+    );
+    remember.write(
+      choicesKey('charlie'),
+      JSON.stringify({ print: 'vendor:0.20mm SPEED @MK4S', changes: {} }),
+    );
+    const { presets } = await loaded(new OwnPresetServer(), remember, [
+      choicesKey('henry'),
+      choicesKey('charlie'),
+      choicesKey('xl'),
+    ]);
+    expect(JSON.parse(remember.read(choicesKey('henry')) ?? '')).toEqual({
+      print: `user:${movedId(ids[0]!)}`,
+      changes: {},
+    });
+    expect(JSON.parse(remember.read(choicesKey('charlie')) ?? '')).toEqual({
+      print: 'vendor:0.20mm SPEED @MK4S',
+      changes: {},
+    });
+    expect(remember.read(choicesKey('xl'))).toBeNull();
+    // A choice not written over is read as the moved preset too.
+    expect(presets.resolve(`user:${ids[0]!}`)).toBe(`user:${movedId(ids[0]!)}`);
+    expect(presets.resolve('user:other')).toBe('user:other');
   });
 
   it('moves nothing from a module store it could not read', async () => {
@@ -239,6 +328,6 @@ describe('the presets kept in the module store before', () => {
       ready: () => Promise.resolve(false),
     });
     const { server } = await loaded(new OwnPresetServer(), unread);
-    expect(server.created).toEqual([]);
+    expect(server.puts).toEqual([]);
   });
 });

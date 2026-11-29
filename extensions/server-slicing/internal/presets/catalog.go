@@ -32,6 +32,9 @@ const (
 	profilePrefix = "profile:"
 )
 
+// VendorPrefix starts the id of a preset of the vendor bundle.
+const VendorPrefix = vendorPrefix
+
 // ErrPreset is a selection or a setting the catalog does not take. The
 // message says which and why.
 var ErrPreset = errors.New("the presets do not fit")

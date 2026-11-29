@@ -98,9 +98,13 @@ func configuredRig(t *testing.T, config json.RawMessage, grants wirerpc.Grants) 
 	return rig{module: held, serves: serves, host: host}
 }
 
-// call makes one routes.serve call and reads the answer back.
+// call makes one routes.serve call and reads the answer back. The headers
+// pass through the host's filter first, as a person's request does, so a
+// header the host drops never reaches the module here either.
 func (r rig) call(t *testing.T, request routesapi.Request) routesapi.Response {
 	t.Helper()
+
+	request.Headers = routesapi.RequestHeaders(request.Headers)
 
 	params, err := json.Marshal(request)
 	if err != nil {

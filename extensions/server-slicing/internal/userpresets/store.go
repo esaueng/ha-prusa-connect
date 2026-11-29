@@ -6,6 +6,11 @@
 // settings as overrides. Only the person who made a preset reads or changes
 // it (ADR-20261129-qy3 rule 8).
 //
+// The page names each preset. A write of an id the person has no preset
+// under makes one, and a write of one the person has changes it, so the same
+// write sent again is the same write. A deleted id is remembered, so a write
+// sent before the delete and arriving after it makes nothing.
+//
 // Every change holds the store's lock while it writes the file, and is made
 // in memory only once the file is written. So a create and the check of how
 // many presets the person keeps are one step, and a write that fails changes
@@ -13,9 +18,6 @@
 package userpresets
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,24 +42,24 @@ const (
 	// MaxBytes is the largest preset, as the JSON of its kind, name, base and
 	// values.
 	MaxBytes = 8 << 10
-	// MaxKey is the longest idempotency key, in bytes.
-	MaxKey = 128
+	// MaxID is the longest id of a preset, in bytes.
+	MaxID = 64
+	// MaxDeleted is how many deleted ids of one person the store remembers.
+	MaxDeleted = 256
 
 	file = "user-presets.json"
-	// idBytes is how many random bytes name a preset.
-	idBytes = 6
 )
 
 var (
 	// ErrNotFound is a preset that is not there, or is another person's.
 	ErrNotFound = errors.New("there is no such preset")
+	// ErrDeleted is a write of an id the person deleted.
+	ErrDeleted = errors.New("the preset was deleted, and its id is not used again")
 	// ErrFull is a create past the presets one person keeps.
 	ErrFull = fmt.Errorf("a person keeps at most %d presets", MaxPerPerson)
-	// ErrKeyReused is an idempotency key sent again with another preset.
-	ErrKeyReused = errors.New("the idempotency key was sent before with another preset")
 	// ErrTooLarge is a preset larger than MaxBytes.
 	ErrTooLarge = fmt.Errorf("a preset is at most %d bytes", MaxBytes)
-	// ErrInvalid is a preset or a key the store does not take.
+	// ErrInvalid is a preset or an id the store does not take.
 	ErrInvalid = errors.New("the preset is not one the store takes")
 	// ErrStore is a file the store could not write.
 	ErrStore = errors.New("the presets could not be written")
@@ -79,16 +81,18 @@ type Preset struct {
 	ID string `json:"id"`
 }
 
-// record is a preset with the person it belongs to and the request that
-// made it.
+// record is a preset with the person it belongs to.
 type record struct {
 	Preset
 
 	By string `json:"by"`
-	// Key is the idempotency key of the create, and Sum the hash of the
-	// preset that create sent.
-	Key string `json:"key"`
-	Sum string `json:"sum"`
+}
+
+// held is the file: every preset, and the ids each person deleted, the
+// newest last.
+type held struct {
+	Presets []record            `json:"presets"`
+	Deleted map[string][]string `json:"deleted,omitempty"`
 }
 
 // Store is every person's presets.
@@ -96,8 +100,8 @@ type Store struct {
 	path  string
 	write func(name string, data []byte) error
 
-	mu      sync.Mutex
-	records []record
+	mu   sync.Mutex
+	held held
 }
 
 // Open reads the presets kept in dir.
@@ -113,7 +117,7 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
 
-	if err = json.Unmarshal(data, &store.records); err != nil {
+	if err = json.Unmarshal(data, &store.held); err != nil {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
 
@@ -149,11 +153,13 @@ func (d Draft) Checked() (Draft, error) {
 	return d, nil
 }
 
-// CheckKey refuses an idempotency key that is empty, too long, or holds a
-// character that is not printable ASCII.
-func CheckKey(key string) error {
-	if key == "" || len(key) > MaxKey || strings.ContainsFunc(key, func(r rune) bool { return r < '!' || r > '~' }) {
-		return fmt.Errorf("%w: an idempotency key is 1 to %d printable ASCII characters", ErrInvalid, MaxKey)
+// CheckID refuses an id that is empty, too long, or holds a character other
+// than a letter, a digit, a hyphen, a dot or an underscore.
+func CheckID(id string) error {
+	if id == "" || len(id) > MaxID || strings.ContainsFunc(id, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("-._", r)
+	}) {
+		return fmt.Errorf("%w: an id is 1 to %d letters, digits, hyphens, dots and underscores", ErrInvalid, MaxID)
 	}
 
 	return nil
@@ -166,20 +172,21 @@ func (s *Store) List(by string) []Preset {
 
 	out := []Preset{}
 
-	for _, held := range s.records {
-		if held.By == by {
-			out = append(out, held.copied())
+	for _, kept := range s.held.Presets {
+		if kept.By == by {
+			out = append(out, kept.copied())
 		}
 	}
 
 	return out
 }
 
-// Create makes a preset of the person's, or answers the one an earlier create
-// with the same key made, and whether it made one now. The key is the
-// person's: another person's key never names this person's preset.
-func (s *Store) Create(by, key string, draft Draft) (Preset, bool, error) {
-	if err := CheckKey(key); err != nil {
+// Put writes the draft as the person's preset id, and answers whether it
+// made the preset now. An id the person has no preset under is made, unless
+// the person deleted it or keeps as many presets as there may be. Writing
+// the same draft again changes nothing, so a retry is safe.
+func (s *Store) Put(by, id string, draft Draft) (Preset, bool, error) {
+	if err := CheckID(id); err != nil {
 		return Preset{}, false, err
 	}
 
@@ -188,68 +195,50 @@ func (s *Store) Create(by, key string, draft Draft) (Preset, bool, error) {
 		return Preset{}, false, err
 	}
 
-	sum := sumOf(draft)
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	next := s.held
+	next.Presets = slices.Clone(s.held.Presets)
+
+	if at := s.find(by, id); at >= 0 {
+		next.Presets[at].Draft = draft
+
+		if err = s.save(next); err != nil {
+			return Preset{}, false, err
+		}
+
+		return next.Presets[at].copied(), false, nil
+	}
+
+	if slices.Contains(s.held.Deleted[by], id) {
+		return Preset{}, false, ErrDeleted
+	}
+
 	kept := 0
 
-	for _, held := range s.records {
-		if held.By != by {
-			continue
+	for _, one := range s.held.Presets {
+		if one.By == by {
+			kept++
 		}
-
-		if held.Key == key {
-			if held.Sum != sum {
-				return Preset{}, false, ErrKeyReused
-			}
-
-			return held.copied(), false, nil
-		}
-
-		kept++
 	}
 
 	if kept >= MaxPerPerson {
 		return Preset{}, false, ErrFull
 	}
 
-	made := record{Preset: Preset{Draft: draft, ID: newID()}, By: by, Key: key, Sum: sum}
-	if err = s.save(append(slices.Clip(s.records), made)); err != nil {
+	made := record{Preset: Preset{Draft: draft, ID: id}, By: by}
+	next.Presets = append(next.Presets, made)
+
+	if err = s.save(next); err != nil {
 		return Preset{}, false, err
 	}
 
 	return made.copied(), true, nil
 }
 
-// Put writes a new draft over one of the person's presets. Writing the same
-// draft again changes nothing, so a retry is safe.
-func (s *Store) Put(by, id string, draft Draft) (Preset, error) {
-	draft, err := draft.Checked()
-	if err != nil {
-		return Preset{}, err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	at := s.find(by, id)
-	if at < 0 {
-		return Preset{}, ErrNotFound
-	}
-
-	next := slices.Clone(s.records)
-	next[at].Draft = draft
-
-	if err = s.save(next); err != nil {
-		return Preset{}, err
-	}
-
-	return next[at].copied(), nil
-}
-
-// Delete removes one of the person's presets.
+// Delete removes one of the person's presets and remembers its id, so a
+// write of it that arrives later makes nothing.
 func (s *Store) Delete(by, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -259,18 +248,34 @@ func (s *Store) Delete(by, id string) error {
 		return ErrNotFound
 	}
 
-	return s.save(slices.Delete(slices.Clone(s.records), at, at+1))
+	deleted := append(slices.Clone(s.held.Deleted[by]), id)
+	if len(deleted) > MaxDeleted {
+		deleted = deleted[len(deleted)-MaxDeleted:]
+	}
+
+	next := held{
+		Presets: slices.Delete(slices.Clone(s.held.Presets), at, at+1),
+		Deleted: maps.Clone(s.held.Deleted),
+	}
+	if next.Deleted == nil {
+		next.Deleted = map[string][]string{}
+	}
+
+	next.Deleted[by] = deleted
+
+	return s.save(next)
 }
 
-// find answers where the person's preset is, or -1.
+// find answers where the person's preset is, or -1. Two people may name a
+// preset alike, and each has their own.
 func (s *Store) find(by, id string) int {
-	return slices.IndexFunc(s.records, func(held record) bool { return held.By == by && held.ID == id })
+	return slices.IndexFunc(s.held.Presets, func(kept record) bool { return kept.By == by && kept.ID == id })
 }
 
-// save writes records and takes them as the store's once they are written.
-// The caller holds the lock.
-func (s *Store) save(records []record) error {
-	data, err := json.Marshal(records)
+// save writes the file and takes it as the store's once it is written. The
+// caller holds the lock.
+func (s *Store) save(next held) error {
+	data, err := json.Marshal(next)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrStore, err)
 	}
@@ -279,7 +284,7 @@ func (s *Store) save(records []record) error {
 		return fmt.Errorf("%w: %w", ErrStore, err)
 	}
 
-	s.records = records
+	s.held = next
 
 	return nil
 }
@@ -292,20 +297,4 @@ func (r record) copied() Preset {
 	maps.Copy(out.Values, r.Values)
 
 	return out
-}
-
-// sumOf is a hash of a checked draft. encoding/json writes the keys of a map
-// sorted, so the same draft gives the same hash.
-func sumOf(draft Draft) string {
-	data, _ := json.Marshal(draft) //nolint:errchkjson // Checked marshalled the same draft.
-	sum := sha256.Sum256(data)
-
-	return hex.EncodeToString(sum[:])
-}
-
-func newID() string {
-	held := make([]byte, idBytes)
-	_, _ = rand.Read(held) // crypto/rand does not fail on a supported platform
-
-	return hex.EncodeToString(held)
 }

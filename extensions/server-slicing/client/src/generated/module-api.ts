@@ -321,11 +321,7 @@ export interface paths {
          */
         get: operations["list-user-presets"];
         put?: never;
-        /**
-         * Save a preset of your own
-         * @description Saves a print or filament preset of the person's. The create and the count of the person's presets are one step, so two creates at the last free place make one preset. A create sent again with the same Idempotency-Key answers the preset the first one made, with 200, and the same key with another preset is refused. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
-         */
-        post: operations["create-user-preset"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -341,14 +337,14 @@ export interface paths {
         };
         get?: never;
         /**
-         * Change a preset of your own
-         * @description Writes a new name, base or values over one of the person's presets. Writing the same preset again changes nothing, so a retry is safe. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
+         * Save a preset of your own
+         * @description Makes the person's preset under the id the client chose, or writes over the one the person has under it. The same request sent again is the same write, so a retry after a lost answer makes nothing twice. A create and the count of the person's presets are one step, so two creates at the last free place make one preset. An id the person deleted is not made again: a create of it is refused with PRESET_DELETED. The preset is held to the print and filament presets and the settings of the PrusaSlicer a job with presets takes: its base must be a preset of its kind there, and each value a setting of that kind a job may change, checked as an override is. A vendor base while that slicer's bundle cannot be read is refused with PRESETS_UNAVAILABLE, which may pass. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
          */
-        put: operations["update-user-preset"];
+        put: operations["put-user-preset"];
         post?: never;
         /**
          * Delete a preset of your own
-         * @description Deletes one of the person's presets. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
+         * @description Deletes one of the person's presets, and remembers its id so a create of it that arrives later makes nothing. A delete sent again is answered PRESET_NOT_FOUND, which a client takes as done. A person reads and changes only their own presets; nobody else, an administrator included, sees them.
          */
         delete: operations["delete-user-preset"];
         options?: never;
@@ -775,7 +771,7 @@ export interface components {
              * @description The module's own code. It is outside the core's registry, so it starts with the module's short name.
              * @enum {string}
              */
-            code: "server-slicing/ACCESS_UNKNOWN" | "server-slicing/BODY_TOO_LARGE" | "server-slicing/INVALID" | "server-slicing/JOB_FINISHED" | "server-slicing/JOB_NOT_FOUND" | "server-slicing/NOT_ADMINISTRATOR" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_READY" | "server-slicing/NO_DATA_DIRECTORY" | "server-slicing/NO_PRINCIPAL" | "server-slicing/NO_SLICER" | "server-slicing/OUTPUT_DENIED" | "server-slicing/QUEUE_FULL" | "server-slicing/REFRESH_TOO_SOON" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/STORE_FAILED" | "server-slicing/UNVERIFIED" | "server-slicing/VERSION_BUSY" | "server-slicing/VERSION_NOT_INSTALLED" | "server-slicing/VERSION_NOT_OFFERED" | "server-slicing/JOB_NOT_PRINTABLE" | "server-slicing/PRINT_QUEUE_UNAVAILABLE" | "server-slicing/PRINT_QUEUE_NOT_APPROVED" | "server-slicing/PRINT_QUEUE_DENIED" | "server-slicing/PRINT_QUEUE_PRINTER_NOT_FOUND" | "server-slicing/PRINT_QUEUE_PRINTER_UNKNOWN" | "server-slicing/PRINT_QUEUE_FULL" | "server-slicing/PRINT_QUEUE_FILE_NOT_FOUND" | "server-slicing/PRINT_QUEUE_FAILED" | "server-slicing/PRESET_NOT_FOUND" | "server-slicing/PRESETS_FULL" | "server-slicing/PRESET_TOO_LARGE" | "server-slicing/IDEMPOTENCY_KEY_REUSED";
+            code: "server-slicing/ACCESS_UNKNOWN" | "server-slicing/BODY_TOO_LARGE" | "server-slicing/INVALID" | "server-slicing/JOB_FINISHED" | "server-slicing/JOB_NOT_FOUND" | "server-slicing/NOT_ADMINISTRATOR" | "server-slicing/NOT_A_PROJECT" | "server-slicing/NOT_READY" | "server-slicing/NO_DATA_DIRECTORY" | "server-slicing/NO_PRINCIPAL" | "server-slicing/NO_SLICER" | "server-slicing/OUTPUT_DENIED" | "server-slicing/QUEUE_FULL" | "server-slicing/REFRESH_TOO_SOON" | "server-slicing/SOURCE_DENIED" | "server-slicing/SOURCE_NOT_FOUND" | "server-slicing/SOURCE_TOO_LARGE" | "server-slicing/STORE_FAILED" | "server-slicing/UNVERIFIED" | "server-slicing/VERSION_BUSY" | "server-slicing/VERSION_NOT_INSTALLED" | "server-slicing/VERSION_NOT_OFFERED" | "server-slicing/JOB_NOT_PRINTABLE" | "server-slicing/PRINT_QUEUE_UNAVAILABLE" | "server-slicing/PRINT_QUEUE_NOT_APPROVED" | "server-slicing/PRINT_QUEUE_DENIED" | "server-slicing/PRINT_QUEUE_PRINTER_NOT_FOUND" | "server-slicing/PRINT_QUEUE_PRINTER_UNKNOWN" | "server-slicing/PRINT_QUEUE_FULL" | "server-slicing/PRINT_QUEUE_FILE_NOT_FOUND" | "server-slicing/PRINT_QUEUE_FAILED" | "server-slicing/PRESET_NOT_FOUND" | "server-slicing/PRESETS_FULL" | "server-slicing/PRESET_TOO_LARGE" | "server-slicing/PRESET_DELETED" | "server-slicing/PRESETS_UNAVAILABLE";
             /** @description What went wrong, in one English phrase that never varies. */
             title: string;
             /** @description What went wrong this time. */
@@ -946,8 +942,6 @@ export interface components {
         };
         /** @description A preset of a person's own. */
         UserPreset: {
-            /** @description The preset's id, which the server chose. */
-            id: string;
             /**
              * @description Whether it is a print or a filament preset.
              * @enum {string}
@@ -961,6 +955,8 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+            /** @description The id the client chose. */
+            id: string;
         };
         /** @description A person's own presets. */
         UserPresetList: {
@@ -2073,14 +2069,14 @@ export interface operations {
             };
         };
     };
-    "create-user-preset": {
+    "put-user-preset": {
         parameters: {
             query?: never;
-            header: {
-                /** @description A key of the client's own, 1 to 128 printable ASCII characters, the same for every retry of one create. */
-                "Idempotency-Key": string;
+            header?: never;
+            path: {
+                /** @description The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset. */
+                id: string;
             };
-            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -2089,7 +2085,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The preset an earlier create with the same key made. */
+            /** @description The preset as it is now, written over the one the person had. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2134,89 +2130,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Refusal"];
                 };
             };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-        };
-    };
-    "update-user-preset": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The preset's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserPresetDraft"];
-            };
-        };
-        responses: {
-            /** @description The preset as it is now. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserPreset"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Refusal"];
-                };
-            };
-            /** @description Conflict */
-            409: {
+            /** @description Gone */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2258,7 +2173,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The preset's id. */
+                /** @description The preset's id, which the client chooses: 1 to 64 letters, digits, hyphens, dots and underscores, such as a random UUID. Two people may use the same id, and each has their own preset. */
                 id: string;
             };
             cookie?: never;

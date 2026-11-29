@@ -100,18 +100,14 @@ export interface PrepareApi {
     signal: AbortSignal,
   ) => Promise<PresetValues>;
   /**
-   * The person's own presets, which only that person reads or changes. A
-   * create carries a key of the client's: sent again with the same key, it
-   * answers the preset the first one made.
+   * The person's own presets, which only that person reads or changes. The
+   * page names each one: a put of an id the person has no preset under makes
+   * it, and of one the person has writes over it, so the same put sent again
+   * is the same write.
    */
   readonly ownPresets: {
     readonly list: (signal: AbortSignal) => Promise<UserPresetList>;
-    readonly create: (
-      key: string,
-      draft: UserPresetDraft,
-      signal: AbortSignal,
-    ) => Promise<ServerUserPreset>;
-    readonly update: (
+    readonly put: (
       id: string,
       draft: UserPresetDraft,
       signal: AbortSignal,
@@ -212,8 +208,7 @@ export const prepareOn = (
     | 'listCompatiblePresets'
     | 'readPresetValues'
     | 'listUserPresets'
-    | 'createUserPreset'
-    | 'updateUserPreset'
+    | 'putUserPreset'
     | 'deleteUserPreset'
   >,
 ): PrepareApi => ({
@@ -283,13 +278,8 @@ export const prepareOn = (
   },
   ownPresets: {
     list: (signal) => api.listUserPresets({}, signal),
-    create: (key, draft, signal) =>
-      api.createUserPreset(
-        { header: { 'Idempotency-Key': key }, body: draft },
-        signal,
-      ),
-    update: (id, draft, signal) =>
-      api.updateUserPreset({ path: { id }, body: draft }, signal),
+    put: (id, draft, signal) =>
+      api.putUserPreset({ path: { id }, body: draft }, signal),
     remove: (id, signal) => api.deleteUserPreset({ path: { id } }, signal),
   },
   job(id, signal) {

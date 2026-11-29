@@ -1326,5 +1326,6 @@
   "slicer.ps.setting.xy_size_compensation.tooltip": "Objekt bude roztažen / smrštěn v rovině XY nastavenou hodnotou (negativní = směrem dovnitř, pozitivní = směrem ven). To může být užitečné pro jemné doladění otvorů.",
   "slicer.ps.setting.xy_size_compensation.unit": "mm",
   "slicer.presets.refused.invalid": "Server nepřijal nastavení této předvolby.",
-  "slicer.presets.refused.failed": "Server není dostupný. Zkuste to znovu."
+  "slicer.presets.refused.failed": "Server není dostupný. Zkuste to znovu.",
+  "slicer.presets.unmoved": "{count, plural, one {# vaši předvolbu se nepodařilo přesunout na server} few {# vaše předvolby se nepodařilo přesunout na server} other {# vašich předvoleb se nepodařilo přesunout na server}}"
 }

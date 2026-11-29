@@ -1326,5 +1326,6 @@
   "slicer.ps.setting.xy_size_compensation.tooltip": "The object will be grown/shrunk in the XY plane by the configured value (negative = inwards, positive = outwards). This might be useful for fine-tuning hole sizes.",
   "slicer.ps.setting.xy_size_compensation.unit": "mm",
   "slicer.presets.refused.invalid": "The server did not take the settings of this preset.",
-  "slicer.presets.refused.failed": "The server could not be reached. Try again."
+  "slicer.presets.refused.failed": "The server could not be reached. Try again.",
+  "slicer.presets.unmoved": "{count, plural, one {# preset of yours couldn't be moved to the server} other {# presets of yours couldn't be moved to the server}}"
 }

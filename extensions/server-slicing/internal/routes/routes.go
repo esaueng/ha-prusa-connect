@@ -128,7 +128,6 @@ func New(s Service) http.Handler {
 	mux.HandleFunc("GET /presets/compatible", s.acting(s.compatiblePresets, true))
 	mux.HandleFunc("GET /presets/values", s.acting(s.presetValues, true))
 	mux.HandleFunc("GET /user-presets", s.acting(s.listOwnPresets, true))
-	mux.HandleFunc("POST /user-presets", s.acting(s.createOwnPreset, true))
 	mux.HandleFunc("PUT /user-presets/{id}", s.acting(s.putOwnPreset, true))
 	mux.HandleFunc("DELETE /user-presets/{id}", s.acting(s.deleteOwnPreset, true))
 

@@ -9,10 +9,6 @@ import (
 	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
-// IdempotencyKey is the header a create of a person's own preset carries. A
-// create sent again with the same key answers the preset the first one made.
-const IdempotencyKey = "Idempotency-Key"
-
 // UserPresetList is what GET /user-presets answers.
 type UserPresetList struct {
 	Items []userpresets.Preset `json:"items"`
@@ -24,11 +20,12 @@ func (s Service) listOwnPresets(w http.ResponseWriter, _ *http.Request, state St
 	answer(w, http.StatusOK, UserPresetList{Items: state.Own.List(by), Max: userpresets.MaxPerPerson})
 }
 
-func (s Service) createOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
-	key := r.Header.Get(IdempotencyKey)
-	if err := userpresets.CheckKey(key); err != nil {
-		refuse(w, Invalid, "send the "+IdempotencyKey+" header: "+strings.TrimPrefix(err.Error(),
-			userpresets.ErrInvalid.Error()+": "))
+// putOwnPreset makes the person's preset under the id the page chose, or
+// writes over it. The same request sent again is the same write.
+func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
+	id := r.PathValue("id")
+	if err := userpresets.CheckID(id); err != nil {
+		refuseOwn(w, err)
 
 		return
 	}
@@ -38,7 +35,7 @@ func (s Service) createOwnPreset(w http.ResponseWriter, r *http.Request, state S
 		return
 	}
 
-	preset, made, err := state.Own.Create(by, key, draft)
+	preset, made, err := state.Own.Put(by, id, draft)
 	if err != nil {
 		refuseOwn(w, err)
 
@@ -53,22 +50,6 @@ func (s Service) createOwnPreset(w http.ResponseWriter, r *http.Request, state S
 	answer(w, status, preset)
 }
 
-func (s Service) putOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
-	draft, ok := s.ownDraft(w, r, state)
-	if !ok {
-		return
-	}
-
-	preset, err := state.Own.Put(by, r.PathValue("id"), draft)
-	if err != nil {
-		refuseOwn(w, err)
-
-		return
-	}
-
-	answer(w, http.StatusOK, preset)
-}
-
 func (s Service) deleteOwnPreset(w http.ResponseWriter, r *http.Request, state State, by string) {
 	if err := state.Own.Delete(by, r.PathValue("id")); err != nil {
 		refuseOwn(w, err)
@@ -80,7 +61,9 @@ func (s Service) deleteOwnPreset(w http.ResponseWriter, r *http.Request, state S
 }
 
 // ownDraft reads a preset from the body and holds it to the presets and the
-// settings of the slicer a job with presets takes.
+// settings of the slicer a job with presets takes. A vendor base while the
+// slicer's bundle cannot be read is refused as a refusal that may pass, as
+// the preset may be whole.
 func (s Service) ownDraft(w http.ResponseWriter, r *http.Request, state State) (userpresets.Draft, bool) {
 	var draft userpresets.Draft
 	if !readJSON(w, r, &draft) {
@@ -99,6 +82,12 @@ func (s Service) ownDraft(w http.ResponseWriter, r *http.Request, state State) (
 		return draft, false
 	}
 
+	if strings.HasPrefix(draft.Base, presets.VendorPrefix) && offer.Catalog.Bundle() == nil {
+		refuse(w, PresetsUnavailable, offer.Problem)
+
+		return draft, false
+	}
+
 	if err = offer.Catalog.CheckOwn(draft.Kind, draft.Base, draft.Values); err != nil {
 		refuse(w, Invalid, strings.ReplaceAll(err.Error(), presets.ErrPreset.Error()+": ", ""))
 
@@ -113,12 +102,12 @@ func refuseOwn(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, userpresets.ErrNotFound):
 		refuse(w, PresetNotFound, err.Error())
+	case errors.Is(err, userpresets.ErrDeleted):
+		refuse(w, PresetDeleted, err.Error())
 	case errors.Is(err, userpresets.ErrFull):
 		refuse(w, PresetsFull, err.Error())
 	case errors.Is(err, userpresets.ErrTooLarge):
 		refuse(w, PresetTooLarge, err.Error())
-	case errors.Is(err, userpresets.ErrKeyReused):
-		refuse(w, KeyReused, err.Error())
 	case errors.Is(err, userpresets.ErrInvalid):
 		refuse(w, Invalid, strings.TrimPrefix(err.Error(), userpresets.ErrInvalid.Error()+": "))
 	default:

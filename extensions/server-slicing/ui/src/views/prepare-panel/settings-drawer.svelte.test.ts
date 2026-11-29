@@ -8,6 +8,11 @@ import { t } from '../../test/fakes';
 import { StateBackend } from '../../test/module-state';
 import { CORE_ONE, OwnPresetServer } from '../../test/presets';
 import { readChoices, choicesKey } from '../../plate/print-settings';
+import {
+  movedId,
+  OLD_INDEX_KEY,
+  oldPresetKey,
+} from '../../plate/user-presets.svelte';
 import type { PrepareApi } from './prepare-api';
 import {
   charlie,
@@ -242,6 +247,47 @@ describe('the settings drawer', () => {
     await expect
       .element((await field('perimeters')).getByRole('textbox'))
       .toHaveValue('2');
+  });
+
+  // A plate that chose a preset kept in the module store lost it once the
+  // preset was moved to the server under another id.
+  it('keeps a plate on its own preset when the preset moves to the server', async () => {
+    const remember = memory();
+    remember.write('plate.settingsMode', 'advanced');
+    const old = '00000000000a';
+    remember.write(OLD_INDEX_KEY, JSON.stringify([old]));
+    remember.write(
+      oldPresetKey(old),
+      JSON.stringify({
+        kind: 'print',
+        name: 'Five walls',
+        base: 'vendor:0.20mm SPEED @COREONE',
+        values: { perimeters: '5' },
+      }),
+    );
+    remember.write(
+      choicesKey('henry'),
+      JSON.stringify({ print: `user:${old}`, changes: {} }),
+    );
+    const server = new OwnPresetServer();
+    const api = recording(server);
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(page.getByRole('combobox', { name: 'Print preset' }))
+      .toHaveValue('Five walls (yours)');
+    expect(server.presets.map((one) => one.id)).toEqual([movedId(old)]);
+    expect(readChoices(remember.read(choicesKey('henry'))).print).toBe(
+      `user:${movedId(old)}`,
+    );
+
+    await sliceOnly();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.submit.mock.calls[0]?.[0]).toMatchObject({
+      presets: { print: 'vendor:0.20mm SPEED @COREONE' },
+      overrides: { perimeters: '5' },
+    });
   });
 
   it('drops the changes of one preset with the vendor’s preset', async () => {
