@@ -31,6 +31,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `make -C extensions check EXT=server-slicing` | test both halves, pack a release, install it into a demo and slice a project with a stand-in slicer |
 | `make test` | build, vet and test the Go half, in this folder |
 | `SLICER_INTEGRATION=1 go test -run TestTheRealSlicer -v .` | install PrusaSlicer 2.9.6 and 3.0.0-alpha12 from GitHub and slice small projects with them, on macOS |
+| `SLICER_INTEGRATION=1 SLICER_BINARY=<path> go test -run TestTheRealSlicerSlicesAPlate -v .` | slice two plates with objects that have their own settings, with a PrusaSlicer 2 on this machine |
 | `pnpm run check` in `ui/` | lint, type-check and test the browser half in Chromium |
 | `pnpm run storybook` in `ui/` | draw every component of the page in every state |
 
@@ -38,6 +39,8 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 |---|---|---|---|
 | `SLICER_INTEGRATION` | no | empty | `1` runs the integration test, which downloads about 280 MB |
 | `SLICER_INTEGRATION_CACHE` | no | a temporary folder | where the integration test keeps the download, named by its SHA-256 |
+| `SLICER_BINARY` | no | empty | the PrusaSlicer 2 executable the plate test runs |
+| `SLICER_PLATE_OUT` | no | empty | a folder the plate test writes the projects it slices into |
 
 | path | purpose |
 |---|---|
@@ -48,9 +51,11 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/runner/` | one run of the slicer, with its bounds |
 | `internal/gcodemeta/` | what a G-code file says about its print |
 | `internal/project/` | the project prepared for one selection, with the reader of the threemf module |
+| `internal/options/` | the settings an object and a part may change, generated from PrusaSlicer's config definitions |
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
+| `ui/src/plate/` | the plate: its parts, settings and modifiers, Undo, the 3D view, and the 3MF project it is sliced as |
 | `ui/src/preview/` | the G-code reader and its worker, and the Preview's store and 3D view |
 | `testdata/fake-slicer.sh` | the stand-in slicer the tests run |
 
@@ -101,6 +106,57 @@ the profile's value.
 `GET /slicers` answers what each profile prints with before a change, under
 `prepare_settings`, with the material of its first extruder.
 
+#### A 3MF project with a saved profile
+
+A job may name a saved profile for a 3MF project too. The Slicing page sends
+its plate this way. The project then holds the geometry: one object for each
+part of the plate, where it stands, and its modifiers. The profile holds the
+printer, the material and the print settings, with the job's `settings` over
+them. The module also sets `gcode_label_objects = firmware`, so the G-code
+labels each object with `M486` and a printer can cancel one object alone.
+
+An object and each of its parts may change settings of their own, as
+PrusaSlicer does. They are stored as `metadata` lines in
+`Metadata/Slic3r_PE_model.config`, such as
+`<metadata type="object" key="fill_density" value="40%"/>`. An object's own
+setting wins over the profile and over the job's `settings`. The slicer is
+given a copy of the project that holds its model files and
+`Slic3r_PE_model.config` alone. The project's own print, filament and printer
+settings, its bed, its custom G-code and its layer ranges are dropped. A
+setting the profile leaves out takes PrusaSlicer's default and never the
+project's value.
+
+Every object of such a project is printed. A project that marks an object as
+not to print is refused with `server-slicing/SELECTION_INVALID`. PrusaSlicer
+leaves out an object that stands outside the profile's print volume. So the
+module counts the object copies the G-code labels, and a job whose G-code
+labels fewer copies than the project prints fails and names the objects.
+PrusaSlicer gives the labels names of its own, so they are counted and never
+compared. An object of modifiers alone prints nothing and has
+no label.
+
+PrusaSlicer stops reading a project at a setting it does not know. So before
+the slicer runs, the module checks each setting of each object and part
+against PrusaSlicer's own definitions. An object takes the settings of
+PrusaSlicer's `PrintObjectConfig` and `PrintRegionConfig`. A model part or a
+modifier takes those of `PrintRegionConfig` only, and a negative volume or a
+support tool takes none. A value must have the kind and the bounds
+PrusaSlicer gives it. A job that fails the check fails with
+`server-slicing/SETTING_INVALID`, and its message names the object and the
+setting:
+
+```json
+{"code": "server-slicing/SETTING_INVALID",
+ "message": "the object \"Bracket\": fill_density is from 0 to 100, and the value is 140"}
+```
+
+The list of settings is generated from the `PrintConfig.hpp` and
+`PrintConfig.cpp` of the PrusaSlicer 2.9.2 release tag, by
+`go generate ./internal/options`, and `internal/options/table.go` names the
+release and the digest of both files. A setting that a later release adds is
+refused until the list is generated again from that release. A project sliced
+with a profile is sliced whole, and its selection names no bed or item.
+
 Profiles take a complete config for a filament printer. Clear any
 post-processing scripts before exporting. Keep a PrusaSlicer 2.x binary
 installed to run STL jobs with these profiles.
@@ -142,7 +198,7 @@ plate, sent as `settings` with the job. Profiles take a rectangular bed. When
 the profile's bed is smaller than the printer's, the plate is the smaller
 one.
 
-**Print** saves the plate as one STL with a unique name, slices it, and sends
+**Print** saves the plate as a 3MF project with a unique name, slices it, and sends
 the G-code to an idle printer, which starts it. Once the plate is sliced, the
 button shows the print time from the G-code. A change to the plate or to the
 settings slices it again. The plate, its settings, the printer and its bed
@@ -163,13 +219,65 @@ prints are waiting.
 The menu beside the button slices without printing, downloads the G-code,
 or saves the placed STL. A saved STL keeps its position when it is opened again.
 
-Slicing uses the selected profile. 3MF project settings, colours, material
-assignments, support and seam painting, and plate definitions are dropped.
-The plate skips modifiers, negative volumes, support tools and other
-non-model geometry. Apply cuts made with negative volumes before exporting.
-Export one plate at a time if the project has several plates. If the page
-cannot read the part roles, including those in PrusaSlicer 3 projects,
-export the solid model as STL or geometry-only 3MF.
+Slicing uses the selected profile. A 3MF project's print settings, colours,
+material assignments, support and seam painting, and plate definitions are
+dropped. Its objects keep their own settings and their modifiers, negative
+volumes and support tools, when PrusaSlicer 2 saved the project. An object
+made of several solid volumes keeps each one, with its own settings, and the
+list shows each under its object. A Bambu
+Studio project brings its solid parts only. Export one plate at a time if the
+project has several plates. If the page cannot read the part roles, including
+those in PrusaSlicer 3 projects, export the solid model as STL or
+geometry-only 3MF.
+
+#### Objects, their settings and their modifiers
+
+The button at the start of the row of tools opens the object list beside the
+plate. It is open on a wide page and closed on a narrow one, where it covers
+part of the plate. Each object is one row, with its model part and its
+modifiers under it.
+
+- A row selects its object or modifier, as a press in the 3D view does.
+  Shift adds an object to the selection.
+- **Rename**, or a double click, names an object or a modifier. Enter keeps
+  the name and Escape drops it.
+- The eye hides an object in the 3D view. The plate still prints it.
+- A badge counts the settings an object or a modifier has of its own.
+
+Under the list, the selected object or modifier shows its settings. **Add a
+setting** gives it one of these, at the profile's value. The button beside a
+setting gives it back to the profile.
+
+| setting | object | modifier | PrusaSlicer keys |
+|---|---|---|---|
+| layer height | yes | no | `layer_height` |
+| infill | yes | yes | `fill_density` |
+| infill pattern | yes | yes | `fill_pattern` |
+| walls | yes | yes | `perimeters` |
+| top layers, bottom layers | yes | yes | `top_solid_layers`, `bottom_solid_layers` |
+| supports: off, everywhere, only in enforcers | yes | no | `support_material`, `support_material_auto` |
+| brim width | yes | no | `brim_width`, `brim_type` |
+
+**Add modifier** puts a box, a cylinder or a sphere inside the object, in the
+middle of it and half its size. Its type is one of these, and the 3D view
+draws it see-through in the type's colour:
+
+| type | colour | does |
+|---|---|---|
+| modifier | amber | changes the settings inside it |
+| negative volume | grey | cuts its shape out of the object |
+| support blocker | red | prints no support inside it |
+| support enforcer | blue | prints support inside it, also when the object's automatic supports are off |
+
+Only a modifier takes settings. A modifier moves, turns and scales with its
+object. Press it in the 3D view once its object is selected, then drag it, or
+type its centre and its size in millimetres. Delete removes the selected
+modifier, and Undo takes back every change in this section.
+
+The plate is sliced as one 3MF project, `<name>-plate-<hex>.3mf`, beside the
+G-code, so the storage must take `.3mf` files. **Save STL** lists the
+storages that take `.stl` files. Each object of the plate is one object of the project, and the
+G-code labels each with `M486`, so a printer can cancel one object.
 
 A plate holds files up to 20 MiB each and 300,000 triangles in all, copies
 included. A 3MF archive can expand to 64 MiB.
@@ -229,6 +337,8 @@ old G-code, marks it out of date and offers to slice again.
 - **Status line**. It shows the slicer's print time, the filament in grams
   and metres, its cost when the profile gives the filament a price, and the
   number of layers.
+- **Object labels**. Each object the G-code labels is named in the view, at
+  the middle of its outline. The button under the legend hides the names.
 
 The page reads the G-code from the storage the job wrote it to, as it
 arrives, in a Web Worker, `ui/assets/gcode-worker-<hash>.js` in the bundle.
@@ -473,6 +583,7 @@ and the job then carries a warning.
 | `server-slicing/NO_SLICER` | no installed slicer can slice it. A project saved by PrusaSlicer 3 needs PrusaSlicer 3 |
 | `server-slicing/SLICER_TOO_OLD` | the version the job named is older than the one that saved the project |
 | `server-slicing/SELECTION_INVALID` | the project has no such bed or setup, or a chosen item does not stand whole on the bed |
+| `server-slicing/SETTING_INVALID` | an object or a part has a setting PrusaSlicer does not read there, or a value it does not read |
 | `server-slicing/NOTHING_TO_PRINT` | every object is off the bed, or none is printable |
 | `server-slicing/NO_OUTPUT` | the slicer ended and wrote no file, or an empty one |
 | `server-slicing/SLICER_FAILED` | the slicer stopped with an error |
@@ -497,8 +608,9 @@ exists and is not empty, and reads its first bytes to tell binary from text.
 - its arguments are a list, and no shell ever reads them
 - its environment holds `PATH`, a locale of `C`, and a home in the job's own
   folder. No other variable of the server's environment reaches it
-- `--datadir` points it at an empty folder, so it reads no profile and slices
-  with the settings saved in the project
+- `--datadir` points it at an empty folder, so it reads no profile of the
+  server's user. It slices with the settings saved in the project, or with
+  the saved profile the job names, which `--load` reads after the project
 - on Linux and macOS a watch reads the memory of its process group twice a
   second and stops it over the memory one run may hold. Windows has no such watch
 - what it prints is read line by line, each line cut at 2 KiB, and the last

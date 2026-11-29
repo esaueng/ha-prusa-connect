@@ -19,9 +19,18 @@ import {
 
 import type { STLBed } from '../api';
 import { coplanarFaces } from './lay-flat';
-import type { Rect } from './part';
-import type { PlateMode } from './plate.svelte';
+import type { ModifierType, Rect } from './part';
+import type { ModifierRef, PlateMode } from './plate.svelte';
 import { stageOn } from './stage';
+
+/** A modifier as the view draws it: placed on the bed, in its type's colour. */
+export interface SceneModifier {
+  readonly id: string;
+  readonly type: ModifierType;
+  readonly geometry: BufferGeometry;
+  readonly matrix: Matrix4;
+  readonly selected: boolean;
+}
 
 export interface ScenePart {
   readonly id: string;
@@ -30,12 +39,18 @@ export interface ScenePart {
   readonly rect: Rect;
   readonly selected: boolean;
   readonly outside: boolean;
+  /** The view leaves the part and its modifiers out. */
+  readonly hidden?: boolean;
+  readonly modifiers?: readonly SceneModifier[];
 }
 
 export interface SceneEvents {
   /** A press on a part, or on the empty bed when `id` is undefined. */
   press(id: string | undefined, additive: boolean): void;
-  dragStart(): void;
+  /** A press on a modifier of a selected part. */
+  pressModifier(ref: ModifierRef): void;
+  /** A drag begins, of the modifier pressed or else of the selection. */
+  dragStart(modifier?: ModifierRef): void;
   /** The offset on the bed since the drag began, in millimetres. */
   drag(dx: number, dy: number): void;
   dragEnd(): void;
@@ -60,6 +75,17 @@ const PART_OUTSIDE = 0xf05454;
 const PART_OUTSIDE_SELECTED = 0xff8a8a;
 const FACE = 0xfff1e0;
 const OUTLINE = 0xe8edf2;
+// A modifier is drawn see-through in its type's colour, the colours
+// PrusaSlicer gives them: amber for a modifier, grey for a negative volume,
+// red for a support blocker and blue for a support enforcer.
+const MODIFIER_COLOURS: Readonly<Record<ModifierType, number>> = {
+  ParameterModifier: 0xe0b440,
+  NegativeVolume: 0x9aa3ad,
+  SupportBlocker: 0xf05454,
+  SupportEnforcer: 0x4f8fe8,
+};
+const MODIFIER_OPACITY = 0.35;
+const MODIFIER_SELECTED_OPACITY = 0.6;
 
 /** How far a pointer may move and still be a click, in CSS pixels. */
 const CLICK_SLOP = 4;
@@ -123,6 +149,24 @@ export const plateScene = (
       shininess: 22,
     }),
   };
+  const modifierMaterials = new Map<string, MeshPhongMaterial>();
+  const modifierMaterial = (
+    type: ModifierType,
+    selected: boolean,
+  ): MeshPhongMaterial => {
+    const key = `${type}:${String(selected)}`;
+    let material = modifierMaterials.get(key);
+    if (!material) {
+      material = new MeshPhongMaterial({
+        color: MODIFIER_COLOURS[type],
+        transparent: true,
+        opacity: selected ? MODIFIER_SELECTED_OPACITY : MODIFIER_OPACITY,
+        depthWrite: false,
+      });
+      modifierMaterials.set(key, material);
+    }
+    return material;
+  };
   const outlineMaterial = new LineBasicMaterial({ color: OUTLINE });
   const faceMaterial = new MeshBasicMaterial({
     color: FACE,
@@ -145,6 +189,10 @@ export const plateScene = (
   scene.add(partGroup, outline, highlight);
 
   const meshes = new Map<string, Mesh>();
+  /** The modifiers drawn, by `<part>/<modifier>`. */
+  const modifierMeshes = new Map<string, Mesh>();
+  /** The modifiers a press may take: those of the selected parts. */
+  let pickable: Mesh[] = [];
   let mode: PlateMode = 'move';
   let drag: { pointer: number; x: number; y: number } | undefined;
   let click: { pointer: number; x: number; y: number } | undefined;
@@ -163,9 +211,21 @@ export const plateScene = (
     );
     ray.setFromCamera(pointer, camera);
   };
+  /** The modifier of a selected part under the pointer, if any. */
+  const hitModifier = (): ModifierRef | undefined => {
+    partGroup.updateMatrixWorld(true);
+    const [first] = ray.intersectObjects(pickable, false);
+    const name = first?.object.name;
+    if (!name) return undefined;
+    const [part = '', modifier = ''] = name.split('/');
+    return { part, modifier };
+  };
   const hit = (): { id: string; face: number } | undefined => {
     partGroup.updateMatrixWorld(true);
-    const [first] = ray.intersectObjects([...meshes.values()], false);
+    const [first] = ray.intersectObjects(
+      [...meshes.values()].filter((mesh) => mesh.visible),
+      false,
+    );
     const id = first?.object.name;
     return first && id ? { id, face: first.faceIndex ?? 0 } : undefined;
   };
@@ -197,6 +257,16 @@ export const plateScene = (
   const down = (event: PointerEvent): void => {
     if (!event.isPrimary || event.button !== 0) return;
     aim(event);
+    const modifier = mode === 'move' ? hitModifier() : undefined;
+    if (modifier) {
+      controls.enabled = false;
+      canvas.setPointerCapture(event.pointerId);
+      events.pressModifier(modifier);
+      if (!ray.ray.intersectPlane(floor, floorPoint)) return;
+      drag = { pointer: event.pointerId, x: floorPoint.x, y: floorPoint.y };
+      events.dragStart(modifier);
+      return;
+    }
     const target = hit();
     if (!target) {
       click = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
@@ -230,7 +300,7 @@ export const plateScene = (
     }
     if (event.buttons !== 0) return;
     const target = hit();
-    canvas.dataset.hover = target ? mode : '';
+    canvas.dataset.hover = target || hitModifier() ? mode : '';
     showFace(mode === 'layflat' ? target : undefined);
   };
 
@@ -273,6 +343,35 @@ export const plateScene = (
         partGroup.remove(mesh);
         meshes.delete(id);
       }
+      const drawn = new Set<string>();
+      pickable = [];
+      for (const part of parts) {
+        for (const modifier of part.modifiers ?? []) {
+          const key = `${part.id}/${modifier.id}`;
+          drawn.add(key);
+          let mesh = modifierMeshes.get(key);
+          if (!mesh) {
+            mesh = new Mesh(modifier.geometry);
+            mesh.name = key;
+            mesh.matrixAutoUpdate = false;
+            // Drawn after the parts, so a modifier inside a part shows through.
+            mesh.renderOrder = 1;
+            modifierMeshes.set(key, mesh);
+            partGroup.add(mesh);
+          }
+          mesh.geometry = modifier.geometry;
+          mesh.matrix.copy(modifier.matrix);
+          mesh.matrixWorldNeedsUpdate = true;
+          mesh.material = modifierMaterial(modifier.type, modifier.selected);
+          mesh.visible = part.hidden !== true;
+          if (part.selected && mesh.visible) pickable.push(mesh);
+        }
+      }
+      for (const [key, mesh] of modifierMeshes) {
+        if (drawn.has(key)) continue;
+        partGroup.remove(mesh);
+        modifierMeshes.delete(key);
+      }
       for (const part of parts) {
         let mesh = meshes.get(part.id);
         if (!mesh) {
@@ -286,10 +385,13 @@ export const plateScene = (
         mesh.matrix.copy(part.matrix);
         mesh.matrixWorldNeedsUpdate = true;
         mesh.material = materialOf(part);
+        mesh.visible = part.hidden !== true;
       }
       outline.geometry.dispose();
       outline.geometry = outlineOf(
-        parts.filter((part) => part.selected).map((part) => part.rect),
+        parts
+          .filter((part) => part.selected && part.hidden !== true)
+          .map((part) => part.rect),
       );
       hovered = undefined;
       highlight.visible = false;
@@ -310,6 +412,7 @@ export const plateScene = (
       highlight.geometry.dispose();
       for (const material of [
         ...Object.values(materials),
+        ...modifierMaterials.values(),
         outlineMaterial,
         faceMaterial,
       ])

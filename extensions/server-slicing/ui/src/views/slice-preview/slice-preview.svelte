@@ -6,13 +6,14 @@
   offers to slice again.
 -->
 <script lang="ts">
-  import { Layers, RefreshCw, TriangleAlert } from '@lucide/svelte';
+  import { Layers, RefreshCw, Tag, TriangleAlert } from '@lucide/svelte';
   import { formatBytes } from '@prusa/connect-ui/i18n';
   import {
     Banner,
     Button,
     FaultAlert,
     Progress,
+    Toggle,
   } from '@prusa/connect-ui/primitives';
   import type { Snippet } from 'svelte';
 
@@ -20,6 +21,7 @@
   import type { PreviewStore } from '../../preview/preview.svelte';
   import {
     type GhostMesh,
+    type ObjectLabel,
     previewScene,
     type PreviewView,
   } from '../../preview/preview-scene';
@@ -56,6 +58,8 @@
   } = $props();
 
   let scene = $state.raw<PreviewView>();
+  /** The names of the objects are drawn over the view. */
+  let labelsShown = $state(true);
   let webglFailed = $state(false);
 
   const path = $derived(preview.path);
@@ -63,6 +67,30 @@
     preview.load === 'ready' && (!path || segmentCount(path) === 0),
   );
   const ready = $derived(preview.load === 'ready' && !empty);
+  /**
+   * The objects the G-code labels, each named at the middle of its outline.
+   * A G-code with no labels has none, and the view names nothing.
+   */
+  const labels = $derived.by((): ObjectLabel[] =>
+    (preview.job?.result?.objects ?? []).flatMap((object) => {
+      const points = object.polygon ?? [];
+      if (points.length === 0) return [];
+      let x = 0;
+      let y = 0;
+      for (const point of points) {
+        x += point.x;
+        y += point.y;
+      }
+      return [
+        {
+          id: object.id,
+          name: object.name || String(object.id),
+          x: x / points.length,
+          y: y / points.length,
+        },
+      ];
+    }),
+  );
   const scrubbing = $derived(preview.moves < preview.movesInTop);
   const progress = $derived(
     preview.size ? Math.min(100, (preview.read / preview.size) * 100) : null,
@@ -115,6 +143,10 @@
 
   $effect(() => {
     scene?.model(meshes, preview.model);
+  });
+
+  $effect(() => {
+    scene?.labels(ready && labelsShown ? labels : []);
   });
 </script>
 
@@ -207,8 +239,22 @@
     {/if}
 
     {#if ready}
-      <div class="absolute start-3 top-3 bottom-3 flex items-start">
+      <div
+        class="absolute start-3 top-3 bottom-3 flex flex-col items-start gap-2"
+      >
         <PreviewLegend {preview} {t} />
+        {#if labels.length > 0}
+          <Toggle
+            size="sm"
+            pressed={labelsShown}
+            onPressedChange={(pressed: boolean) => {
+              labelsShown = pressed;
+            }}
+            aria-label={t('slicer.preview.objects')}
+            data-part="object-labels-toggle"
+            ><Tag aria-hidden="true" />{t('slicer.preview.objects')}</Toggle
+          >
+        {/if}
       </div>
       <div class="absolute end-1 top-3 bottom-3">
         <LayerSlider

@@ -39,6 +39,7 @@ import {
 } from '../../plate/print-settings';
 import { storeKey } from '../../remembered.svelte';
 import { StateBackend } from '../../test/module-state';
+import { readMeshFile } from './mesh-import';
 import PreparePanel from './prepare-panel.svelte';
 
 /** An API that answers like the fixtures and records each call. */
@@ -650,7 +651,11 @@ describe('a 3MF on the build plate', () => {
       // The two instances are two parts, not one merged mesh.
       await expect.element(status()).toMatchTextContent('2 parts');
       await expect
-        .element(page.getByText(/Apply any cuts made with negative volumes/u))
+        .element(
+          page.getByText(
+            /print settings, painting and plates are not imported/u,
+          ),
+        )
         .toBeVisible();
 
       await page
@@ -1138,6 +1143,63 @@ describe('what the second re-check found', () => {
   });
 });
 
+describe('the objects of the plate', () => {
+  it('lists the objects beside a wide plate, and slices each with its own settings', async () => {
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api) });
+    await expect.element(status()).toMatchTextContent('1 part');
+
+    const toggle = page.getByTestId('objects-toggle');
+    await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+    const list = page.getByTestId('object-list');
+    await list.getByTestId('object-select').first().click();
+    await page.getByTestId('add-setting').click();
+    await page.getByRole('option', { name: 'Infill', exact: true }).click();
+    const infill = page.getByLabelText('Infill', { exact: true });
+    await infill.fill('35');
+    infill.element().dispatchEvent(new Event('change', { bubbles: true }));
+    await page.getByTestId('add-modifier').click();
+    await page.getByRole('menuitem', { name: 'Box' }).nth(2).click();
+
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    const [storage, name, body] = api.save.mock.calls[0] ?? [];
+    expect(storage).toBe('local');
+    expect(name).toMatch(/^bracket-plate-[0-9a-f]{32}\.3mf$/u);
+    expect(api.submit.mock.calls[0]?.[0].path).toBe(name);
+    if (!(body instanceof Blob)) throw new Error('no project was saved');
+    const { parts } = await readMeshFile(new File([body], 'plate.3mf'));
+    expect(parts[0]?.settings).toEqual({ fill_density: '35%' });
+    expect(parts[0]?.modifiers?.map((one) => one.type)).toEqual([
+      'SupportBlocker',
+    ]);
+
+    // Undo takes the modifier back, and the plate slices again.
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await expect
+      .element(page.getByTestId('modifier-select'))
+      .not.toBeInTheDocument();
+  });
+
+  it('keeps the list closed beside a narrow plate until it is asked for', async () => {
+    await page.viewport(700, 900);
+    await render(PreparePanel, { props: props(recording()) });
+    await expect.element(status()).toMatchTextContent('1 part');
+    const toggle = page.getByTestId('objects-toggle');
+    await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect
+      .element(page.getByTestId('object-list'))
+      .not.toBeInTheDocument();
+    await toggle.click();
+    await expect.element(page.getByTestId('object-list')).toBeVisible();
+    await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 const drop = (files: readonly File[]): void => {
   const dataTransfer = new DataTransfer();
   for (const file of files) dataTransfer.items.add(file);
@@ -1310,7 +1372,10 @@ describe('what the import test found', () => {
     }
     const undo = page.getByRole('button', { name: 'Undo', exact: true });
     await expect.element(undo).toBeInTheDocument();
-    expect(names.filter((name) => rawKey.test(name))).toEqual([]);
+    // The object list names each object by its file, which is dotted too.
+    expect(
+      names.filter((name) => rawKey.test(name) && name !== 'prusa-volumes.3mf'),
+    ).toEqual([]);
 
     // The same holds in Czech.
     registerCatalogue('com.github.aux.prusa3d.server-slicing', 'cs', czech);
@@ -1322,7 +1387,11 @@ describe('what the import test found', () => {
       const czechNames = [...workspace.querySelectorAll('[aria-label]')].map(
         (element) => element.getAttribute('aria-label') ?? '',
       );
-      expect(czechNames.filter((name) => rawKey.test(name))).toEqual([]);
+      expect(
+        czechNames.filter(
+          (name) => rawKey.test(name) && name !== 'prusa-volumes.3mf',
+        ),
+      ).toEqual([]);
     } finally {
       locale.set('en');
     }

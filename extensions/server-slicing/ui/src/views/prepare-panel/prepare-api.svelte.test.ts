@@ -117,3 +117,54 @@ describe('printing the sliced plate', () => {
     expect(calls.printDeviceFile).not.toHaveBeenCalled();
   });
 });
+
+describe('the storages a plate is saved to', () => {
+  const storage = (name: string, allowed: string[]) => ({
+    name,
+    display_name: name,
+    browse: true,
+    write: true,
+    allowed_extensions: allowed,
+  });
+  const listing = (items: ReturnType<typeof storage>[]) =>
+    ({
+      listStorages: () => Promise.resolve({ items }),
+    }) as unknown as ModuleHost['client'];
+
+  it('says which storage takes the project and which the STL', async () => {
+    const api = prepareOn(
+      listing([
+        storage('any', []),
+        storage('stl-only', ['.stl', '.gcode']),
+        storage('project-only', ['.3mf', '.gcode']),
+        storage('no-gcode', ['.3mf', '.stl']),
+        storage('gcode-only', ['.gcode', '.bgcode']),
+        storage('stl-alone', ['.stl']),
+      ]),
+      unused,
+    );
+    expect(await api.destinations(new AbortController().signal)).toEqual([
+      { name: 'any', label: 'any', takes: { project: true, stl: true } },
+      {
+        name: 'stl-only',
+        label: 'stl-only',
+        takes: { project: false, stl: true },
+      },
+      {
+        name: 'project-only',
+        label: 'project-only',
+        takes: { project: true, stl: false },
+      },
+      {
+        name: 'no-gcode',
+        label: 'no-gcode',
+        takes: { project: false, stl: true },
+      },
+      {
+        name: 'stl-alone',
+        label: 'stl-alone',
+        takes: { project: false, stl: true },
+      },
+    ]);
+  });
+});

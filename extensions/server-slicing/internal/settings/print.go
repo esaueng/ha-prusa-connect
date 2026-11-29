@@ -64,8 +64,7 @@ func within(value, low, high float64) bool {
 	return !math.IsNaN(value) && value >= low && value <= high
 }
 
-// Apply writes the settings over a checked profile, key by key. A key the
-// profile lacks is added at the end, where the slicer reads it last.
+// Apply writes the settings over a checked profile.
 func (p PrintSettings) Apply(config string) string {
 	values := map[string]string{}
 	if p.LayerHeightMM != nil {
@@ -99,6 +98,24 @@ func (p PrintSettings) Apply(config string) string {
 		}
 	}
 
+	return overwrite(config, values)
+}
+
+// ForProject writes what a 3MF project the page made is sliced with over a
+// checked profile: the settings of the job, when it has any, and labels on
+// every object in the G-code, so a printer can cancel one object alone.
+// PrusaSlicer writes M486 for the firmware style.
+func ForProject(config string, job *PrintSettings) string {
+	if job != nil {
+		config = job.Apply(config)
+	}
+
+	return overwrite(config, map[string]string{"gcode_label_objects": "firmware"})
+}
+
+// overwrite writes values over a config, key by key. A key the config lacks
+// is added at the end, where the slicer reads it last.
+func overwrite(config string, values map[string]string) string {
 	if len(values) == 0 {
 		return config
 	}

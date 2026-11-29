@@ -162,4 +162,46 @@ describe('the Preview', () => {
     expect(handle.height).toBeGreaterThanOrEqual(44);
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   });
+
+  it('names each object the G-code labels, and hides the names on request', async () => {
+    const job = fixtureJob('tee-supports.bgcode');
+    if (!job.result) throw new Error('the fixture job has no result');
+    const labelled = {
+      ...job,
+      result: {
+        ...job.result,
+        objects: [
+          {
+            id: 0,
+            name: 'Sparse',
+            polygon: [
+              { x: 60, y: 100 },
+              { x: 80, y: 100 },
+              { x: 80, y: 120 },
+              { x: 60, y: 120 },
+            ],
+          },
+          { id: 1, name: 'Dense', polygon: [{ x: 130, y: 110 }] },
+        ],
+      },
+    };
+    const preview = new PreviewStore(fixtureReader);
+    await preview.open(labelled);
+    await show(preview);
+
+    const layer = page.getByTestId('object-labels');
+    await expect.element(layer.getByText('Sparse')).toBeVisible();
+    await expect.element(layer.getByText('Dense')).toBeVisible();
+    const toggle = page.getByRole('button', { name: 'Object labels' });
+    await expect.element(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle.click();
+    await expect.element(layer.getByText('Sparse')).not.toBeInTheDocument();
+  });
+
+  it('names nothing for a G-code with no labels', async () => {
+    await show(await ready('cube.gcode'));
+    await expect
+      .element(page.getByRole('button', { name: 'Object labels' }))
+      .not.toBeInTheDocument();
+  });
 });

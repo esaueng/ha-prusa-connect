@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/prusa3d/threemf/threemf"
 
@@ -13,8 +15,10 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/gcodemeta"
 	"github.com/prusa3d/server-slicing/internal/install"
+	"github.com/prusa3d/server-slicing/internal/options"
 	"github.com/prusa3d/server-slicing/internal/project"
 	"github.com/prusa3d/server-slicing/internal/runner"
+	"github.com/prusa3d/server-slicing/internal/settings"
 )
 
 // failure is a job that failed for a reason a person reads.
@@ -176,6 +180,12 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 		)
 	}
 
+	if job.Profile != "" && !job.stl() {
+		if err = everyObjectPrinted(meta.Labels, prepared, job.Profile); err != nil {
+			return nil, err
+		}
+	}
+
 	m.step(job.ID, runner.Finished, "writing the G-code", "")
 
 	written, err := m.deliver(ctx, job, ran)
@@ -210,32 +220,41 @@ func (m *Manager) slice(ctx context.Context, job Job, dir string) (*Result, erro
 }
 
 func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (project.Prepared, string, error) {
+	var config string
+
 	if job.Profile != "" {
-		settings, found := m.deps.STLProfiles[job.Profile]
-		if !found {
-			return project.Prepared{}, "", fail(CodeNotAProject, "the selected STL profile is unavailable")
+		written, err := m.writeProfile(job, dir)
+		if err != nil {
+			return project.Prepared{}, "", err
 		}
 
-		if job.Settings != nil {
-			settings = job.Settings.Apply(settings)
-		}
+		config = written
 
-		config := filepath.Join(dir, "profile.ini")
-		if err := os.WriteFile(config, []byte(settings), 0o600); err != nil {
-			return project.Prepared{}, "", fmt.Errorf("write the STL profile: %w", err)
+		if job.stl() {
+			return project.Prepared{Path: input}, config, nil
 		}
-
-		return project.Prepared{Path: input}, config, nil
 	}
 
-	prepared, err := m.deps.Preparer.Prepare(ctx, input, filepath.Join(dir, "prepared.3mf"), job.Selection)
+	var (
+		prepared project.Prepared
+		err      error
+	)
+
+	if job.Profile != "" {
+		prepared, err = project.ForProfile(ctx, input, filepath.Join(dir, "prepared.3mf"), threemf.Limits{})
+	} else {
+		prepared, err = m.deps.Preparer.Prepare(ctx, input, filepath.Join(dir, "prepared.3mf"), job.Selection)
+	}
 
 	var (
-		foreign *project.NotPrusaSlicerError
-		risky   *project.UnsafeSettingsError
+		foreign     *project.NotPrusaSlicerError
+		risky       *project.UnsafeSettingsError
+		unprintable *project.UnprintableError
 	)
 
 	switch {
+	case errors.As(err, &unprintable):
+		err = fail(CodeSelection, "%s", unprintable.Error())
 	case errors.As(err, &foreign):
 		err = fail(CodeNotPrusaSlicer, "%s", foreign.Error())
 	case errors.As(err, &risky):
@@ -248,7 +267,135 @@ func (m *Manager) prepare(ctx context.Context, job Job, input, dir string) (proj
 		err = fail(CodeSelection, "%s", err.Error())
 	}
 
-	return prepared, "", err
+	if err == nil && job.Profile != "" {
+		err = checkObjectSettings(ctx, prepared.Path)
+	}
+
+	return prepared, config, err
+}
+
+// writeProfile writes the saved profile the job names, with the job's
+// settings over it, into the job's directory and answers its path. The
+// command line loads it after the project, so for every key it names it wins
+// over the project's own Slic3r_PE.config. An object's own settings win over
+// both.
+func (m *Manager) writeProfile(job Job, dir string) (string, error) {
+	profile, found := m.deps.STLProfiles[job.Profile]
+	if !found {
+		return "", fail(CodeNotAProject, "the selected STL profile is unavailable")
+	}
+
+	switch {
+	case !job.stl():
+		profile = settings.ForProject(profile, job.Settings)
+	case job.Settings != nil:
+		profile = job.Settings.Apply(profile)
+	}
+
+	config := filepath.Join(dir, "profile.ini")
+	if err := os.WriteFile(config, []byte(profile), 0o600); err != nil {
+		return "", fmt.Errorf("write the STL profile: %w", err)
+	}
+
+	return config, nil
+}
+
+// checkObjectSettings refuses a project whose objects or parts name a
+// setting PrusaSlicer does not read there, or a value it does not read.
+// PrusaSlicer stops reading such a project with a message that names
+// neither the object nor the setting.
+func checkObjectSettings(ctx context.Context, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open the prepared project: %w", err)
+	}
+
+	defer func() { _ = file.Close() }() // read-only
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("open the prepared project: %w", err)
+	}
+
+	objects, err := threemf.ModelSettings(ctx, file, info.Size(), threemf.Limits{})
+	if err != nil {
+		return fail(CodeNotAProject, "the settings of the project's objects do not read: %s", err.Error())
+	}
+
+	for _, object := range objects {
+		if err = checkObject(object); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkObject holds the settings of one object and of each of its parts to
+// PrusaSlicer's definitions.
+func checkObject(object threemf.ObjectSettings) error {
+	for _, setting := range object.Settings {
+		if err := options.Check(options.OnObject, setting.Key, setting.Value); err != nil {
+			return settingFailure(object.Name, err)
+		}
+	}
+
+	for _, part := range object.Parts {
+		if len(part.Settings) > 0 && !settingsApply(part.Type) {
+			return fail(CodeSettingInvalid, "the %s %q of the object %q has settings, and PrusaSlicer "+
+				"reads settings only on model parts and modifiers", part.Type, part.Name, object.Name)
+		}
+
+		for _, setting := range part.Settings {
+			if err := options.Check(options.OnPart, setting.Key, setting.Value); err != nil {
+				return settingFailure(object.Name+" / "+part.Name, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// everyObjectPrinted refuses the G-code of a project sliced with a profile
+// when it labels fewer object copies than the project prints. PrusaSlicer
+// leaves out a copy that is not printable, such as one outside the
+// profile's print volume, and still writes the rest. It labels every copy of
+// an object with a model part, so the counts are compared; the names it
+// gives are its own and are not matched.
+func everyObjectPrinted(labels int, prepared project.Prepared, profile string) error {
+	want := prepared.Labelled()
+	if labels >= want {
+		return nil
+	}
+
+	code := CodeSelection
+	if labels == 0 {
+		code = CodeNothingToPrint
+	}
+
+	return fail(code, "the G-code labels %d of the project's %d objects (%s). An object it leaves out may stand "+
+		"outside the print volume of the profile %s", labels, want,
+		strings.Join(quoted(prepared.Names()), ", "), profile)
+}
+
+func quoted(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = fmt.Sprintf("%q", name)
+	}
+
+	return out
+}
+
+// settingsApply reports whether PrusaSlicer reads the settings of a part of
+// this type. A negative volume and a support tool change no region.
+func settingsApply(kind threemf.PartType) bool {
+	return kind == threemf.PartModel || kind == threemf.PartModifier
+}
+
+func settingFailure(where string, err error) error {
+	return fail(CodeSettingInvalid, "the object %q: %s", where,
+		strings.TrimPrefix(err.Error(), options.ErrSetting.Error()+": "))
 }
 
 func chooseFailure(err error, prepared project.Prepared) error {
@@ -260,16 +407,22 @@ func chooseFailure(err error, prepared project.Prepared) error {
 	}
 }
 
+// stl reports a job that slices an STL file, which needs a saved profile
+// and is never read as a project.
+func (j Job) stl() bool {
+	return strings.EqualFold(path.Ext(j.Source.Name()), ".stl")
+}
+
 // fetch puts the project into the job's directory. A project in a storage is
 // read as the module, once the server said the person may still read it.
 func (m *Manager) fetch(ctx context.Context, job Job, dir string) (string, error) {
 	input := filepath.Join(dir, "input.3mf")
-	if job.Profile != "" {
+	if job.stl() {
 		input = filepath.Join(dir, "input.stl")
 	}
 	if job.Source.Upload != "" {
 		upload := m.uploadOf(job.ID)
-		if job.Profile == "" {
+		if !job.stl() {
 			return upload, nil
 		}
 		if err := os.Rename(upload, input); err != nil {

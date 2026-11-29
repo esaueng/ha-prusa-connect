@@ -13,7 +13,15 @@ import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
 import { MAX_MODEL_BYTES, ModelLimitError } from './import-limits';
 
-export const placedName = (fileName: string): string => {
+/**
+ * A fresh name for a file the plate is saved as, from the name of the file
+ * it came from: `bracket-placed-<hex>.stl` for an STL, and
+ * `bracket-plate-<hex>.3mf` for the project it is sliced as.
+ */
+export const placedName = (
+  fileName: string,
+  kind: 'stl' | '3mf' = 'stl',
+): string => {
   const clean = fileName
     .replace(/\.[^.]+$/u, '')
     .replace(/[^\p{L}\p{N}._-]/gu, '-');
@@ -22,12 +30,19 @@ export const placedName = (fileName: string): string => {
     crypto.getRandomValues(new Uint8Array(16)),
     (byte) => byte.toString(16).padStart(2, '0'),
   ).join('');
-  return `${stem}-placed-${suffix}.stl`;
+  return kind === 'stl'
+    ? `${stem}-placed-${suffix}.stl`
+    : `${stem}-plate-${suffix}.3mf`;
 };
 
 export interface Destination {
   name: string;
   label: string;
+  /**
+   * What the storage takes: the project a plate is sliced as with the G-code
+   * beside it, and the STL that Save STL writes.
+   */
+  takes: { project: boolean; stl: boolean };
 }
 
 /** One sliced plate to print, from the storage the job wrote it to. */
@@ -152,16 +167,25 @@ export const prepareOn = (
 ): PrepareApi => ({
   async destinations(signal) {
     const page = await client.listStorages({}, signal);
-    return (page.items ?? [])
-      .filter(
-        (item) =>
-          item.browse &&
-          item.write &&
-          (item.allowed_extensions.length === 0 ||
-            (item.allowed_extensions.includes('.stl') &&
-              item.allowed_extensions.includes('.gcode'))),
-      )
-      .map((item) => ({ name: item.name, label: item.display_name }));
+    // A storage with no list of extensions takes any file.
+    const takes = (extensions: readonly string[], extension: string) =>
+      extensions.length === 0 || extensions.includes(extension);
+    return (page.items ?? []).flatMap((item) => {
+      const extensions = item.allowed_extensions;
+      // Slicing saves the project and writes the G-code beside it; Save STL
+      // writes the STL alone.
+      const project = takes(extensions, '.3mf') && takes(extensions, '.gcode');
+      const stl = takes(extensions, '.stl');
+      return item.browse && item.write && (project || stl)
+        ? [
+            {
+              name: item.name,
+              label: item.display_name,
+              takes: { project, stl },
+            },
+          ]
+        : [];
+    });
   },
   async read(ref, signal) {
     const file = parseFileRef(ref);
@@ -187,7 +211,7 @@ export const prepareOn = (
           profile,
           keep_placement: true,
           format: 'gcode',
-          // The STL has a fresh name each time the plate changes, so its
+          // The project has a fresh name each time the plate changes, so its
           // G-code is only ever this plate's.
           overwrite: true,
           ...(settings ? { settings } : {}),

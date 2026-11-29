@@ -106,7 +106,7 @@ describe('the STEP reader', () => {
       expect(across).toBeGreaterThanOrEqual(63 - 2 * STEP_TOLERANCE_MM);
     }
     expect(height).toBe(3);
-    expect(triangles(coarse)).toBeLessThan(triangles(fine));
+    expect(triangles(coarse)).toBeLessThan(triangles(fine) * 0.75);
     fine.dispose();
     coarse.dispose();
   });
@@ -561,7 +561,9 @@ describe('what the re-check of the rebase found', () => {
       )
       .toBeVisible();
     await expect
-      .element(page.getByText(/Apply any cuts made with negative volumes/u))
+      .element(
+        page.getByText(/print settings, painting and plates are not imported/u),
+      )
       .toBeVisible();
   });
 
@@ -630,7 +632,7 @@ describe('what the re-check of the fixes found', () => {
           .element(
             page.getByText(
               new RegExp(
-                `^${name.replace('.', '\\.')}: 3MF imports solid geometry`,
+                `^${name.replace('.', '\\.')}: 3MF imports each object`,
                 'u',
               ),
             ),
@@ -642,7 +644,7 @@ describe('what the re-check of the fixes found', () => {
       drop(modelFile('later.stl'));
       await expect.element(status()).toMatchTextContent('6 parts');
       await expect
-        .element(page.getByText(/^left\.3mf: 3MF imports solid geometry/u))
+        .element(page.getByText(/^left\.3mf: 3MF imports each object/u))
         .toBeVisible();
       await expect
         .element(

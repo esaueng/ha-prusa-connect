@@ -1519,7 +1519,7 @@
             "name": "profile",
             "in": "query",
             "required": false,
-            "description": "The saved profile name for an STL job.",
+            "description": "The saved profile to slice with. An STL file names one, and a 3MF project may.",
             "schema": {
               "type": "string"
             }
@@ -3119,11 +3119,11 @@
           },
           "profile": {
             "type": "string",
-            "description": "The saved profile name for an STL job."
+            "description": "The saved profile to slice with. An STL job names one. A 3MF project that names one is sliced whole with that profile, and each object keeps the settings the project gives it and its parts."
           },
           "keep_placement": {
             "type": "boolean",
-            "description": "Keep the XY coordinates of an STL model on the build plate."
+            "description": "Keep the XY coordinates of an STL model on the build plate. A 3MF project always keeps the placement it stores."
           },
           "settings": {
             "$ref": "#/components/schemas/PrintSettings"
@@ -3149,6 +3149,7 @@
               "server-slicing/NO_SLICER",
               "server-slicing/SLICER_TOO_OLD",
               "server-slicing/SELECTION_INVALID",
+              "server-slicing/SETTING_INVALID",
               "server-slicing/NOTHING_TO_PRINT",
               "server-slicing/NO_OUTPUT",
               "server-slicing/SLICER_FAILED",
@@ -3620,7 +3621,7 @@
       },
       "PrintSettings": {
         "type": "object",
-        "description": "Settings that change a saved STL profile for one job. An absent field keeps the profile's value.",
+        "description": "Settings that change a saved profile for one job, for an STL file or a 3MF project sliced with a profile. An absent field keeps the profile's value. The settings a project gives one object or one part win over these.",
         "properties": {
           "layer_height_mm": {
             "type": "number",

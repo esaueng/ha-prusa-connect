@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 
+import { SETTINGS } from '../plate/object-settings';
+import { MODIFIER_SHAPES, MODIFIER_TYPES } from '../plate/part';
 import { importFaultKey } from '../views/prepare-panel/import-faults';
 import {
   MODEL_LIMITS,
@@ -88,3 +90,34 @@ it('has the same keys in English and Czech', () => {
   expect([...inEnglish].filter((key) => !inCzech.has(key))).toEqual([]);
   expect([...inCzech].filter((key) => !inEnglish.has(key))).toEqual([]);
 });
+
+// The object list and its settings build these keys from a type, a shape, a
+// setting or a choice, so no source file names them in full.
+const objectKeys = (): string[] => [
+  ...MODIFIER_TYPES.flatMap((type) => [
+    `slicer.objects.type.${type}`,
+    `slicer.objects.typeNote.${type}`,
+  ]),
+  ...MODIFIER_SHAPES.map((shape) => `slicer.objects.shape.${shape}`),
+  ...SETTINGS.flatMap((definition) => [
+    `slicer.objects.setting.${definition.id}`,
+    ...(definition.input.kind === 'choice'
+      ? definition.input.values.map(
+          (value) => `slicer.objects.${definition.id}.${value}`,
+        )
+      : []),
+  ]),
+  ...['x', 'y', 'z', 'width', 'depth', 'height'].map(
+    (field) => `slicer.objects.box.${field}`,
+  ),
+];
+
+it.each<[string, Record<string, string>]>([
+  ['English', english],
+  ['Czech', czech],
+])(
+  'has the %s text of every object setting and modifier',
+  (_language, catalogue) => {
+    expect(objectKeys().filter((key) => !(key in catalogue))).toEqual([]);
+  },
+);

@@ -1,5 +1,7 @@
 import { BufferAttribute, BufferGeometry, Vector3, type Matrix4 } from 'three';
 
+import type { ModifierType, Settings } from '../../plate/part';
+
 import { threeMFReader } from './import-3mf';
 import {
   MAX_COORDINATE_MM,
@@ -12,10 +14,48 @@ import {
 import { stepReader } from './import-step';
 import { stlReader } from './import-stl';
 
+/** A volume of a project object that changes how the object prints. */
+export interface ImportedModifier {
+  name: string;
+  type: ModifierType;
+  /** In the same coordinates as the part's own mesh, before `transform`. */
+  geometry: BufferGeometry;
+  settings: Settings;
+}
+
 /** A triangle mesh in millimetres, optionally placed by an affine matrix. */
 export interface MeshPart {
   geometry: BufferGeometry;
   transform?: Matrix4;
+  /** The object's name in a project, when the file names it. */
+  name?: string;
+  /** The settings a project gives the object. */
+  settings?: Settings;
+  modifiers?: readonly ImportedModifier[];
+  /**
+   * The printed volumes the mesh is made of, when a project names more than
+   * one or gives one settings of its own: their triangles follow each other
+   * in the mesh, in this order.
+   */
+  solids?: readonly ImportedSolid[];
+  /**
+   * The object's volumes in the project's order, each one of `solids` or of
+   * `modifiers` by its place in that list.
+   */
+  order?: readonly ImportedVolume[];
+}
+
+/** One volume of an imported object, as its place in `solids` or `modifiers`. */
+export interface ImportedVolume {
+  kind: 'solid' | 'modifier';
+  index: number;
+}
+
+/** One printed volume of a project object, as a run of its mesh's triangles. */
+export interface ImportedSolid {
+  name: string;
+  settings: Settings;
+  triangles: number;
 }
 
 export interface ImportedMesh {
