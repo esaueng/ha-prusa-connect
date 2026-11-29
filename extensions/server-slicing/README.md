@@ -56,7 +56,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
-| `ui/src/plate/` | the plate: its parts, settings, modifiers and painting, the transform tools, Undo and Redo, the 3D view, and the 3MF project it is sliced as |
+| `ui/src/plate/` | the plate: its parts, settings, modifiers, painting and transform tools, Undo, the 3D view and the 3MF project |
 | `ui/src/preview/` | the G-code reader and its worker, and the Preview's store and 3D view |
 | `testdata/fake-slicer.sh` | the stand-in slicer the tests run |
 
@@ -266,7 +266,7 @@ order:
 | tool | does |
 |---|---|
 | **Add** | opens STL, 3MF and STEP files. Files dropped on the plate are added too |
-| **Move** | a part follows the pointer. Shift-click adds a part to the selection. The arrows over the selected part move it along X, Y or Z |
+| **Move** | a part follows the pointer, and Shift-click adds it to the selection. Arrows over the selected part move it on one axis |
 | **Rotate** | the rings over the selected part turn it about X, Y or Z. A turn about X or Y puts it back on the bed |
 | **Scale** | the handles over the selected part scale it along one of its own axes, or the same on every axis from the middle |
 | **Lay flat** | the flat face under the pointer lights up. A click turns the part so that face lies on the bed |
@@ -285,9 +285,9 @@ the plate does not print until it fits.
 
 A drag of a handle snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while
 Shift is held. With Move, Rotate or Scale chosen and one part selected, a
-panel at the right of the plate takes a typed position, a turn in degrees and
-a scale in percent or in millimetres, the same on every axis or not. Every
-change of the handles and the panel is one step of Undo.
+panel at the right of the plate takes a typed position and a turn in degrees.
+It also takes a scale in percent or in millimetres, on every axis or on one.
+Every change of the handles and the panel is one step of Undo.
 
 A new STL or STEP part goes to free space on the bed. Each object of a 3MF is a part of
 its own, in the position stored in the file. A part below the bed is lifted
