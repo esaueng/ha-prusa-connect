@@ -38,6 +38,8 @@ export const placedName = (
 export interface Destination {
   name: string;
   label: string;
+  /** What the storage takes beside the G-code: the project a plate is sliced as, and the STL Save STL writes. */
+  takes: { project: boolean; stl: boolean };
 }
 
 /** One sliced plate to print, from the storage the job wrote it to. */
@@ -162,16 +164,26 @@ export const prepareOn = (
 ): PrepareApi => ({
   async destinations(signal) {
     const page = await client.listStorages({}, signal);
-    return (page.items ?? [])
-      .filter(
-        (item) =>
-          item.browse &&
-          item.write &&
-          (item.allowed_extensions.length === 0 ||
-            (item.allowed_extensions.includes('.3mf') &&
-              item.allowed_extensions.includes('.gcode'))),
-      )
-      .map((item) => ({ name: item.name, label: item.display_name }));
+    // A storage with no list of extensions takes any file.
+    const takes = (extensions: readonly string[], extension: string) =>
+      extensions.length === 0 || extensions.includes(extension);
+    return (page.items ?? []).flatMap((item) => {
+      const extensions = item.allowed_extensions;
+      const project = takes(extensions, '.3mf');
+      const stl = takes(extensions, '.stl');
+      return item.browse &&
+        item.write &&
+        takes(extensions, '.gcode') &&
+        (project || stl)
+        ? [
+            {
+              name: item.name,
+              label: item.display_name,
+              takes: { project, stl },
+            },
+          ]
+        : [];
+    });
   },
   async read(ref, signal) {
     const file = parseFileRef(ref);

@@ -226,11 +226,10 @@
       : undefined,
   );
   const plate = new Plate(() => bed);
-  const storage = $derived(
-    destinations.find((one) => one.name === choices.storage)?.name ??
-      destinations[0]?.name ??
-      '',
+  const destination = $derived(
+    destinations.find((one) => one.name === choices.storage) ?? destinations[0],
   );
+  const storage = $derived(destination?.name ?? '');
   const settings = $derived(
     unchanged(choices.settings) ? undefined : checkedSettings(choices.settings),
   );
@@ -251,7 +250,8 @@
     outside: plate.outside.length,
     profile: profile !== undefined,
     slicer: hasSlicer,
-    storage: storage !== '',
+    // The plate is sliced as a 3MF project, so the storage must take one.
+    storage: destination?.takes.project === true,
     busy: flow.busy || loading,
     reading: remember.reading ?? false,
   });
@@ -830,7 +830,9 @@
           estimate={sliced?.result?.estimated_seconds}
           step={flow.step}
           {canSlice}
-          canSave={plate.parts.length > 0 && storage !== '' && !flow.busy}
+          canSave={plate.parts.length > 0 &&
+            destination?.takes.stl === true &&
+            !flow.busy}
           describedBy="{id}-blocked"
           {t}
           onCheckQueue={checkQueue}
