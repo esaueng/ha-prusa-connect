@@ -141,7 +141,7 @@ describe('the painting of a part', () => {
     const part = plate.parts[0];
     expect(part?.x).not.toBe(before.x);
     expect(part?.rotation.equals(before.rotation ?? new Matrix4())).toBe(false);
-    expect(part?.scale).toBe(150);
+    expect(part?.scales).toEqual([150, 150, 150]);
     // The painting is the same object: it is kept in the mesh's own
     // coordinates, which none of these change.
     expect(part?.paint).toBe(paint);

@@ -1,6 +1,7 @@
 // The 3D view of the plate: the bed, the parts, and what a pointer does to
 // them. It holds no state of the plate. It draws what it is handed and reports
-// presses, drags and lay-flat picks, so the plate store stays the only record.
+// presses, drags, drags of the transform handles and lay-flat picks, so the
+// plate store stays the only record.
 import {
   BufferGeometry,
   Float32BufferAttribute,
@@ -23,8 +24,11 @@ import {
 import type { STLBed } from '../api';
 import { coplanarFaces } from './lay-flat';
 import type { ModifierType, Rect } from './part';
-import type { ModifierRef, PlateMode } from './plate.svelte';
+import { gizmoOn, type SceneGizmo } from './plate-gizmo';
+import type { ModifierRef, PartChange, PlateMode } from './plate.svelte';
 import { stageOn } from './stage';
+
+export type { SceneGizmo } from './plate-gizmo';
 
 /** A modifier as the view draws it: placed on the bed, in its type's colour. */
 export interface SceneModifier {
@@ -81,6 +85,11 @@ export interface SceneEvents {
   layFlat(id: string, face: number): void;
   /** A stroke of a paint tool, in paint mode. */
   paint(stroke: SceneStroke): void;
+  /** A drag of the transform handles begins. */
+  transformStart(): void;
+  /** The change of the drag of the handles since it began. */
+  transform(change: PartChange): void;
+  transformEnd(): void;
 }
 
 export interface PlateScene {
@@ -90,6 +99,8 @@ export interface PlateScene {
   view(top: boolean): void;
   /** The brush in paint mode. */
   brush(brush: SceneBrush): void;
+  /** The transform handles over a part, or none. */
+  gizmo(gizmo: SceneGizmo | undefined): void;
   /**
    * Draws a part's painting while a stroke changes it, or, with none, takes
    * it off.
@@ -262,6 +273,23 @@ export const plateScene = (
   ring.visible = false;
   ball.visible = false;
   scene.add(partGroup, outline, highlight, ring, ball);
+  const handles = gizmoOn(
+    scene,
+    camera,
+    canvas,
+    {
+      start: () => {
+        events.transformStart();
+      },
+      change: (change) => {
+        events.transform(change);
+      },
+      end: () => {
+        events.transformEnd();
+      },
+    },
+    draw,
+  );
 
   const meshes = new Map<string, Mesh>();
   const paintMeshes = new Map<string, Mesh>();
@@ -404,6 +432,11 @@ export const plateScene = (
   const down = (event: PointerEvent): void => {
     if (!event.isPrimary || event.button !== 0) return;
     aim(event);
+    // A press on a handle is the handles' own, and they follow it from here.
+    if (handles.hits(pointer)) {
+      controls.enabled = false;
+      return;
+    }
     const modifier = mode === 'move' ? hitModifier() : undefined;
     if (modifier) {
       controls.enabled = false;
@@ -450,6 +483,10 @@ export const plateScene = (
       strokeTo(event);
       return;
     }
+    if (handles.dragging) {
+      handles.fine(event.shiftKey);
+      return;
+    }
     aim(event);
     if (drag?.pointer === event.pointerId) {
       if (!ray.ray.intersectPlane(floor, floorPoint)) return;
@@ -460,6 +497,13 @@ export const plateScene = (
       return;
     }
     if (event.buttons !== 0) return;
+    if (handles.hits(pointer)) {
+      canvas.dataset.hover = 'gizmo';
+      canvas.dataset.axis = handles.axis ?? '';
+      showBrush(undefined);
+      return;
+    }
+    canvas.dataset.axis = '';
     const target = hit();
     canvas.dataset.hover =
       target || (mode === 'move' && hitModifier()) ? mode : '';
@@ -635,6 +679,9 @@ export const plateScene = (
       if (mode !== 'paint') showBrush(undefined);
     },
     view: stage.view,
+    gizmo(next) {
+      handles.show(next);
+    },
     brush(next) {
       brush = next;
       if (ring.visible || ball.visible) showBrush(ring.position);
@@ -650,6 +697,7 @@ export const plateScene = (
       canvas.removeEventListener('pointerup', up);
       canvas.removeEventListener('lostpointercapture', release);
       canvas.removeEventListener('pointerleave', leave);
+      handles.dispose();
       outline.geometry.dispose();
       highlight.geometry.dispose();
       ring.geometry.dispose();

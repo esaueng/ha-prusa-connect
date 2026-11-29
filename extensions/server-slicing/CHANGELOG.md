@@ -4,6 +4,18 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.16.0 - 2026-11-29
+
+### Added
+
+- The Slicing page moves, turns and scales the selected object with handles in the 3D view, as PrusaSlicer's Move, Rotate and Scale tools do. A drag snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while Shift is held.
+- A panel at the right of the plate takes a typed position and a turn about X, Y or Z in degrees. It also takes a scale in percent or in millimetres, on every axis or on one axis alone. A turn about X or Y puts the object back on the bed.
+- Redo makes again each change Undo took back, from the button beside Undo, Ctrl+Shift+Z, ⌘⇧Z or Ctrl+Y.
+
+### Changed
+
+- A quarter turn with R keeps an object's height above the bed, and a scale keeps its lowest point where it was. Both put the object on the bed before.
+
 ## 0.15.0 - 2026-11-29
 
 ### Added

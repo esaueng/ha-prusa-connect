@@ -1,7 +1,7 @@
 <!--
   The one row of tools over the 3D view: whatever the page puts first (the
-  Prepare and Preview switch); add a model; move, lay flat, paint (with its
-  choice of supports or the seam) and arrange; undo
+  Prepare and Preview switch); add a model; move, rotate, scale, lay flat,
+  paint (with its choice of supports or the seam) and arrange; undo, redo
   and the view; then whatever the page puts at the end (the printer, the
   settings and the Print button), and the menu that leads to the versions,
   the jobs and the API. Without `editing` the row keeps only the view and the
@@ -18,6 +18,9 @@
     Move,
     PanelBottom,
     Plus,
+    Redo2,
+    Rotate3d,
+    Scale3d,
     Square,
     Undo2,
   } from '@lucide/svelte';
@@ -136,6 +139,20 @@
           >{t('slicer.plate.move')}</span
         >
       </ToggleGroupItem>
+      <ToggleGroupItem value="rotate" disabled={none} data-part="plate-rotate">
+        <Rotate3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.rotate')}</span
+        >
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="scale"
+        disabled={none}
+        data-part="plate-scale-tool"
+      >
+        <Scale3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.scaleTool')}</span
+        >
+      </ToggleGroupItem>
       <ToggleGroupItem value="layflat" disabled={none}>
         <PanelBottom aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
           >{t('slicer.plate.layFlat')}</span
@@ -231,6 +248,15 @@
       onclick={() => {
         plate.undo();
       }}><Undo2 /></Button
+    >
+    <Button
+      variant="ghost"
+      size="icon-md"
+      label={t('slicer.plate.redo')}
+      disabled={!plate.canRedo}
+      onclick={() => {
+        plate.redo();
+      }}><Redo2 /></Button
     >
   {/if}
   <ToggleGroup

@@ -56,6 +56,24 @@ export const objectsPlate = (
 };
 
 /**
+ * One box of 20 mm selected, for the transform panel: as added, lifted and
+ * turned, or scaled more on one axis than the others.
+ */
+export const transformPlate = (
+  state: 'added' | 'moved' | 'stretched' = 'added',
+): Plate => {
+  const plate = new Plate(() => bed);
+  const id = add(plate, 'block.stl', 20);
+  plate.press(id, false);
+  if (state === 'moved') {
+    plate.place(id, { x: 60, y: 40, z: 5 });
+    plate.turn('z', 30);
+  }
+  if (state === 'stretched') plate.stretch(id, [150, 100, 50]);
+  return plate;
+};
+
+/**
  * Paints with a sphere of `radius` mm at a place in a part's own
  * coordinates, as a stroke there would.
  */

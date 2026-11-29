@@ -8,6 +8,7 @@ import {
 import { choiceKey } from '../settings/fields';
 import { MODES, OTHER_GROUP } from '../settings/visible';
 import { MODIFIER_SHAPES, MODIFIER_TYPES } from '../plate/part';
+import { AXES } from '../plate/transforms';
 import { importFaultKey } from '../views/prepare-panel/import-faults';
 import {
   MODEL_LIMITS,
@@ -175,3 +176,22 @@ it("names each setting's own unit", () => {
     '∆°C',
   );
 });
+
+// The transform panel builds these keys from an axis, so no source file names
+// them in full.
+const transformKeys = (): string[] =>
+  AXES.flatMap((axis) =>
+    ['axis', 'place', 'turn', 'scaleAxis', 'sizeAxis'].map(
+      (field) => `slicer.transform.${field}.${axis}`,
+    ),
+  );
+
+it.each<[string, Record<string, string>]>([
+  ['English', english],
+  ['Czech', czech],
+])(
+  'has the %s text of every field of the transform panel',
+  (_language, catalogue) => {
+    expect(transformKeys().filter((key) => !(key in catalogue))).toEqual([]);
+  },
+);

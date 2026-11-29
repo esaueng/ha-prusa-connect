@@ -185,6 +185,13 @@ describe('the Paint tool', () => {
     );
     expect(model).not.toContain('slic3rpe:custom_seam');
 
+    // The slice opens the Preview once its job is done, which can be after
+    // the project was saved; the plate's keys wait for the plate again.
+    await expect
+      .element(page.getByRole('radio', { name: /Preview/u }))
+      .toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'Prepare' }).click();
+
     // Clear takes the painting off, as one more step of Undo.
     await page.getByRole('radio', { name: 'Paint' }).click();
     await page.getByRole('button', { name: 'Clear the painting' }).click();
