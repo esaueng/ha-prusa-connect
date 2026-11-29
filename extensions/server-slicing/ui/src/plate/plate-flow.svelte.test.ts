@@ -908,3 +908,47 @@ describe('the project a slice uploads', () => {
     expect(api.save).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('a cancel that does not reach the server', () => {
+  it('is sent again on the next press, and only one is in flight at a time', async () => {
+    const server = steppedServer();
+    let attempts = 0;
+    let answer: (job: Job) => void = () => undefined;
+    const cancel = vi.fn(() => {
+      attempts += 1;
+      if (attempts === 1)
+        return Promise.reject(new TypeError('Failed to fetch'));
+      return new Promise<Job>((resolve) => {
+        answer = resolve;
+      });
+    });
+    const api = recording({ job: server.job, cancel });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    void flow.slice(inputOf());
+    await server.answer({
+      ...placedJob,
+      state: 'running',
+      stage: 'slicing',
+      progress: 20,
+      revision: 3,
+    });
+    await vi.waitFor(() => {
+      expect(flow.slicing?.percent).toBe(20);
+    });
+
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(flow.fault).toBeDefined();
+
+    // The press again: the first never reached the server.
+    const second = flow.cancel();
+    // A third while the second is on its way sends nothing more.
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    answer({ ...placedJob, state: 'running', stage: 'stopping', revision: 4 });
+    await second;
+    expect(flow.slicing?.stage).toBe('stopping');
+    await flow.cancel();
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
+});
