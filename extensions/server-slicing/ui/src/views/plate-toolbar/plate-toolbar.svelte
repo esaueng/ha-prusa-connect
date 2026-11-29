@@ -1,7 +1,7 @@
 <!--
   The one row of tools over the 3D view: whatever the page puts first (the
   Prepare and Preview switch); add a model; move, rotate, scale, lay flat,
-  cut, paint (with its choice of supports or the seam), and the menu that
+  cut, measure, paint (with its choice of supports or the seam), and the menu that
   arranges, copies and splits; undo, redo
   and the view; then whatever the page puts at the end (the printer, the
   settings and the Print button), and the menu that leads to the versions,
@@ -20,6 +20,7 @@
     PanelBottom,
     Plus,
     Redo2,
+    Ruler,
     Rotate3d,
     Scale3d,
     Scissors,
@@ -30,6 +31,7 @@
   import {
     Button,
     DropdownMenu,
+    DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
@@ -80,7 +82,8 @@
     t: Translate;
     onAdd: () => void;
     onView: (top: boolean) => void;
-    onArrange: (scope: 'all' | 'selection') => void;
+    /** Arranges by outline; with `turn`, parts may be turned to fit. */
+    onArrange: (scope: 'all' | 'selection', turn: boolean) => void;
     onCopy: () => void;
     /** Splits the one selected object into objects or into parts. */
     onSplit: (into: 'objects' | 'parts') => void;
@@ -91,6 +94,13 @@
   } = $props();
 
   const id = $props.id();
+  /**
+   * The tools take less room on a narrow plate, so they fit on one row with
+   * Add. A touch screen keeps its touch targets, whatever the width.
+   */
+  const NARROW_TOOL = '@max-4xl/plate:min-w-8 @max-4xl/plate:px-1.5';
+  /** Arrange may turn parts about Z to fit more on the bed. */
+  let turnToFit = $state(false);
   const none = $derived(plate.parts.length === 0);
 
   /** Applies a typed scale; a value the plate refuses puts the shown one back. */
@@ -149,17 +159,23 @@
         if (mode) plate.mode = mode;
       }}
     >
-      <ToggleGroupItem value="move" disabled={none}>
+      <ToggleGroupItem class={NARROW_TOOL} value="move" disabled={none}>
         <Move aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
           >{t('slicer.plate.move')}</span
         >
       </ToggleGroupItem>
-      <ToggleGroupItem value="rotate" disabled={none} data-part="plate-rotate">
+      <ToggleGroupItem
+        class={NARROW_TOOL}
+        value="rotate"
+        disabled={none}
+        data-part="plate-rotate"
+      >
         <Rotate3d aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
           >{t('slicer.plate.rotate')}</span
         >
       </ToggleGroupItem>
       <ToggleGroupItem
+        class={NARROW_TOOL}
         value="scale"
         disabled={none}
         data-part="plate-scale-tool"
@@ -168,18 +184,38 @@
           >{t('slicer.plate.scaleTool')}</span
         >
       </ToggleGroupItem>
-      <ToggleGroupItem value="layflat" disabled={none}>
+      <ToggleGroupItem class={NARROW_TOOL} value="layflat" disabled={none}>
         <PanelBottom aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
           >{t('slicer.plate.layFlat')}</span
         >
       </ToggleGroupItem>
-      <ToggleGroupItem value="cut" disabled={none} data-part="plate-cut">
+      <ToggleGroupItem
+        class={NARROW_TOOL}
+        value="cut"
+        disabled={none}
+        data-part="plate-cut"
+      >
         <Scissors aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
           >{t('slicer.plate.cut')}</span
         >
       </ToggleGroupItem>
+      <ToggleGroupItem
+        class={NARROW_TOOL}
+        value="measure"
+        disabled={none}
+        data-part="plate-measure"
+      >
+        <Ruler aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.measure')}</span
+        >
+      </ToggleGroupItem>
       {#if brush}
-        <ToggleGroupItem value="paint" disabled={none} data-part="plate-paint">
+        <ToggleGroupItem
+          class={NARROW_TOOL}
+          value="paint"
+          disabled={none}
+          data-part="plate-paint"
+        >
           <Brush aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
             >{t('slicer.paint.tool')}</span
           >
@@ -225,15 +261,21 @@
       <DropdownMenuContent align="start">
         <DropdownMenuItem
           onSelect={() => {
-            onArrange('all');
+            onArrange('all', turnToFit);
           }}><LayoutGrid />{t('slicer.plate.arrangeAll')}</DropdownMenuItem
         >
         <DropdownMenuItem
           disabled={unselected}
           onSelect={() => {
-            onArrange('selection');
+            onArrange('selection', turnToFit);
           }}
           ><LayoutGrid />{t('slicer.plate.arrangeSelection')}</DropdownMenuItem
+        >
+        <DropdownMenuCheckboxItem
+          bind:checked={turnToFit}
+          closeOnSelect={false}
+          data-part="arrange-turn"
+          >{t('slicer.plate.arrangeTurn')}</DropdownMenuCheckboxItem
         >
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={unselected} onSelect={onCopy}

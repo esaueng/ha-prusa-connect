@@ -15,7 +15,8 @@ import {
   type ImportedVolume,
   type MeshPart,
 } from '../views/prepare-panel/mesh-import';
-import { arrange, findFree } from './arrange';
+import { arrange, ARRANGE_GROW, findFree } from './arrange';
+import { grown, outlineOf, outlinesMeet, shadowsMeet } from './outline';
 import {
   NO_PAINT,
   painted,
@@ -85,7 +86,7 @@ import {
 export { SCALE_PERCENT } from './transforms';
 
 export type PlateMode =
-  'move' | 'rotate' | 'scale' | 'layflat' | 'cut' | 'paint';
+  'move' | 'rotate' | 'scale' | 'layflat' | 'cut' | 'measure' | 'paint';
 
 export const PLATE_MODES: readonly PlateMode[] = [
   'move',
@@ -93,8 +94,12 @@ export const PLATE_MODES: readonly PlateMode[] = [
   'scale',
   'layflat',
   'cut',
+  'measure',
   'paint',
 ];
+
+/** The step Arrange turns parts by when it may turn them, in degrees. */
+export const ARRANGE_TURN_DEGREES = 45;
 
 /** How many steps Undo keeps. */
 export const UNDO_STEPS = 50;
@@ -278,7 +283,12 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
     );
   });
 
-/** Two parts whose boxes overlap in all three directions. */
+/**
+ * Two parts whose boxes overlap in all three directions and whose shadows on
+ * the bed share some area, read from their triangles, so an L-shaped part
+ * with another in its corner does not count. The outlines rule most pairs
+ * out first.
+ */
 const collide = (a: Part, b: Part): boolean => {
   const ra = footprintOf(a);
   const rb = footprintOf(b);
@@ -288,7 +298,9 @@ const collide = (a: Part, b: Part): boolean => {
     ra.minY < rb.maxY &&
     rb.minY < ra.maxY &&
     a.z < b.z + b.size.height &&
-    b.z < a.z + a.size.height
+    b.z < a.z + a.size.height &&
+    outlinesMeet(outlineOf(a), [a.x, a.y], outlineOf(b), [b.x, b.y]) &&
+    shadowsMeet(a, [a.x, a.y], b, [b.x, b.y])
   );
 };
 
@@ -311,13 +323,22 @@ export class Plate {
       .filter((part) => !bed || !insideBed(part, bed))
       .map((part) => part.id);
   });
+  /**
+   * The parts as they stand while no drag is open. The overlap warning reads
+   * the triangles of the parts, too slow to run on every step of a drag, so
+   * it waits for the drag to end.
+   */
+  #resting = $state.raw<readonly Part[]>([]);
   #overlapping = $derived.by(() => {
-    const parts = this.#parts;
-    return parts
-      .filter((part) =>
-        parts.some((other) => other !== part && collide(part, other)),
-      )
-      .map((part) => part.id);
+    const parts = this.#resting;
+    const hit = parts.map(() => false);
+    for (const [at, part] of parts.entries())
+      for (const [other, them] of parts.slice(at + 1).entries())
+        if (collide(part, them)) {
+          hit[at] = true;
+          hit[at + 1 + other] = true;
+        }
+    return parts.filter((_, at) => hit[at]).map((part) => part.id);
   });
   #gesture: { before: readonly Part[]; modifier?: ModifierRef } | undefined;
   #revision = $state(0);
@@ -809,6 +830,7 @@ export class Plate {
     // A drag that ends where it began changes nothing, whatever it passed.
     if (gesture && !samePlate(this.#parts, gesture.before))
       this.#push(gesture.before);
+    if (this.#resting !== this.#parts) this.#resting = this.#parts;
   }
 
   /**
@@ -1220,10 +1242,13 @@ export class Plate {
   }
 
   /**
-   * Arranges every part, or only the selected ones around the others. When a
-   * part finds no free spot nothing moves, and it answers how many found none.
+   * Arranges every part, or only the selected ones around the others, by
+   * their true outlines. With `turn`, each part may also be turned about Z
+   * in steps of ARRANGE_TURN_DEGREES, to the turn that stands it nearest.
+   * When a part finds no free spot nothing moves, and it answers how many
+   * found none.
    */
-  arrange(scope: 'all' | 'selection'): number {
+  arrange(scope: 'all' | 'selection', turn = false): number {
     const bed = this.#bedOf();
     if (!bed || this.#parts.length === 0) return 0;
     const moving =
@@ -1233,15 +1258,43 @@ export class Plate {
     if (moving.length === 0) return 0;
     const fixed = this.#parts
       .filter((part) => !moving.includes(part))
-      .map(footprintOf);
-    const { placed, unplaced } = arrange(moving, fixed, bed);
+      .map((part) => ({
+        at: [part.x, part.y] as const,
+        outline: grown(outlineOf(part), ARRANGE_GROW),
+      }));
+    const turns = turn
+      ? Array.from(
+          { length: 360 / ARRANGE_TURN_DEGREES },
+          (_, at) => at * ARRANGE_TURN_DEGREES,
+        )
+      : [0];
+    // Each moving part as it would stand in each turn, the one it has first.
+    const turned = moving.map((part) =>
+      turns.map((degrees) => ({
+        degrees,
+        part: degrees === 0 ? part : turnedBy(part, axisTurn('z', degrees)),
+      })),
+    );
+    const items = moving.map((part, at) => ({
+      id: part.id,
+      choices: (turned[at] ?? []).map((one) => ({
+        turn: one.degrees,
+        size: one.part.size,
+        outline: grown(outlineOf(one.part), ARRANGE_GROW),
+      })),
+    }));
+    const { placed, unplaced } = arrange(items, fixed, bed);
     // A part with no room would stay where it is, under the spot another
     // part was moved to, so nothing moves unless every part has room.
     if (unplaced.length > 0) return unplaced.length;
     this.#commit(
       this.#parts.map((part) => {
-        const at = placed.get(part.id);
-        return at ? { ...part, x: at[0], y: at[1], z: 0 } : part;
+        const spot = placed.get(part.id);
+        if (!spot) return part;
+        const standing =
+          turned[moving.indexOf(part)]?.find((one) => one.degrees === spot.turn)
+            ?.part ?? part;
+        return { ...standing, x: spot.at[0], y: spot.at[1], z: 0 };
       }),
     );
     return 0;
@@ -1354,6 +1407,7 @@ export class Plate {
     for (const mesh of this.#meshes) mesh.dispose();
     this.#meshes.length = 0;
     this.#parts = [];
+    this.#resting = [];
     this.#history = [];
     this.#future = [];
     this.#selected = [];
@@ -1364,6 +1418,7 @@ export class Plate {
   /** Puts back a plate Undo or Redo kept, and the selection of what is on it. */
   #restore(parts: readonly Part[]): void {
     this.#setParts(parts);
+    if (this.#resting !== this.#parts) this.#resting = this.#parts;
     const present = parts.map((part) => part.id);
     const kept = this.#selected.filter((id) => present.includes(id));
     if (kept.length !== this.#selected.length) this.#selected = kept;
@@ -1464,6 +1519,7 @@ export class Plate {
     if (samePlate(parts, this.#parts)) return;
     this.#parts = parts;
     this.#revision += 1;
+    if (!this.#gesture) this.#resting = parts;
   }
 
   /** Records a step for Undo. A new step ends what Redo could bring back. */

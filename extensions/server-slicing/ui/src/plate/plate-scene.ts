@@ -27,6 +27,7 @@ import {
 
 import type { STLBed } from '../api';
 import { coplanarFaces } from './lay-flat';
+import { type MeasureFeature, snapPick } from './measurements';
 import type { ModifierType, Rect } from './part';
 import { gizmoOn, type SceneGizmo } from './plate-gizmo';
 import type { ModifierRef, PartChange, PlateMode } from './plate.svelte';
@@ -96,6 +97,8 @@ export interface SceneEvents {
   layFlat(id: string, face: number): void;
   /** A stroke of a paint tool, in paint mode. */
   paint(stroke: SceneStroke): void;
+  /** A pick of the Measure tool on a part. */
+  measure(feature: MeasureFeature): void;
   /** A drag of the cut plane sets its height over the bed, in mm. */
   cutHeight(height: number): void;
   /** A drag of the transform handles begins. */
@@ -112,6 +115,8 @@ export interface PlateScene {
   view(top: boolean): void;
   /** The brush in paint mode. */
   brush(brush: SceneBrush): void;
+  /** The picks of the Measure tool, and the line between two. */
+  picks(picks: readonly MeasureFeature[]): void;
   /** The plane of the Cut tool, or none. */
   cut(cut: SceneCut | undefined): void;
   /** The transform handles over a part, or none. */
@@ -152,6 +157,11 @@ const BRUSH = 0xffffff;
 const CUT = 0xe8edf2;
 const CUT_OPACITY = 0.3;
 const UP = new Vector3(0, 0, 1);
+// The picks of the Measure tool are the theme's info blue, drawn over
+// everything so a pick behind a part still shows.
+const PICK = 0x4f8fe8;
+/** The radius of a pick's marker on screen, in CSS pixels. */
+const PICK_PX = 5;
 /** The brush is sampled at this share of its radius along a stroke. */
 const STROKE_STEP = 0.5;
 const MODIFIER_OPACITY = 0.35;
@@ -268,6 +278,21 @@ export const plateScene = (
     depthWrite: false,
   });
   const outlineMaterial = new LineBasicMaterial({ color: OUTLINE });
+  const pickMaterial = new MeshBasicMaterial({
+    color: PICK,
+    depthTest: false,
+    transparent: true,
+  });
+  const hoverMaterial = new MeshBasicMaterial({
+    color: PICK,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.5,
+  });
+  const pickLineMaterial = new LineBasicMaterial({
+    color: PICK,
+    depthTest: false,
+  });
   const cutMaterial = new MeshBasicMaterial({
     color: CUT,
     transparent: true,
@@ -309,7 +334,18 @@ export const plateScene = (
   cutPlane.add(cutEdge);
   cutPlane.renderOrder = 4;
   cutPlane.visible = false;
+  // The Measure tool's markers: one for each pick, one under the pointer, and
+  // the line between two picks.
+  const dot = new SphereGeometry(1, 16, 12);
+  const pickDots = [new Mesh(dot, pickMaterial), new Mesh(dot, pickMaterial)];
+  const hoverDot = new Mesh(dot, hoverMaterial);
+  const pickLine = new LineSegments(new BufferGeometry(), pickLineMaterial);
+  for (const marker of [...pickDots, hoverDot, pickLine]) {
+    marker.visible = false;
+    marker.renderOrder = 5;
+  }
   scene.add(partGroup, outline, highlight, ring, ball, cutPlane);
+  scene.add(...pickDots, hoverDot, pickLine);
   const handles = gizmoOn(
     scene,
     camera,
@@ -382,6 +418,79 @@ export const plateScene = (
       ? { id, face: first.faceIndex ?? 0, point: first.point.clone() }
       : undefined;
   };
+
+  /** How many mm a CSS pixel is in the view, which is orthographic. */
+  const mmPerPixel = (): number => {
+    const box = canvas.getBoundingClientRect();
+    return (camera.top - camera.bottom) / camera.zoom / Math.max(box.height, 1);
+  };
+
+  /** A place on the bed, in CSS pixels of the canvas. */
+  const onScreen = (point: Vector3): { x: number; y: number } => {
+    const box = canvas.getBoundingClientRect();
+    const projected = point.clone().project(camera);
+    return {
+      x: ((projected.x + 1) / 2) * box.width,
+      y: ((1 - projected.y) / 2) * box.height,
+    };
+  };
+
+  /** The pick a press at the pointer on a part would make, snapped. */
+  const pickAt = (target: {
+    id: string;
+    face: number;
+    point: Vector3;
+  }): MeasureFeature | undefined => {
+    const mesh = meshes.get(target.id);
+    if (!mesh) return undefined;
+    const position = mesh.geometry.getAttribute('position');
+    const index = mesh.geometry.index;
+    const corners = [0, 1, 2].map((corner) =>
+      new Vector3()
+        .fromBufferAttribute(
+          position,
+          index?.getX(target.face * 3 + corner) ?? target.face * 3 + corner,
+        )
+        .applyMatrix4(mesh.matrixWorld),
+    ) as [Vector3, Vector3, Vector3];
+    const [a, b, c] = corners;
+    // A mirrored part's corners turn the other way on the bed.
+    const normal = b
+      .clone()
+      .sub(a)
+      .cross(c.clone().sub(a))
+      .multiplyScalar(Math.sign(mesh.matrixWorld.determinant()) || 1);
+    return snapPick(corners, target.point, normal, onScreen);
+  };
+
+  /** Puts a marker of a pick at its place, sized to the view. */
+  const placeDot = (
+    marker: Mesh,
+    feature: MeasureFeature | undefined,
+  ): void => {
+    marker.visible = feature !== undefined;
+    if (!feature) return;
+    marker.position.set(...feature.point);
+    marker.scale.setScalar(PICK_PX * mmPerPixel());
+  };
+
+  let shownPicks: readonly MeasureFeature[] = [];
+  const showPicks = (): void => {
+    pickDots.forEach((marker, at) => {
+      placeDot(marker, shownPicks[at]);
+    });
+    const [first, second] = shownPicks;
+    pickLine.visible = first !== undefined && second !== undefined;
+    if (first && second) {
+      pickLine.geometry.dispose();
+      pickLine.geometry = new BufferGeometry().setAttribute(
+        'position',
+        new Float32BufferAttribute([...first.point, ...second.point], 3),
+      );
+    }
+    draw();
+  };
+  controls.addEventListener('change', showPicks);
 
   /** Puts the brush where the pointer is on a part, or hides it. */
   const showBrush = (at: Vector3 | undefined): void => {
@@ -529,6 +638,11 @@ export const plateScene = (
       strokeAt('start', target);
       return;
     }
+    if (mode === 'measure') {
+      const feature = pickAt(target);
+      if (feature) events.measure(feature);
+      return;
+    }
     if (mode === 'layflat') {
       events.layFlat(target.id, target.face);
       showFace(undefined);
@@ -584,6 +698,12 @@ export const plateScene = (
     const target = hit();
     canvas.dataset.hover =
       target || (mode === 'move' && hitModifier()) ? mode : '';
+    if (mode === 'measure') {
+      const feature = target ? pickAt(target) : undefined;
+      canvas.dataset.pick = feature?.kind ?? '';
+      placeDot(hoverDot, feature);
+      draw();
+    }
     showFace(mode === 'layflat' ? target : undefined);
     showBrush(target?.point);
   };
@@ -623,6 +743,10 @@ export const plateScene = (
 
   const leave = (): void => {
     canvas.dataset.hover = '';
+    if (hoverDot.visible) {
+      hoverDot.visible = false;
+      draw();
+    }
     showFace(undefined);
     if (!stroke) showBrush(undefined);
   };
@@ -752,6 +876,10 @@ export const plateScene = (
     },
     mode(next) {
       mode = next;
+      if (mode !== 'measure' && hoverDot.visible) {
+        hoverDot.visible = false;
+        draw();
+      }
       // Painting the underside of a model needs a view from below the bed,
       // as PrusaSlicer's paint tools give. The other modes stay above it.
       controls.maxPolarAngle = mode === 'paint' ? Math.PI : Math.PI / 2;
@@ -762,6 +890,10 @@ export const plateScene = (
     view: stage.view,
     gizmo(next) {
       handles.show(next);
+    },
+    picks(next) {
+      shownPicks = next;
+      showPicks();
     },
     cut(next) {
       cutPlane.visible = next !== undefined;
@@ -796,6 +928,12 @@ export const plateScene = (
       canvas.removeEventListener('pointerleave', leave);
       handles.dispose();
       outline.geometry.dispose();
+      controls.removeEventListener('change', showPicks);
+      dot.dispose();
+      pickLine.geometry.dispose();
+      pickMaterial.dispose();
+      hoverMaterial.dispose();
+      pickLineMaterial.dispose();
       cutSquare.dispose();
       cutEdge.geometry.dispose();
       cutMaterial.dispose();

@@ -270,8 +270,9 @@ order:
 | **Rotate** | the rings over the selected part turn it about X, Y or Z. A turn about X or Y puts it back on the bed |
 | **Scale** | the handles over the selected part scale it along one of its own axes, or the same on every axis from the middle |
 | **Lay flat** | the flat face under the pointer lights up. A click turns the part so that face lies on the bed |
+| **Measure** | picks a corner, an edge or a face, and gives the distance and angles between two picks |
 | **Cut** | a plane through the selected part, typed or dragged, level or tilted. **Cut** keeps the upper, the lower or both |
-| **Arrange** | arranges every part, or the selected ones around the others. Its menu also adds copies and splits a part into pieces |
+| **Arrange** | arranges by outline, turning parts in steps of 45° to fit if asked. Its menu also adds copies and splits a part |
 | Scale (%) | shown while parts are selected. Scales them by the same amount on every axis, from 1 to 1000 % |
 | **Undo**, **Redo** and the view | takes the last change back or makes it again, and looks at the plate from an angle or from above |
 | printer | the printers you may see, with state, model, material and bed size. The plate takes the chosen printer's bed |
@@ -302,9 +303,11 @@ A new STL or STEP part goes to free space on the bed. Each object of a 3MF is a 
 its own, in the position stored in the file. A part below the bed is lifted
 onto it, and a part that stands on another keeps its height. Arrange and
 **Add a copy** read each part as the rectangle around it, so an L-shaped part
-takes its whole rectangle. When a part has no room, Arrange moves nothing and
-Add a copy adds nothing, and the plate says so. Parts whose rectangles
-overlap at the same height are counted in the status line as a warning.
+takes its whole rectangle. Arrange reads the outline each part casts on the
+bed instead, on a grid of 1 mm, so a part can stand in the corner of an L.
+When a part has no room, Arrange moves nothing and Add a copy adds nothing,
+and the plate says so. Parts whose shadows overlap at the same height are
+counted in the status line as a warning.
 
 #### The settings drawer
 
