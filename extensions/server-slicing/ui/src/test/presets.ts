@@ -29,6 +29,8 @@ const vendor = (
   nozzle_mm: 0.4,
   high_flow: id.includes('HF'),
   extruders: 1,
+  nozzles_mm: [0.4],
+  high_flows: [id.includes('HF')],
   bed: { min_x: 0, min_y: 0, max_x: bed[0], max_y: bed[1], height: bed[2] },
 });
 
@@ -42,6 +44,8 @@ export const presetList: PresetList = {
       source: 'profile',
       nozzle_mm: 0.4,
       extruders: 1,
+      nozzles_mm: [0.4],
+      high_flows: [false],
       bed: { min_x: 0, min_y: 0, max_x: 250, max_y: 220, height: 270 },
     },
     vendor(CORE_ONE, 'COREONE', [250, 220, 270]),
@@ -50,6 +54,8 @@ export const presetList: PresetList = {
     {
       ...vendor(XL5, 'XL5IS', [360, 360, 360]),
       extruders: 5,
+      nozzles_mm: [0.4, 0.4, 0.4, 0.4, 0.4],
+      high_flows: [false, false, false, false, false],
     },
   ],
 };

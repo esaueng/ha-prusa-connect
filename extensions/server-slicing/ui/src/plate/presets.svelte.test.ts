@@ -50,6 +50,7 @@ describe('the printer preset of a printer', () => {
       ...presetList.printers[2]!,
       id: 'vendor:Original Prusa MK4S HF0.6 nozzle',
       nozzle_mm: 0.6,
+      nozzles_mm: [0.6],
     };
     const reporting = printer('six', 'Six', 'IDLE', {
       model: 'MK4S',
@@ -106,12 +107,66 @@ describe('the printer preset of a printer', () => {
     expect(autoPrinterPreset(undefined, presetList.printers)).toBeUndefined();
   });
 
+  // An XL of a 0.4 and a 0.6 nozzle mapped to a preset of 0.4 on both, as
+  // only the first tool was compared.
+  it('compares the nozzle of every tool, and chooses nothing for a tool it is not told of', () => {
+    const xl2 = (id: string, nozzles: number[]) => ({
+      ...presetList.printers[3]!,
+      id,
+      model: 'XL2IS',
+      extruders: 2,
+      nozzles_mm: nozzles,
+      high_flows: [false, false],
+    });
+    const same = xl2('vendor:XL 2T 0.4', [0.4, 0.4]);
+    const mixed = xl2('vendor:XL 2T 0.4 0.6', [0.4, 0.6]);
+    const tools = (second: number | undefined) =>
+      printer('two', 'Two', 'IDLE', {
+        model: 'XL',
+        state: {
+          '/state': 'IDLE',
+          '/tools/0/features/nozzle_diameter': 0.4,
+          '/tools/0/features/nozzle_high_flow': false,
+          '/tools/1/features/nozzle_high_flow': false,
+          ...(second === undefined
+            ? {}
+            : { '/tools/1/features/nozzle_diameter': second }),
+        },
+      });
+    expect(
+      autoPrinterPreset(choiceOf(tools(0.6)), [...presetList.printers, same]),
+    ).toBeUndefined();
+    expect(
+      autoPrinterPreset(choiceOf(tools(0.6)), [
+        ...presetList.printers,
+        same,
+        mixed,
+      ]),
+    ).toBe(mixed.id);
+    expect(
+      autoPrinterPreset(choiceOf(tools(0.4)), [
+        ...presetList.printers,
+        same,
+        mixed,
+      ]),
+    ).toBe(same.id);
+    // The second tool's nozzle is not reported.
+    expect(
+      autoPrinterPreset(choiceOf(tools(undefined)), [
+        ...presetList.printers,
+        same,
+        mixed,
+      ]),
+    ).toBeUndefined();
+  });
+
   it('chooses nothing between a high-flow and a plain nozzle it cannot tell apart', () => {
     const plain = {
       ...presetList.printers[2]!,
       id: 'vendor:Original Prusa MK4S 0.4 nozzle',
       variant: '0.4',
       high_flow: false,
+      high_flows: [false],
     };
     const unknownFlow = printer('flow', 'Flow', 'IDLE', {
       model: 'MK4S',

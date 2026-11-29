@@ -31,20 +31,27 @@ export interface PrinterChoice {
   readonly bed: STLBed | undefined;
   /** The printer takes prints and this person may start one. */
   readonly mayPrint: boolean;
-  /** The diameter of the first nozzle, in mm, when the printer reports it. */
-  readonly nozzleMM: number | undefined;
-  /** The first nozzle is a high-flow one, when the printer reports it. */
+  /**
+   * The nozzle of each tool the printer reports, in order: its diameter in
+   * mm and whether it is a high-flow one, each when the printer says.
+   */
+  readonly nozzles: readonly ToolNozzle[];
+}
+
+/** What a printer reports about the nozzle of one tool. */
+export interface ToolNozzle {
+  readonly mm: number | undefined;
   readonly highFlow: boolean | undefined;
-  /** How many tools the printer reports, when it reports any. */
-  readonly tools: number | undefined;
 }
 
 /** The fleet's rows carry no live telemetry, so material is read from the snapshot. */
 const SNAPSHOT_ONLY = { value: (): undefined => undefined };
 
 export const printerChoiceOf = (device: Device): PrinterChoice => {
-  const tools = toolsOf(SNAPSHOT_ONLY, device);
-  const nozzle = tools[0]?.features;
+  const nozzles = toolsOf(SNAPSHOT_ONLY, device).map((tool) => ({
+    mm: tool.features.diameter,
+    highFlow: tool.features.highFlow,
+  }));
   const state = device.connected
     ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
@@ -73,9 +80,7 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
     mayPrint:
       (device.capabilities ?? []).includes(START_PRINT_VERB) &&
       (device.verbs ?? []).includes(START_PRINT_VERB),
-    nozzleMM: nozzle?.diameter,
-    highFlow: nozzle?.highFlow,
-    tools: tools.length > 0 ? tools.length : undefined,
+    nozzles,
   };
 };
 
