@@ -11,7 +11,14 @@ import { readChoices, choicesKey } from '../../plate/print-settings';
 import { INDEX_KEY } from '../../plate/user-presets.svelte';
 import { storeKey } from '../../remembered.svelte';
 import type { PrepareApi } from './prepare-api';
-import { charlie, henry, memory, testPrepare, xl } from './prepare-fixtures';
+import {
+  charlie,
+  henry,
+  memory,
+  printer,
+  testPrepare,
+  xl,
+} from './prepare-fixtures';
 import PreparePanel from './prepare-panel.svelte';
 
 const recording = () => ({
@@ -272,5 +279,31 @@ describe('the settings drawer', () => {
       print: 'vendor:0.20mm SPEED @MK4S',
       filament: 'vendor:Prusament PLA @MK4S',
     });
+  });
+
+  it('slices with no printer preset until one is chosen for a printer it cannot match', async () => {
+    const remember = memory();
+    remember.write('plate.drawer', 'open');
+    const voron = printer('voron', 'Vera', 'IDLE', { model: 'Voron 2.4' });
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, {
+      props: props(api, { remember, devices: [voron] }),
+    });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect.element(page.getByTestId('printer-unmatched')).toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: 'Print', exact: true }))
+      .toBeDisabled();
+    expect(api.compatible).not.toHaveBeenCalled();
+
+    await page.getByRole('combobox', { name: 'Printer preset' }).click();
+    await page
+      .getByRole('option', { name: 'Prusa CORE One HF0.4 nozzle' })
+      .click();
+    await expect.poll(() => api.compatible.mock.calls[0]?.[0]).toBe(CORE_ONE);
+    await expect
+      .element(page.getByRole('button', { name: 'Print', exact: true }))
+      .toBeEnabled();
   });
 });

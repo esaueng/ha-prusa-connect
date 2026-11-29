@@ -51,49 +51,48 @@ const normal = (model: string): string =>
 const nearly = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
 
 /**
- * The printer preset of a printer of the fleet: a vendor preset of its model,
- * preferring the input-shaper model PrusaSlicer has for current firmware, of
- * the nozzle it reports. A printer of a model the bundle lacks takes a saved
- * profile whose bed is its size.
+ * The printer preset of a printer of the fleet, when one is certain: a vendor
+ * preset of its model, `XL` matching `XLIS` and `XL5IS`, with the tools and
+ * the nozzle the printer reports. Where several presets remain that differ in
+ * their tools, nozzle or flow, nothing is certain and the person chooses.
+ * Between a model and its input-shaper model, both alike, the input-shaper
+ * one is taken, as current firmware runs it.
  */
 export const autoPrinterPreset = (
   printer: PrinterChoice | undefined,
   presets: readonly PrinterPreset[],
 ): string | undefined => {
-  if (!printer) return presets[0]?.id;
+  if (!printer) return undefined;
   const model = normal(printer.model);
-  const vendor = presets.filter((one) => one.source === 'vendor');
-  for (const wanted of [`${model}IS`, model]) {
-    const ofModel = vendor.filter(
-      (one) => one.model !== undefined && normal(one.model) === wanted,
-    );
-    if (ofModel.length === 0) continue;
-    const nozzle =
-      printer.nozzleMM === undefined
-        ? ofModel
-        : ofModel.filter(
-            (one) =>
-              one.nozzle_mm !== undefined &&
-              printer.nozzleMM !== undefined &&
-              nearly(one.nozzle_mm, printer.nozzleMM),
-          );
-    const flow =
-      printer.highFlow === undefined
-        ? nozzle
-        : nozzle.filter((one) => (one.high_flow ?? false) === printer.highFlow);
-    const found = flow[0] ?? nozzle[0] ?? ofModel[0];
-    if (found) return found.id;
-  }
-  const bed = printer.bed;
-  const saved = presets.find(
+  if (model === '') return undefined;
+  // XL2IS is an XL of two tools. MK35 is another printer than an MK3.
+  const family = new RegExp(`^${model}(\\d+IS|IS)?$`, 'u');
+  const fits = presets.filter(
     (one) =>
-      one.source === 'profile' &&
-      bed !== undefined &&
-      one.bed !== undefined &&
-      nearly(one.bed.max_x - one.bed.min_x, bed.max_x - bed.min_x) &&
-      nearly(one.bed.max_y - one.bed.min_y, bed.max_y - bed.min_y),
+      one.source === 'vendor' &&
+      one.model !== undefined &&
+      family.test(normal(one.model)) &&
+      (printer.tools === undefined || one.extruders === printer.tools) &&
+      (printer.nozzleMM === undefined ||
+        (one.nozzle_mm !== undefined &&
+          nearly(one.nozzle_mm, printer.nozzleMM))) &&
+      (printer.highFlow === undefined ||
+        (one.high_flow ?? false) === printer.highFlow),
   );
-  return saved?.id ?? presets[0]?.id;
+  // What tells the remaining presets apart besides the input shaper.
+  const hardware = new Set(
+    fits.map((one) =>
+      JSON.stringify([
+        one.extruders,
+        one.nozzle_mm,
+        one.high_flow ?? false,
+        normal(one.model ?? '').replace(/IS$/u, ''),
+      ]),
+    ),
+  );
+  if (hardware.size !== 1) return undefined;
+  return (fits.find((one) => normal(one.model ?? '').endsWith('IS')) ?? fits[0])
+    ?.id;
 };
 
 /** A person's own print or filament preset: a base preset and values over it. */

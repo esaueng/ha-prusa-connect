@@ -13,6 +13,7 @@ import type {
 export const CORE_ONE = 'vendor:Prusa CORE One HF0.4 nozzle';
 export const MK4S = 'vendor:Original Prusa MK4S HF0.4 nozzle';
 export const XL = 'vendor:Original Prusa XL Input Shaper 0.4 nozzle';
+export const XL5 = 'vendor:Original Prusa XL 5T Input Shaper 0.4 nozzle';
 export const SAVED = 'profile:core-one-petg';
 
 const vendor = (
@@ -46,6 +47,10 @@ export const presetList: PresetList = {
     vendor(CORE_ONE, 'COREONE', [250, 220, 270]),
     vendor(MK4S, 'MK4S', [250, 210, 220]),
     vendor(XL, 'XLIS', [360, 360, 360]),
+    {
+      ...vendor(XL5, 'XL5IS', [360, 360, 360]),
+      extruders: 5,
+    },
   ],
 };
 

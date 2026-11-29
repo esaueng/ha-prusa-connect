@@ -23,8 +23,8 @@ import {
   CORE_ONE,
   MK4S,
   presetList,
-  SAVED,
   XL,
+  XL5,
 } from '../test/presets';
 
 const choiceOf = (device: Parameters<typeof printerChoicesOf>[0][number]) => {
@@ -64,9 +64,65 @@ describe('the printer preset of a printer', () => {
     ).toBe(big.id);
   });
 
-  it('falls back to a saved profile of its bed size for a model the bundle lacks', () => {
+  // An XL mapped to the one-tool XLIS whatever its tools, and a model the
+  // bundle lacks took the first preset of the list.
+  it('matches the tools the printer reports, and chooses nothing it is not sure of', () => {
+    const heads = (count: number): Record<string, number | boolean> => {
+      const state: Record<string, number | boolean> = {};
+      for (let at = 0; at < count; at += 1) {
+        state[`/tools/${String(at)}/features/nozzle_diameter`] = 0.4;
+        state[`/tools/${String(at)}/features/nozzle_high_flow`] = false;
+      }
+      return state;
+    };
+    const fiveTools = printer('five', 'Five', 'IDLE', {
+      model: 'XL',
+      state: { '/state': 'IDLE', ...heads(5) },
+    });
+    expect(autoPrinterPreset(choiceOf(fiveTools), presetList.printers)).toBe(
+      XL5,
+    );
+    // Two tools: the list has no XL of two.
+    const twoTools = printer('two', 'Two', 'IDLE', {
+      model: 'XL',
+      state: { '/state': 'IDLE', ...heads(2) },
+    });
+    expect(
+      autoPrinterPreset(choiceOf(twoTools), presetList.printers),
+    ).toBeUndefined();
+    // No tool reported: the XL of one tool and of five both fit.
+    const silent = printer('silent', 'Silent', 'IDLE', {
+      model: 'XL',
+      state: { '/state': 'IDLE' },
+    });
+    expect(
+      autoPrinterPreset(choiceOf(silent), presetList.printers),
+    ).toBeUndefined();
+    // A model the bundle lacks takes no preset at all.
     const odd = printer('odd', 'Odd', 'IDLE', { model: 'Voron' });
-    expect(autoPrinterPreset(choiceOf(odd), presetList.printers)).toBe(SAVED);
+    expect(
+      autoPrinterPreset(choiceOf(odd), presetList.printers),
+    ).toBeUndefined();
+    expect(autoPrinterPreset(undefined, presetList.printers)).toBeUndefined();
+  });
+
+  it('chooses nothing between a high-flow and a plain nozzle it cannot tell apart', () => {
+    const plain = {
+      ...presetList.printers[2]!,
+      id: 'vendor:Original Prusa MK4S 0.4 nozzle',
+      variant: '0.4',
+      high_flow: false,
+    };
+    const unknownFlow = printer('flow', 'Flow', 'IDLE', {
+      model: 'MK4S',
+      state: { '/state': 'IDLE', '/tools/0/features/nozzle_diameter': 0.4 },
+    });
+    expect(
+      autoPrinterPreset(choiceOf(unknownFlow), [...presetList.printers, plain]),
+    ).toBeUndefined();
+    expect(
+      autoPrinterPreset(choiceOf(charlie), [...presetList.printers, plain]),
+    ).toBe(MK4S);
   });
 });
 

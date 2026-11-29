@@ -1,7 +1,7 @@
 // A person's own print and filament presets, kept in that person's module
 // store. Each is a vendor or saved preset and the values changed over it, so
 // the server never reads one: a job names the base preset and sends the values
-// as overrides. Nobody else sees or changes them (ADR-20261129-qy3 rule 7).
+// as overrides. Nobody else sees or changes them (ADR-20261129-qy3 rule 8).
 //
 // The index is one record and the values of each preset another, because the
 // core keeps at most 4 kB in one record.

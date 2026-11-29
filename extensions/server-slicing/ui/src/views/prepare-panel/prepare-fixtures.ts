@@ -213,6 +213,8 @@ export const printer = (
   state: {
     '/state': state,
     '/tools/0/material_package_instance/package/material/abbreviation': 'PETG',
+    '/tools/0/features/nozzle_diameter': 0.4,
+    '/tools/0/features/nozzle_high_flow': true,
   },
   unit_uid: `unit-${id}`,
   vendor: 'Prusa',
@@ -237,5 +239,10 @@ export const charlie = printer('charlie', 'Charlie', 'PRINTING', {
 });
 export const xl = printer('xl', 'Xavier', 'IDLE', {
   model: 'XL',
+  state: {
+    '/state': 'IDLE',
+    '/tools/0/features/nozzle_diameter': 0.4,
+    '/tools/0/features/nozzle_high_flow': false,
+  },
   build_volume: { x_mm: 360, y_mm: 360, z_mm: 360 },
 });

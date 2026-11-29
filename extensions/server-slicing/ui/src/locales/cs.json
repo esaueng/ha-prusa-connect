@@ -480,6 +480,8 @@
   "slicer.presets.filament": "Předvolba filamentu",
   "slicer.presets.auto": "Pro tuto tiskárnu: {name}",
   "slicer.presets.autoNote": "Vybráno podle modelu a trysky, které tiskárna hlásí.",
+  "slicer.presets.chooseNote": "Tiskárna nehlásí model, nástroje a trysku, které by jistě odpovídaly jedné předvolbě.",
+  "slicer.presets.choose": "Vyberte předvolbu tiskárny",
   "slicer.presets.saved": "{name} (uložený profil)",
   "slicer.presets.own": "{name} (vaše)",
   "slicer.presets.loading": "Načítání předvoleb",

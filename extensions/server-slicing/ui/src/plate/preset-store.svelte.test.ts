@@ -33,7 +33,7 @@ describe('the presets of a workspace', () => {
     expect(api.presets).toHaveBeenCalledTimes(1);
     expect(api.compatible).toHaveBeenCalledTimes(1);
     expect(api.values).toHaveBeenCalledTimes(1);
-    expect(store.list?.printers).toHaveLength(4);
+    expect(store.list?.printers).toHaveLength(5);
     expect(store.compatibleFor(CORE_ONE)?.default_print).toBe(SELECTION.print);
     expect(store.valuesFor(SELECTION)?.print.perimeters).toBe('2');
   });

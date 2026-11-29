@@ -35,13 +35,16 @@ export interface PrinterChoice {
   readonly nozzleMM: number | undefined;
   /** The first nozzle is a high-flow one, when the printer reports it. */
   readonly highFlow: boolean | undefined;
+  /** How many tools the printer reports, when it reports any. */
+  readonly tools: number | undefined;
 }
 
 /** The fleet's rows carry no live telemetry, so material is read from the snapshot. */
 const SNAPSHOT_ONLY = { value: (): undefined => undefined };
 
 export const printerChoiceOf = (device: Device): PrinterChoice => {
-  const nozzle = toolsOf(SNAPSHOT_ONLY, device)[0]?.features;
+  const tools = toolsOf(SNAPSHOT_ONLY, device);
+  const nozzle = tools[0]?.features;
   const state = device.connected
     ? printerStateOf(textAt(device, STATE_PATH) ?? 'UNKNOWN')
     : 'OFFLINE';
@@ -72,6 +75,7 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
       (device.verbs ?? []).includes(START_PRINT_VERB),
     nozzleMM: nozzle?.diameter,
     highFlow: nozzle?.highFlow,
+    tools: tools.length > 0 ? tools.length : undefined,
   };
 };
 

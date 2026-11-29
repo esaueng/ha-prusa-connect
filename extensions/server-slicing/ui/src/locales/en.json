@@ -480,6 +480,8 @@
   "slicer.presets.filament": "Filament preset",
   "slicer.presets.auto": "For this printer: {name}",
   "slicer.presets.autoNote": "Chosen from the model and nozzle the printer reports.",
+  "slicer.presets.chooseNote": "The printer reports no model, tools and nozzle that match one preset for certain.",
+  "slicer.presets.choose": "Choose a printer preset",
   "slicer.presets.saved": "{name} (saved profile)",
   "slicer.presets.own": "{name} (yours)",
   "slicer.presets.loading": "Loading the presets",

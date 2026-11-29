@@ -54,6 +54,14 @@
   const nameOf = (preset: string | undefined): string =>
     printers.find((one) => one.id === preset)?.name ?? '';
 
+  // A printer the page cannot match to one preset for certain waits for the
+  // person to choose.
+  const autoText = $derived(
+    autoPrinter === undefined
+      ? t('slicer.presets.choose')
+      : t('slicer.presets.auto', { name: nameOf(autoPrinter) }),
+  );
+
   const printerItems = $derived(
     printers.map((one) => ({
       value: one.id,
@@ -84,8 +92,8 @@
       items={printerItems}
       value={chosenPrinter}
       label={t('slicer.presets.printer')}
-      placeholder={t('slicer.presets.auto', { name: nameOf(autoPrinter) })}
-      noneLabel={t('slicer.presets.auto', { name: nameOf(autoPrinter) })}
+      placeholder={autoText}
+      noneLabel={autoText}
       onPick={(value: string | undefined) => {
         onPrinter(value);
       }}
@@ -93,6 +101,10 @@
     {#if chosenPrinter === undefined && autoPrinter !== undefined}
       <p class="text-xs text-muted-foreground" data-part="printer-auto">
         {t('slicer.presets.autoNote')}
+      </p>
+    {:else if chosenPrinter === undefined}
+      <p class="text-xs text-muted-foreground" data-part="printer-unmatched">
+        {t('slicer.presets.chooseNote')}
       </p>
     {/if}
   </div>
