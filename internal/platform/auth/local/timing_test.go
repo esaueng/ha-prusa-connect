@@ -27,10 +27,8 @@ import (
 // checked before the record is consulted, so it is the same work by the same
 // route rather than the same work by a parallel one.
 //
-// It does not call t.Parallel, and it compares the branches round by round.
-// See pairedMedian for why, and for what the fastest-of-each shape it replaces
-// did on a two-core runner. It runs at the default cost, at the printer's,
-// which makes more passes over less memory, and at a much larger cost.
+// It runs in series at the default cost, the printer's cost, and a much
+// larger cost.
 func TestEveryRefusedLoginCostsTheSame(t *testing.T) {
 	// 64 MiB with 3 passes is far from either default. An unknown username
 	// checked against a default dummy hash instead of the configured one
@@ -53,20 +51,23 @@ func refusedLoginsCostTheSame(t *testing.T, hasher *auth.Hasher) {
 	t.Helper()
 
 	const (
-		rounds = 25
-		// A ratio this far from 1 is a machine under load. Dropping the dummy
-		// hash from either branch puts the ratio near 0, so the bound catches
-		// that by a wide margin while leaving no room for a flake to be the
-		// finding.
+		blocks    = 9
 		tolerance = 0.5
 	)
+	const (
+		baselineCase = iota
+		unknownCase
+		spentCase
+	)
 
-	known, _ := newAccounts(t, local.WithHasher(hasher))
+	baselineClock := newClock()
+	known := local.New(local.NewMemoryStore(), baselineClock.Now, local.WithHasher(hasher))
 	setUp(t, known)
 
 	// A second store, so spending one account's budget does not disturb the
 	// baseline this measurement is taken against.
-	spent, _ := newAccounts(t, local.WithHasher(hasher))
+	spentClock := newClock()
+	spent := local.New(local.NewMemoryStore(), spentClock.Now, local.WithHasher(hasher))
 	setUp(t, spent)
 	spendBudget(t, spent)
 
@@ -85,41 +86,57 @@ func refusedLoginsCostTheSame(t *testing.T, hasher *auth.Hasher) {
 		require.ErrorIs(t, err, authapi.ErrInvalidCredentials)
 	}
 
-	// One of each first, so no timing below includes a cold page fault the
-	// others do not.
-	wrongPassword()
-	unknownUser()
-	overBudget()
-
-	wrongs := make([]time.Duration, 0, rounds)
-	unknowns := make([]time.Duration, 0, rounds)
-	refused := make([]time.Duration, 0, rounds)
-
-	for range rounds {
-		wrongs = append(wrongs, timeOf(wrongPassword))
-		unknowns = append(unknowns, timeOf(unknownUser))
-		refused = append(refused, timeOf(overBudget))
+	checks := [...]func(){baselineCase: wrongPassword, unknownCase: unknownUser, spentCase: overBudget}
+	for _, check := range checks {
+		check()
 	}
 
-	unknownRatio := pairedMedian(unknowns, wrongs)
-	refusedRatio := pairedMedian(refused, wrongs)
+	var fastest [len(checks)]time.Duration
+	var medians [len(checks)][blocks]time.Duration
+	for block := range blocks {
+		// Keep the baseline below the failure limit for every measurement.
+		// The spent account uses a separate clock, so its record stays full.
+		baselineClock.advance(local.FailureWindow)
 
-	fastest := slices.Min(wrongs)
-	fastestUnknown := slices.Min(unknowns)
-	fastestRefused := slices.Min(refused)
+		// Each case runs first, second and third once per block. A pause
+		// that keeps landing in the same position affects every case.
+		var samples [len(checks)][len(checks)]time.Duration
+		for first := range checks {
+			for position := range checks {
+				index := (first + position) % len(checks)
+				if block%2 != 0 {
+					index = len(checks) - 1 - index
+				}
+				elapsed := timeOf(checks[index])
+				samples[index][first] = elapsed
+				if fastest[index] == 0 || elapsed < fastest[index] {
+					fastest[index] = elapsed
+				}
+			}
+		}
+
+		// A single long pause cannot dominate a case's time for the block.
+		for index, times := range samples {
+			slices.Sort(times[:])
+			medians[index][block] = times[len(times)/2]
+		}
+	}
+
+	unknownRatio := pairedMedian(medians[unknownCase][:], medians[baselineCase][:])
+	refusedRatio := pairedMedian(medians[spentCase][:], medians[baselineCase][:])
 
 	// The deterministic half of the proof, and the one a removed dummy hash
 	// trips: an argon2id pass cannot finish in under a millisecond, so a
 	// branch that answers faster than that did no work at all.
-	require.Greater(t, fastest, time.Millisecond,
-		"a wrong password answered in %s, which means no argon2id pass ran", fastest)
-	require.Greater(t, fastestUnknown, time.Millisecond,
-		"an unknown username answered in %s, which enumerates accounts", fastestUnknown)
-	require.Greater(t, fastestRefused, time.Millisecond,
-		"a login over the failure budget answered in %s, which says the account exists", fastestRefused)
+	require.Greater(t, fastest[baselineCase], time.Millisecond,
+		"a wrong password answered in %s, which means no argon2id pass ran", fastest[baselineCase])
+	require.Greater(t, fastest[unknownCase], time.Millisecond,
+		"an unknown username answered in %s, which enumerates accounts", fastest[unknownCase])
+	require.Greater(t, fastest[spentCase], time.Millisecond,
+		"a login over the failure budget answered in %s, which says the account exists", fastest[spentCase])
 
 	t.Logf("wrong password %s; unknown username %s (ratio %.3f); over budget %s (ratio %.3f); %d rounds",
-		fastest, fastestUnknown, unknownRatio, fastestRefused, refusedRatio, rounds)
+		fastest[baselineCase], fastest[unknownCase], unknownRatio, fastest[spentCase], refusedRatio, blocks*len(checks))
 
 	require.InDelta(t, 1.0, unknownRatio, tolerance,
 		"an unknown username costs %.3f times a wrong password, which enumerates accounts", unknownRatio)
@@ -129,29 +146,8 @@ func refusedLoginsCostTheSame(t *testing.T, hasher *auth.Hasher) {
 		refusedRatio)
 }
 
-// pairedMedian is the middle of the per-round ratios, and it is what makes this
-// measurement survive a runner with two cores.
-//
-// Each round times the three refusals back to back, so a machine busy for
-// longer than one round slows every member of that round and the ratio between
-// them does not move. Taking the fastest of each series instead threw the
-// pairing away: the fastest of one series and the fastest of another come from
-// different rounds, and on a loaded machine they are two draws from a
-// long-tailed distribution rather than one comparison.
-//
-// Measured in golang:1.26 at --cpus 2, under a second copy of the same test, 48
-// samples of each estimator:
-//
-//	fastest of 9      worst |ratio-1| 0.509
-//	fastest of 25     worst |ratio-1| 0.535
-//	paired median 9   worst |ratio-1| 0.276
-//	paired median 15  worst |ratio-1| 0.233
-//	paired median 25  worst |ratio-1| 0.110
-//
-// The fastest-of-each shape is outside the tolerance it is checked against, and
-// more rounds do not rescue it. It is what failed on CI at a ratio of 1.632.
-// Both series were centred on 1.00 across those samples, with medians of 0.981
-// and 0.997, so nothing was leaking: the estimator was the noise.
+// pairedMedian compares each case with the baseline measured in the same
+// block. The median limits the effect of pauses that slow only a few blocks.
 func pairedMedian(series, baseline []time.Duration) float64 {
 	ratios := make([]float64, len(series))
 	for i := range series {

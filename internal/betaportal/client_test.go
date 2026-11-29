@@ -45,6 +45,7 @@ type fakePortal struct {
 	deviceRefusal string
 	// hold blocks every request until it is closed.
 	hold     chan struct{}
+	received func()
 	requests map[string]int
 	form     map[string][]string
 }
@@ -62,6 +63,9 @@ func newFakePortal(t *testing.T, portal *fakePortal) (*httptest.Server, *fakePor
 }
 
 func (p *fakePortal) serve(response http.ResponseWriter, request *http.Request) {
+	if p.received != nil {
+		p.received()
+	}
 	if p.hold != nil {
 		<-p.hold
 	}
@@ -766,7 +770,13 @@ func TestADisconnectDuringStartDropsTheCode(t *testing.T) {
 	t.Parallel()
 
 	hold := make(chan struct{})
-	server, portal := newFakePortal(t, &fakePortal{hold: hold})
+	received := make(chan struct{})
+	server, portal := newFakePortal(t, &fakePortal{
+		hold:     hold,
+		received: sync.OnceFunc(func() { close(received) }),
+	})
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
 	client, _ := portalClient(t, server)
 
 	started := make(chan error, 1)
@@ -774,14 +784,13 @@ func TestADisconnectDuringStartDropsTheCode(t *testing.T) {
 		_, err := client.Start(t.Context())
 		started <- err
 	}()
-	require.Eventually(t, func() bool {
-		client.mu.Lock()
-		defer client.mu.Unlock()
-
-		return client.starting != nil
-	}, 5*time.Second, time.Millisecond)
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the portal did not receive the authorization request")
+	}
 	require.NoError(t, client.Disconnect(t.Context()))
-	close(hold)
+	release()
 	require.NoError(t, <-started)
 
 	require.Equal(t, StateUnpaired, client.store.Status().State,
