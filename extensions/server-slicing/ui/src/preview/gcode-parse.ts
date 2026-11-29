@@ -1,9 +1,10 @@
 // Reads text G-code into a Toolpath, a piece at a time, so a file of hundreds
 // of megabytes is never held as one string. It follows PrusaSlicer's comments
 // (`;LAYER_CHANGE`, `;Z:`, `;HEIGHT:`, `;WIDTH:`, `;TYPE:`) and the moves
-// themselves: G0 to G3, G90 and G91, M82 and M83, G92, G10 and G11, the fan,
-// the temperature, the feed rate and the tool. The parser allocates nothing
-// per line beyond the line itself, because it runs once for every move.
+// themselves: G0 to G3, G20 and G21, G28, G90 and G91, M82 and M83, G92
+// with the shift it gives each axis, G10 and G11, the fan, the temperature,
+// the feed rate and the tool. The parser allocates nothing per line beyond
+// the line itself, because it runs once for every move.
 import {
   FEATURES,
   kindOf,
@@ -91,6 +92,11 @@ const SUMMARY_KEYS = new Set([
 ]);
 
 const CUSTOM = kindOf('custom');
+const MM_PER_INCH = 25.4;
+/** The bits of the axis letters in a line's letters. */
+const X = 23;
+const Y = 24;
+const Z = 25;
 /** One slot per kind: travel plus every feature. */
 const KINDS = FEATURES.length + 1;
 const OUTER_WALL = kindOf('externalPerimeter');
@@ -143,10 +149,18 @@ export class GcodeParser {
   readonly #values = new Map<string, string>();
 
   #rest = '';
+  // Where the nozzle is on the machine, in millimetres. A G92 shifts the
+  // coordinates the G-code writes; the shift of each axis is kept apart, so
+  // the path is always drawn where the nozzle really went.
   #x = 0;
   #y = 0;
   #z = 0;
+  #shiftX = 0;
+  #shiftY = 0;
+  #shiftZ = 0;
   #e = 0;
+  /** Millimetres per unit the G-code writes in: 1, or 25.4 after G20. */
+  #unit = 1;
   #relative = false;
   #relativeE = false;
   #feed = 0;
@@ -168,6 +182,8 @@ export class GcodeParser {
   // reader can hand back where it stopped without allocating a pair.
   #at = 0;
   #has = 0;
+  /** The letters on the line, with or without a number, as G28 X writes them. */
+  #named = 0;
   #params = new Float64Array(26);
 
   constructor() {
@@ -324,12 +340,14 @@ export class GcodeParser {
   /** Reads the parameters after a command letter into #params and #has. */
   #read(text: string, start: number, end: number): void {
     this.#has = 0;
+    this.#named = 0;
     let at = start;
     while (at < end) {
       const code = text.charCodeAt(at);
       if (code === 59 /* ; */) break;
       const letter = code >= 97 && code <= 122 ? code - 97 : code - 65;
       if (letter >= 0 && letter < 26) {
+        this.#named |= 1 << letter;
         const value = this.#number(text, at + 1, end);
         if (this.#at > at + 1) {
           this.#params[letter] = value;
@@ -412,6 +430,12 @@ export class GcodeParser {
       case 11:
         this.#unretractions.push(this.#segments);
         break;
+      case 20:
+        this.#unit = MM_PER_INCH;
+        break;
+      case 21:
+        this.#unit = 1;
+        break;
       case 28:
         this.#home();
         break;
@@ -463,28 +487,42 @@ export class GcodeParser {
     this.#temperature[tool] ??= 0;
   }
 
+  /** Homing puts each axis it names at 0 and drops that axis's G92 shift. */
   #home(): void {
-    const any = (this.#has & ((1 << 23) | (1 << 24) | (1 << 25))) !== 0;
-    if (!any || this.#param('X') !== undefined) this.#x = 0;
-    if (!any || this.#param('Y') !== undefined) this.#y = 0;
-    if (!any || this.#param('Z') !== undefined) this.#z = 0;
+    const named = (letter: number): boolean =>
+      (this.#named & (1 << letter)) !== 0;
+    const any = named(X) || named(Y) || named(Z);
+    if (!any || named(X)) this.#x = this.#shiftX = 0;
+    if (!any || named(Y)) this.#y = this.#shiftY = 0;
+    if (!any || named(Z)) this.#z = this.#shiftZ = 0;
   }
 
+  /** G92 names the current position anew and moves nothing. */
   #setPosition(): void {
-    this.#x = this.#param('X') ?? this.#x;
-    this.#y = this.#param('Y') ?? this.#y;
-    this.#z = this.#param('Z') ?? this.#z;
-    this.#e = this.#param('E') ?? this.#e;
+    const x = this.#length('X');
+    const y = this.#length('Y');
+    const z = this.#length('Z');
+    const e = this.#length('E');
+    if (x !== undefined) this.#shiftX = this.#x - x;
+    if (y !== undefined) this.#shiftY = this.#y - y;
+    if (z !== undefined) this.#shiftZ = this.#z - z;
+    if (e !== undefined) this.#e = e;
+  }
+
+  /** A parameter in millimetres, whatever unit the G-code writes in. */
+  #length(letter: string): number | undefined {
+    const value = this.#param(letter);
+    return value === undefined ? undefined : value * this.#unit;
   }
 
   #feedFrom(): void {
-    const feed = this.#param('F');
+    const feed = this.#length('F');
     if (feed !== undefined && feed > 0) this.#feed = feed;
   }
 
   /** How far the filament moves, from the E parameter, in millimetres. */
   #filament(): number {
-    const e = this.#param('E');
+    const e = this.#length('E');
     if (e === undefined) return 0;
     if (this.#relativeE) return e;
     const delta = e - this.#e;
@@ -492,17 +530,18 @@ export class GcodeParser {
     return delta;
   }
 
-  #target(letter: string, from: number): number {
-    const value = this.#param(letter);
+  /** Where an axis goes on the machine: `from`, moved or set by the G-code. */
+  #target(letter: string, from: number, shift: number): number {
+    const value = this.#length(letter);
     if (value === undefined) return from;
-    return this.#relative ? from + value : value;
+    return this.#relative ? from + value : value + shift;
   }
 
   #move(): void {
     this.#feedFrom();
-    const x = this.#target('X', this.#x);
-    const y = this.#target('Y', this.#y);
-    const z = this.#target('Z', this.#z);
+    const x = this.#target('X', this.#x, this.#shiftX);
+    const y = this.#target('Y', this.#y, this.#shiftY);
+    const z = this.#target('Z', this.#z, this.#shiftZ);
     const filament = this.#filament();
     const moved = x !== this.#x || y !== this.#y || z !== this.#z;
     if (!moved) {
@@ -520,13 +559,13 @@ export class GcodeParser {
     const x0 = this.#x;
     const y0 = this.#y;
     const z0 = this.#z;
-    const x1 = this.#target('X', x0);
-    const y1 = this.#target('Y', y0);
-    const z1 = this.#target('Z', z0);
+    const x1 = this.#target('X', x0, this.#shiftX);
+    const y1 = this.#target('Y', y0, this.#shiftY);
+    const z1 = this.#target('Z', z0, this.#shiftZ);
     const filament = this.#filament();
-    let i = this.#param('I') ?? 0;
-    let j = this.#param('J') ?? 0;
-    const r = this.#param('R');
+    let i = this.#length('I') ?? 0;
+    let j = this.#length('J') ?? 0;
+    const r = this.#length('R');
     if (r !== undefined && (x1 !== x0 || y1 !== y0)) {
       // The centre from a radius, the way Marlin finds it: a negative radius
       // takes the longer of the two arcs.

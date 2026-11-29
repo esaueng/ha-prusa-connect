@@ -250,4 +250,62 @@ describe('the G-code reader', () => {
     const path = parse('; filament_cost = 0\n; total filament cost = 0.00\n');
     expect(path.summary.cost).toBeUndefined();
   });
+
+  it('draws a move after G92 where the nozzle really goes', () => {
+    const path = parse(
+      ['M83', ';TYPE:Perimeter', 'G1 X100 F600', 'G92 X0', 'G1 X10 E1'].join(
+        '\n',
+      ),
+    );
+    // 100 to 110 on the machine: G92 X0 named 100 as 0, and X10 is 10 past it.
+    expect(point(path, 1)[0]).toBe(100);
+    expect(point(path, 2)[0]).toBe(110);
+    expect(filamentOf(path)).toBeCloseTo(1, 6);
+  });
+
+  it('keeps the G92 shift for relative moves and drops it at home', () => {
+    const path = parse(
+      [
+        'G1 X50 Y20 F600',
+        'G92 X0 Y0',
+        'G91',
+        'G1 X5',
+        'G90',
+        'G1 Y5',
+        'G28 X',
+        'G1 X1',
+      ].join('\n'),
+    );
+    expect(point(path, 2).slice(0, 2)).toEqual([55, 20]);
+    expect(point(path, 3).slice(0, 2)).toEqual([55, 25]);
+    // G28 X puts X at 0 and drops its shift; Y keeps its own.
+    expect(point(path, 4).slice(0, 2)).toEqual([1, 25]);
+  });
+
+  it('reads G20 coordinates, arcs and feed rates in inches', () => {
+    const path = parse(
+      [
+        'G20',
+        'M83',
+        ';TYPE:Perimeter',
+        'G1 X1 F60',
+        'G2 X2 Y0 I0.5 J0 E0.1',
+        'G21',
+        'G1 X60 F600',
+      ].join('\n'),
+    );
+    expect(point(path, 1)[0]).toBeCloseTo(25.4, 4);
+    // 60 inches a minute is 25.4 mm a second.
+    expect(path.speeds[0]).toBeCloseTo(25.4, 4);
+    const arcEnd = segmentCount(path) - 1;
+    expect(point(path, arcEnd)[0]).toBeCloseTo(50.8, 4);
+    for (let at = 2; at < arcEnd; at += 1) {
+      const [x, y] = point(path, at);
+      // The centre is 0.5 in past the start, and the radius 0.5 in.
+      expect(Math.hypot(x - 38.1, y)).toBeCloseTo(12.7, 3);
+    }
+    expect(filamentOf(path)).toBeCloseTo(2.54, 4);
+    expect(point(path, arcEnd + 1)[0]).toBe(60);
+    expect(path.speeds[arcEnd]).toBe(10);
+  });
 });
