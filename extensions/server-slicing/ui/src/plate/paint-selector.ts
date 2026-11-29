@@ -8,7 +8,6 @@ import type { BufferGeometry } from 'three';
 import {
   decodePaint,
   encodePaint,
-  MAX_PAINT_DEPTH,
   type PaintNode,
   type PaintState,
 } from './paint-codec';
@@ -50,16 +49,32 @@ const GAP_AREA = 0.02;
 /** PrusaSlicer's EPSILON, which a smart fill takes off its angle's cosine. */
 const EPSILON = 1e-4;
 
-const meshes = new WeakMap<BufferGeometry, PaintMesh>();
+const meshes = new WeakMap<BufferGeometry, Map<string, PaintMesh>>();
+
+/** The first and the last triangle of each volume of a mesh. */
+export type MeshVolumes = readonly (readonly [number, number])[];
 
 /**
- * The triangles of a geometry, read once for each geometry. Two corners at
- * the same place are one vertex, so triangles of a mesh with no index find
- * their neighbours.
+ * The triangles of a geometry, read once for each geometry and division into
+ * volumes. Two corners at the same place are one vertex, so triangles of a
+ * mesh with no index find their neighbours. A triangle finds its neighbours
+ * in its own volume alone, as PrusaSlicer keeps a mesh for each volume, so a
+ * volume that touches another on a side never takes that side's neighbour.
  */
-export const paintMeshOf = (geometry: BufferGeometry): PaintMesh => {
-  const known = meshes.get(geometry);
-  if (known) return known;
+export const paintMeshOf = (
+  geometry: BufferGeometry,
+  volumes: MeshVolumes = [],
+): PaintMesh => {
+  const signature = volumes
+    .map(([first, last]) => `${String(first)}-${String(last)}`)
+    .join(',');
+  let known = meshes.get(geometry);
+  if (!known) {
+    known = new Map();
+    meshes.set(geometry, known);
+  }
+  const cached = known.get(signature);
+  if (cached) return cached;
   const position = geometry.getAttribute('position');
   const index = geometry.index;
   const count = (index?.count ?? position.count) / 3;
@@ -110,10 +125,27 @@ export const paintMeshOf = (geometry: BufferGeometry): PaintMesh => {
     ids[corner] = id;
   }
 
+  // The volume of each triangle; a triangle no volume takes is one of its own.
+  const volumeOf = new Int32Array(count).fill(volumes.length === 0 ? 0 : -1);
+  volumes.forEach(([first, last], volume) => {
+    for (
+      let face = Math.max(0, first);
+      face <= Math.min(last, count - 1);
+      face += 1
+    )
+      volumeOf[face] = volume;
+  });
   const neighbors = new Int32Array(count * 3).fill(-1);
-  const sides = new Map<number, number>();
+  const sidesOf = new Map<number, Map<number, number>>();
   const span = places.length + 1;
   for (let face = 0; face < count; face += 1) {
+    const volume = volumeOf[face] ?? -1;
+    if (volume < 0) continue;
+    let sides = sidesOf.get(volume);
+    if (!sides) {
+      sides = new Map();
+      sidesOf.set(volume, sides);
+    }
     for (let j = 0; j < 3; j += 1) {
       const a = ids[face * 3 + j] ?? 0;
       const b = ids[face * 3 + ((j + 1) % 3)] ?? 0;
@@ -149,7 +181,7 @@ export const paintMeshOf = (geometry: BufferGeometry): PaintMesh => {
   }
 
   const read: PaintMesh = { count, corners, normals, neighbors };
-  meshes.set(geometry, read);
+  known.set(signature, read);
   return read;
 };
 
@@ -472,11 +504,12 @@ export class PaintSelector {
   leaves(
     leaf: (facet: number, state: number, corners: Float64Array) => void,
   ): void {
-    const walk = (tri: Tri): void => {
-      if (tri.children) for (const child of tri.children) walk(child);
+    // A stack of its own, so a deep subdivision needs no deep recursion.
+    const pending: Tri[] = [...this.#roots.values()];
+    for (let tri = pending.pop(); tri; tri = pending.pop()) {
+      if (tri.children) pending.push(...tri.children);
       else if (tri.state !== 0) leaf(tri.facet, tri.state, tri.p);
-    };
-    for (const root of this.#roots.values()) walk(root);
+    }
   }
 
   #downness(facet: number, down: Vec): number {
@@ -509,17 +542,21 @@ export class PaintSelector {
   }
 
   /** Splits a triangle as a read subdivision says, and gives the leaves their states. */
-  #grow(tri: Tri, node: PaintNode): Tri {
-    if (node.sides === 0 || !node.children) {
-      tri.state = node.state;
-      return tri;
+  #grow(root: Tri, top: PaintNode): Tri {
+    const pending: [Tri, PaintNode][] = [[root, top]];
+    for (let pair = pending.pop(); pair; pair = pending.pop()) {
+      const [tri, node] = pair;
+      if (node.sides === 0 || !node.children) {
+        tri.state = node.state;
+        continue;
+      }
+      this.#split(tri, node.sides, node.side);
+      tri.children?.forEach((child, at) => {
+        const next = node.children?.[at];
+        if (next) pending.push([child, next]);
+      });
     }
-    this.#split(tri, node.sides, node.side);
-    tri.children?.forEach((child, at) => {
-      const next = node.children?.[at];
-      if (next) this.#grow(child, next);
-    });
-    return tri;
+    return root;
   }
 
   // select_triangle: the triangle and its subdivision under the brush.
@@ -558,7 +595,6 @@ export class PaintSelector {
 
   // split_triangle: the sides longer than the limit are split.
   #splitByLength(tri: Tri, limitSqr: number): void {
-    if (tri.depth >= MAX_PAINT_DEPTH) return;
     const sides = [
       squared(tri.p, 6, 3),
       squared(tri.p, 0, 6),

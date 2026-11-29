@@ -82,69 +82,108 @@ const centre = (corners: readonly [Bary, Bary, Bary]): Bary => [
   (corners[0][2] + corners[1][2] + corners[2][2]) / 3,
 ];
 
-/** Whether a place inside the triangle is inside the corners, to a margin. */
-const contains = (
-  corners: readonly [Bary, Bary, Bary],
-  point: Bary,
-): boolean => {
-  // The corners are places inside one triangle, so the point's weights over
-  // them solve a 3 by 3 system; Cramer's rule is enough at this size.
-  const [a, b, c] = corners;
-  const det = (x: Bary, y: Bary, z: Bary): number =>
-    x[0] * (y[1] * z[2] - y[2] * z[1]) -
-    x[1] * (y[0] * z[2] - y[2] * z[0]) +
-    x[2] * (y[0] * z[1] - y[1] * z[0]);
-  const whole = det(a, b, c);
-  if (whole === 0) return false;
-  const weights = [det(point, b, c), det(a, point, c), det(a, b, point)].map(
-    (one) => one / whole,
-  );
-  return weights.every((one) => one >= -1e-9);
-};
+/** How many times a resampled triangle is split to follow the old painting. */
+const RESAMPLE_DEPTH = 6;
 
-/** The state the subdivision paints at a place inside it. */
-const stateAt = (
+/** One leaf of a subdivision: its corners and its state. */
+interface Leaf {
+  readonly corners: readonly [Bary, Bary, Bary];
+  readonly state: number;
+}
+
+/** The leaves of a subdivision of the corners. */
+const leavesOf = (
   node: PaintNode,
   corners: readonly [Bary, Bary, Bary],
-  point: Bary,
-): number => {
-  if (node.sides === 0 || !node.children) return node.state;
-  const children = childrenOf(corners, node.sides, node.side);
-  const at = children.findIndex((one) => contains(one, point));
-  const child = node.children[at];
-  const inside = children[at];
-  return child && inside ? stateAt(child, inside, point) : 0;
+): Leaf[] => {
+  const out: Leaf[] = [];
+  const pending: [PaintNode, readonly [Bary, Bary, Bary]][] = [[node, corners]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [one, at] = pair;
+    if (one.sides === 0 || !one.children) {
+      out.push({ corners: at, state: one.state });
+      continue;
+    }
+    const children = childrenOf(at, one.sides, one.side);
+    one.children.forEach((child, index) => {
+      const place = children[index];
+      if (place) pending.push([child, place]);
+    });
+  }
+  return out;
 };
 
-/** How many times a resampled triangle is split to follow the old painting. */
-const RESAMPLE_DEPTH = 4;
+/** A place in the triangle as a point of the plane, by its last two weights. */
+const flat = (point: Bary): readonly [number, number] => [point[1], point[2]];
+
+/** Twice the area of a triangle of places, in the triangle's own measure. */
+const area2 = (corners: readonly [Bary, Bary, Bary]): number => {
+  const [a, b, c] = corners.map(flat);
+  if (!a || !b || !c) return 0;
+  return Math.abs(
+    (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]),
+  );
+};
 
 /**
- * A subdivision of the corners that follows another one, which splits the
- * same triangle another way: the state at the middle and near each corner,
- * split on three sides where they differ.
+ * Whether two triangles of places overlap in more than a side or a corner:
+ * no side of either separates them.
+ */
+const overlaps = (
+  one: readonly [Bary, Bary, Bary],
+  other: readonly [Bary, Bary, Bary],
+): boolean => {
+  const a = one.map(flat);
+  const b = other.map(flat);
+  for (const shape of [a, b])
+    for (let side = 0; side < 3; side += 1) {
+      const p = shape[side];
+      const q = shape[(side + 1) % 3];
+      if (!p || !q) continue;
+      const nx = q[1] - p[1];
+      const ny = p[0] - q[0];
+      const project = (
+        points: (readonly [number, number])[],
+      ): [number, number] => {
+        const values = points.map(([x, y]) => x * nx + y * ny);
+        return [Math.min(...values), Math.max(...values)];
+      };
+      const [minA, maxA] = project(a);
+      const [minB, maxB] = project(b);
+      const slack = 1e-12 * (Math.abs(nx) + Math.abs(ny));
+      if (maxA <= minB + slack || maxB <= minA + slack) return false;
+    }
+  return true;
+};
+
+/**
+ * A subdivision of the corners that follows the leaves of another one, which
+ * splits the same triangle another way. A triangle the old leaves cover with
+ * one state takes that state. One they cover with several is split on three
+ * sides, down to a depth, and the smallest triangles take the painted state
+ * of the largest painted leaf over them, so painted area never vanishes.
  */
 const resample = (
   corners: readonly [Bary, Bary, Bary],
-  sample: (point: Bary) => number,
+  leaves: readonly Leaf[],
   depth: number,
 ): PaintNode => {
-  const middle = centre(corners);
-  const near = corners.map((corner): Bary => [
-    (corner[0] * 2 + middle[0]) / 3,
-    (corner[1] * 2 + middle[1]) / 3,
-    (corner[2] * 2 + middle[2]) / 3,
-  ]);
-  const states = [middle, ...near].map(sample);
-  const [first = 0] = states;
-  if (depth === 0 || states.every((one) => one === first))
-    return { sides: 0, side: 0, state: first };
+  const over = leaves.filter((leaf) => overlaps(leaf.corners, corners));
+  const states = new Set(over.map((leaf) => leaf.state));
+  if (states.size <= 1)
+    return { sides: 0, side: 0, state: [...states][0] ?? 0 };
+  if (depth === 0) {
+    const painted = over
+      .filter((leaf) => leaf.state !== 0)
+      .sort((one, other) => area2(other.corners) - area2(one.corners));
+    return { sides: 0, side: 0, state: painted[0]?.state ?? 0 };
+  }
   return {
     sides: 3,
     side: 0,
     state: 0,
     children: childrenOf(corners, 3, 0).map((one) =>
-      resample(one, sample, depth - 1),
+      resample(one, over, depth - 1),
     ),
   };
 };
@@ -156,7 +195,7 @@ const resample = (
  * with its corners in another order needs its subdivision written again.
  * Most splits cover the same triangles in either order. A split of two
  * sides cuts the four-sided rest by a diagonal that depends on the order,
- * and the painting there is sampled again.
+ * and the painting there is laid over the new triangles again.
  */
 const reorder = (
   node: PaintNode,
@@ -181,7 +220,7 @@ const reorder = (
     const was = before[at];
     return child && was
       ? reorder(child, was, corners)
-      : resample(corners, (point) => stateAt(node, old, point), RESAMPLE_DEPTH);
+      : resample(corners, leavesOf(node, old), RESAMPLE_DEPTH);
   });
   return { sides: node.sides, side, state: 0, children };
 };

@@ -12,11 +12,13 @@
 export const PAINT_STATES = { none: 0, enforce: 1, block: 2 } as const;
 export type PaintState = (typeof PAINT_STATES)[keyof typeof PAINT_STATES];
 
-/** The longest painting of one triangle the server takes, in digits. */
-export const MAX_PAINT_TEXT = 1 << 20;
-
-/** How often the server lets one triangle be split inside itself. */
-export const MAX_PAINT_DEPTH = 64;
+/**
+ * The longest painting of one triangle the server takes, in digits: a safety
+ * cap far above any project's, as PrusaSlicer bounds it by nothing.
+ * TriangleSelector bounds the depth of a subdivision by nothing but its
+ * length either, and nor does this.
+ */
+export const MAX_PAINT_TEXT = 16 << 20;
 
 /**
  * One triangle of a painted triangle's subdivision. A leaf has `sides` 0 and
@@ -43,55 +45,64 @@ const digit = (code: number): number => {
  * Reads the painting of one triangle, or answers undefined for text that
  * PrusaSlicer would misread: a character that is no upper-case digit, a
  * split with a child missing, digits after the last triangle, a side or a
- * state that does not exist, or a subdivision too long or too deep.
+ * state that does not exist, or more digits than the server takes. It reads
+ * with a stack of its own, so a deep subdivision needs no deep recursion.
  */
 export const decodePaint = (text: string): PaintNode | undefined => {
   if (text.length === 0 || text.length > MAX_PAINT_TEXT) return undefined;
-  let at = text.length;
-  const status = { failed: false };
-  const read = (depth: number): PaintNode => {
-    at -= 1;
-    const code = at >= 0 ? digit(text.charCodeAt(at)) : -1;
+  let root: PaintNode | undefined;
+  // Each open split, and the place of the child read next, from the last.
+  const open: { node: PaintNode; next: number }[] = [];
+  for (let at = text.length - 1; at >= 0; at -= 1) {
+    const code = digit(text.charCodeAt(at));
+    if (code < 0) return undefined;
     const sides = code & 3;
     const high = code >> 2;
-    if (code < 0) {
-      status.failed = true;
-      return { sides: 0, side: 0, state: 0 };
-    }
+    let node: PaintNode;
     if (sides === 0) {
-      if (high > PAINT_STATES.block) status.failed = true;
-      return { sides: 0, side: 0, state: high };
+      if (high > PAINT_STATES.block) return undefined;
+      node = { sides: 0, side: 0, state: high };
+    } else {
+      // set_division takes a side 0 to 2, and 0 for three split sides.
+      if (high === 3 || (sides === 3 && high !== 0)) return undefined;
+      node = {
+        sides,
+        side: high,
+        state: 0,
+        children: new Array<PaintNode>(sides + 1),
+      };
     }
-    if (high === 3 || (sides === 3 && high !== 0) || depth >= MAX_PAINT_DEPTH) {
-      status.failed = true;
-      return { sides: 0, side: 0, state: 0 };
-    }
-    const children = new Array<PaintNode>(sides + 1);
-    for (let child = sides; child >= 0 && !status.failed; child -= 1)
-      children[child] = read(depth + 1);
-    return { sides, side: high, state: 0, children };
-  };
-  const root = read(0);
-  return status.failed || at !== 0 ? undefined : root;
+    const parent = open.at(-1);
+    if (parent) {
+      if (parent.node.children) parent.node.children[parent.next] = node;
+      parent.next -= 1;
+    } else if (root) return undefined;
+    else root = node;
+    if (sides !== 0) open.push({ node, next: sides });
+    while (open.length > 0 && (open.at(-1)?.next ?? 0) < 0) open.pop();
+    if (open.length === 0 && at > 0) return undefined;
+  }
+  return open.length === 0 ? root : undefined;
 };
 
-/** Writes a subdivision as PrusaSlicer writes it. */
+/** Writes a subdivision as PrusaSlicer writes it, with a stack of its own. */
 export const encodePaint = (root: PaintNode): string => {
   const nibbles: number[] = [];
-  const write = (node: PaintNode): void => {
+  const pending: PaintNode[] = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.sides === 0 || !node.children) {
       nibbles.push(node.state << 2);
-      return;
+      continue;
     }
     nibbles.push((node.side << 2) | node.sides);
-    for (let child = node.sides; child >= 0; child -= 1) {
+    // The last child is written first, so it goes on the stack last.
+    for (let child = 0; child <= node.sides; child += 1) {
       const next = node.children[child];
-      if (next) write(next);
+      if (next) pending.push(next);
     }
-  };
-  write(root);
-  let out = '';
+  }
+  const out: string[] = [];
   for (let at = nibbles.length - 1; at >= 0; at -= 1)
-    out += DIGITS[nibbles[at] ?? 0] ?? '0';
-  return out;
+    out.push(DIGITS[nibbles[at] ?? 0] ?? '0');
+  return out.join('');
 };
