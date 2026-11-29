@@ -274,7 +274,7 @@ class ThreeMFReader {
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
       ...(modifiers.length > 0 ? { modifiers } : {}),
       ...(keepSolids ? { solids } : {}),
-      ...(object && modifiers.length > 0
+      ...(object && (keepSolids || modifiers.length > 0)
         ? {
             order: volumeOrder(object.ranges),
           }

@@ -3,9 +3,8 @@
 // printer can cancel one by one and the pictures it carries.
 //
 // A binary G-code file holds this in metadata blocks before the G-code, in the
-// public format of libbgcode. A text file holds it in comments, the objects
-// and the estimate near the end and the pictures near the start, so a text
-// file is read at its head and its tail and never whole.
+// public format of libbgcode. A text file holds it in comments near its
+// start and end. The G-code body is read when objects_info cannot be parsed.
 package gcodemeta
 
 import (
@@ -42,9 +41,8 @@ type Meta struct {
 	// ID is the number the G-code labels it with, M486 S<id>.
 	Objects    []threemf.LabelledObject `json:"objects"`
 	Thumbnails []Thumbnail              `json:"thumbnails"`
-	// Labels counts the object copies the file labels. It is the length of
-	// Objects when objects_info reads, the entries of objects_info when it
-	// does not, and the M486 S numbers of a text file without objects_info.
+	// Labels counts the object copies in objects_info or, if it cannot be
+	// parsed, the distinct M486 S numbers in the G-code.
 	Labels int `json:"-"`
 }
 
@@ -94,36 +92,33 @@ func Read(name string) (Meta, error) {
 		return readBinary(file)
 	}
 
-	meta, err := readText(file)
-	if err != nil || meta.Labels > 0 {
-		return meta, err
-	}
-
-	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		return Meta{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
-	}
-
-	meta.Labels, err = labelNumbers(file)
-
-	return meta, err
+	return readText(file)
 }
 
-// labelNumbers counts the object numbers a text file labels, M486 S<n> with
+// labelNumbers counts the object numbers the G-code labels, M486 S<n> with
 // n of 0 or more. S-1 ends an object and numbers nothing.
 func labelNumbers(file io.Reader) (int, error) {
-	numbers := map[string]bool{}
+	numbers := map[uint64]struct{}{}
 	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, textWindow), textWindow)
+	scanner.Buffer(nil, textWindow)
 
 	for scanner.Scan() {
-		rest, found := bytes.CutPrefix(bytes.TrimSpace(scanner.Bytes()), []byte("M486 S"))
+		rest, found := bytes.CutPrefix(bytes.TrimSpace(scanner.Bytes()), []byte("M486"))
 		if !found {
 			continue
 		}
 
-		number, _, _ := bytes.Cut(rest, []byte(" "))
-		if _, err := strconv.ParseUint(string(number), 10, 32); err == nil {
-			numbers[string(number)] = true
+		number, found := bytes.CutPrefix(bytes.TrimLeft(rest, " \t"), []byte("S"))
+		if !found {
+			continue
+		}
+
+		if end := bytes.IndexAny(number, " \t;"); end >= 0 {
+			number = number[:end]
+		}
+
+		if id, err := strconv.ParseUint(string(number), 10, 32); err == nil {
+			numbers[id] = struct{}{}
 		}
 	}
 
@@ -163,6 +158,17 @@ type blockHeader struct {
 	Size              uint32
 }
 
+func (b blockHeader) packedSize(file io.Reader) (uint32, error) {
+	if b.Compression == compressNone {
+		return b.Size, nil
+	}
+
+	var packed uint32
+	err := binary.Read(file, binary.LittleEndian, &packed)
+
+	return packed, err
+}
+
 func readBinary(file io.ReadSeeker) (Meta, error) {
 	var header struct {
 		Magic    [4]byte
@@ -191,7 +197,14 @@ func readBinary(file io.ReadSeeker) (Meta, error) {
 	}
 
 	meta := Meta{Thumbnails: walker.thumbnails}
-	fill(&meta, walker.values)
+	if !fill(&meta, walker.values) && walker.firstGCode != nil {
+		var err error
+		meta.Labels, err = labelNumbers(&binaryGCode{
+			file: file, checksum: walker.checksum, first: walker.firstGCode,
+		})
+
+		return meta, err
+	}
 
 	return meta, nil
 }
@@ -202,6 +215,7 @@ type blockWalker struct {
 	checksum   int64
 	values     map[string]string
 	thumbnails []Thumbnail
+	firstGCode *blockHeader
 }
 
 // next reads one block, and answers false at the G-code or the end of the
@@ -218,18 +232,14 @@ func (w *blockWalker) next() (bool, error) {
 	}
 
 	if block.Type == blockGCode {
+		w.firstGCode = &block
+
 		return false, nil
 	}
 
-	packed := int64(block.Size)
-
-	if block.Compression != compressNone {
-		var compressed uint32
-		if err := binary.Read(w.file, binary.LittleEndian, &compressed); err != nil {
-			return false, fmt.Errorf("%w: a block size: %w", ErrUnreadable, err)
-		}
-
-		packed = int64(compressed)
+	packed, err := block.packedSize(w.file)
+	if err != nil {
+		return false, fmt.Errorf("%w: a block size: %w", ErrUnreadable, err)
 	}
 
 	params := make([]byte, blockParamBytes)
@@ -237,7 +247,7 @@ func (w *blockWalker) next() (bool, error) {
 		params = make([]byte, thumbnailParamBytes)
 	}
 
-	if _, err := io.ReadFull(w.file, params); err != nil {
+	if _, err = io.ReadFull(w.file, params); err != nil {
 		return false, fmt.Errorf("%w: block parameters: %w", ErrUnreadable, err)
 	}
 
@@ -246,11 +256,11 @@ func (w *blockWalker) next() (bool, error) {
 	}
 
 	if !isMetadata(block.Type) || packed > maxBlockBytes || block.Size > maxBlockBytes {
-		return w.skip(packed + w.checksum)
+		return w.skip(int64(packed) + w.checksum)
 	}
 
 	data := make([]byte, packed)
-	if _, err := io.ReadFull(w.file, data); err != nil {
+	if _, err = io.ReadFull(w.file, data); err != nil {
 		return false, fmt.Errorf("%w: a block: %w", ErrUnreadable, err)
 	}
 
@@ -285,6 +295,8 @@ func unpacked(compression uint16, data []byte, size int64) ([]byte, bool) {
 		if err != nil {
 			return nil, false
 		}
+
+		defer func() { _ = reader.Close() }() // read-only
 
 		out, err := io.ReadAll(io.LimitReader(reader, size))
 		if err != nil {
@@ -365,9 +377,17 @@ func readText(file io.ReadSeeker) (Meta, error) {
 		}
 	}
 
-	fill(&meta, values)
+	if fill(&meta, values) {
+		return meta, nil
+	}
 
-	return meta, nil
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return Meta{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
+	}
+
+	meta.Labels, err = labelNumbers(file)
+
+	return meta, err
 }
 
 // readComment reads one line of a text file: a picture's opening line, the
@@ -434,8 +454,8 @@ func window(file io.ReadSeeker, offset, length int64) ([]byte, error) {
 	return out, nil
 }
 
-// fill reads the values PrusaSlicer writes, under the names it writes them.
-func fill(meta *Meta, values map[string]string) {
+// fill reads the values PrusaSlicer writes and reports whether objects_info parsed.
+func fill(meta *Meta, values map[string]string) bool {
 	meta.Producer = values["Producer"]
 	meta.PrinterModel = values["printer_model"]
 	meta.FilamentType = firstOf(values["filament_type"])
@@ -445,19 +465,21 @@ func fill(meta *Meta, values map[string]string) {
 	meta.FilamentMM = sum(values["filament used [mm]"])
 	meta.FilamentG = sum(values["filament used [g]"])
 	meta.EstimatedSeconds = duration(values["estimated printing time (normal mode)"])
-	meta.Objects = objectsOf(values["objects_info"])
-	meta.Labels = len(meta.Objects)
+	objects, err := threemf.ParseObjectsInfo(values["objects_info"])
 
-	// PrusaSlicer writes each name into objects_info unescaped, so a name
-	// with a backslash or a quote makes it no JSON. Each object still opens
-	// with {"name":, which is counted.
-	if meta.Labels == 0 {
-		meta.Labels = strings.Count(values["objects_info"], `{"name":`)
+	// Unescaped object names can make objects_info invalid JSON.
+	if err != nil {
+		objects = []threemf.LabelledObject{}
 	}
+
+	meta.Objects = objects
+	meta.Labels = len(objects)
 
 	if meta.Thumbnails == nil {
 		meta.Thumbnails = []Thumbnail{}
 	}
+
+	return err == nil
 }
 
 // producerName keeps the name and the version, "PrusaSlicer 2.9.6", of what
@@ -524,18 +546,4 @@ func duration(text string) int64 {
 	}
 
 	return int64(total / time.Second)
-}
-
-// objectsOf reads objects_info. A value that does not read is no objects.
-func objectsOf(text string) []threemf.LabelledObject {
-	if text == "" {
-		return []threemf.LabelledObject{}
-	}
-
-	objects, err := threemf.ParseObjectsInfo(text)
-	if err != nil {
-		return []threemf.LabelledObject{}
-	}
-
-	return objects
 }
