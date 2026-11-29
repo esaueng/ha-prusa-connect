@@ -43,7 +43,9 @@ type Selection struct {
 // ErrMismatch.
 //
 // A project CheckSettings refuses is refused here too. The copy keeps
-// post_process empty, so the slicer runs no program for it.
+// post_process empty, so the slicer runs no program for it. Support and
+// seam painting PrusaSlicer would misread is a *PaintError, as GeometryOnly
+// answers it.
 //
 // Only a PrusaSlicer project is rewritten. A project of any other dialect is
 // ErrUnsupported: this package does not make another program's file slice
@@ -82,6 +84,11 @@ func Rewrite(
 		return err
 	}
 
+	root := readRelationships(ctx, a).model
+	if err = checkArchivePaint(ctx, a, root); err != nil {
+		return err
+	}
+
 	d := dialectNamed(project.Producer.Dialect)
 	rw := &rewriting{
 		a:        a,
@@ -90,7 +97,7 @@ func Rewrite(
 		sel:      sel,
 		selected: selected,
 		placed:   placed,
-		model:    readRelationships(ctx, a).model,
+		model:    root,
 		changes:  map[string]func(io.Writer) error{},
 	}
 

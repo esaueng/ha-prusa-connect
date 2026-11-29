@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.16 - 2026-11-29
+
+### Added
+
+- `GeometryOnly` keeps the support and seam painting on the triangles of a project. It and `Rewrite` answer a `*PaintError` for painting PrusaSlicer would misread, such as a broken encoding or paint on a modifier.
+
 ## 0.1.15 - 2026-11-28
 
 ### Fixed

@@ -31,11 +31,13 @@ const geometryContentTypes = `<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
 //
 // The project's print, filament and printer settings, its bed, its custom
 // G-code, its layer ranges and its pictures are left out, so a slicer given
-// settings from elsewhere reads none of them from the file.
+// settings from elsewhere reads none of them from the file. The support and
+// seam painting on the triangles of the models stays, and is checked first.
 //
 // It returns ErrFormat for a file PrusaSlicer would not read, such as one
 // with no _rels/.rels, no root model, or a model or model config named
-// twice, and ErrLimit for one larger than the limits.
+// twice, a *PaintError for painting PrusaSlicer would misread, and ErrLimit
+// for one larger than the limits.
 func GeometryOnly(ctx context.Context, w io.Writer, r io.ReaderAt, size int64, limits Limits) error {
 	limits = limits.withDefaults()
 
@@ -95,6 +97,10 @@ func geometryEntries(ctx context.Context, a *archive) ([]keptEntry, error) {
 		return nil, fmt.Errorf("%w: the root model %s is not in the file", ErrFormat, root)
 	}
 
+	if err = checkModelPaint(ctx, kept.models, root, kept.objects); err != nil {
+		return nil, err
+	}
+
 	var rels bytes.Buffer
 
 	rels.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
@@ -148,6 +154,7 @@ type geometryFiles struct {
 	root    string
 	models  []keptEntry
 	config  *keptEntry
+	objects []configObject
 	read    int64
 	hasRoot bool
 	seen    map[string]bool
@@ -203,6 +210,7 @@ func (g *geometryFiles) takeConfig(ctx context.Context, a *archive, f *zip.File)
 	}
 
 	g.config = &keptEntry{name: ps2ModelConfig, data: writePrusaModelConfig(objects)}
+	g.objects = objects
 
 	return nil
 }
