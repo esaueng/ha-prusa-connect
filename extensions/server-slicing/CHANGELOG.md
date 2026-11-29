@@ -4,6 +4,18 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.21.0 - 2026-11-29
+
+### Added
+
+- On a phone the Slicing page keeps the main tools in its tool row and puts the rest in More tools. It says that painting and the Advanced and Expert settings need a wider screen.
+
+### Fixed
+
+- A press on a part that was not selected went to the move handles that appeared under it, with a mouse or a finger. The part did not follow the drag, and now it does.
+- The tools of the plate could not be reached with Tab once a model was added to an empty plate. They are now one stop of the tool row, and the arrow keys move between them.
+- The settings drawer kept the focus where it was when it opened, and Escape did not close it. It now takes the focus, closes with Escape and gives the focus back to its button.
+
 ## 0.20.0 - 2026-11-29
 
 ### Changed

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { cdp, page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { expectNoViolations } from '../../test/axe';
@@ -35,6 +35,30 @@ describe('Progress', () => {
     await expect.element(bar).toHaveAttribute('aria-valuemin', '0');
     await expect.element(bar).toHaveAttribute('aria-valuemax', '100');
     await expect.element(bar).toHaveAttribute('data-state', 'loading');
+  });
+
+  it('slides to a new reading, and jumps there under reduced motion', async () => {
+    const sliding = await render(Progress, {
+      props: { value: 25, 'aria-label': 'Print progress' },
+    });
+    expect(
+      getComputedStyle(indicator(sliding.container)).transitionDuration,
+    ).not.toBe('0s');
+    await sliding.unmount();
+
+    await cdp().send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    try {
+      const still = await render(Progress, {
+        props: { value: 25, 'aria-label': 'Print progress' },
+      });
+      expect(
+        getComputedStyle(indicator(still.container)).transitionProperty,
+      ).toBe('none');
+    } finally {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+    }
   });
 
   it('fills further for a larger reading', async () => {

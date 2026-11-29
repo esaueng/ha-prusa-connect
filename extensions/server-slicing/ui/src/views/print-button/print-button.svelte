@@ -87,57 +87,67 @@
   );
 </script>
 
-<div class="flex items-stretch gap-px" data-part="print-button">
-  <Button
-    size="field"
-    pending={busy}
-    disabled={decision.block !== undefined}
-    aria-describedby={decision.block === undefined ? undefined : describedBy}
-    onclick={onPrint}
-  >
-    {#if !busy}
-      {#if decision.action === 'queue'}<ListPlus
-          aria-hidden="true"
-        />{:else}<Play aria-hidden="true" />{/if}
-    {/if}
-    {label}
-    {#if estimate !== undefined && !busy}
-      <span class="font-mono text-xs font-normal">
-        <span class="sr-only">{t('slicer.plate.estimate')}</span>
-        {formatDuration(estimate)}
-      </span>
-    {/if}
-  </Button>
-  <DropdownMenu>
-    <DropdownMenuTrigger>
-      {#snippet child({ props })}
-        <Button {...props} size="icon-lg" label={t('slicer.plate.printOptions')}
-          ><ChevronDown /></Button
-        >
-      {/snippet}
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <DropdownMenuItem disabled={!canSlice || busy} onSelect={onSliceOnly}>
-        <Layers />{t('slicer.plate.sliceOnly')}
-      </DropdownMenuItem>
-      <DropdownMenuItem disabled={!canSlice || busy} onSelect={onDownload}>
-        <Download />{t('slicer.plate.downloadGcode')}
-      </DropdownMenuItem>
-      <DropdownMenuItem disabled={!canSave || busy} onSelect={onSaveStl}>
-        <Save />{t('slicer.plate.saveStl')}
-      </DropdownMenuItem>
-      {#if onAutoSlice}
-        <DropdownMenuSeparator />
-        <DropdownMenuCheckboxItem
-          checked={autoSlice}
-          onCheckedChange={onAutoSlice}
-          closeOnSelect={false}
-          data-part="auto-slice"
-          >{t('slicer.plate.autoSlice')}</DropdownMenuCheckboxItem
-        >
+<!-- The retry of a queue check wraps below Print when the row is short of
+     room, as on a phone, rather than running off the screen. -->
+<div
+  class="flex min-w-0 flex-wrap items-stretch justify-end gap-px"
+  data-part="print-button"
+>
+  <!-- Print and its menu stay together. -->
+  <div class="flex items-stretch gap-px">
+    <Button
+      size="field"
+      pending={busy}
+      disabled={decision.block !== undefined}
+      aria-describedby={decision.block === undefined ? undefined : describedBy}
+      onclick={onPrint}
+    >
+      {#if !busy}
+        {#if decision.action === 'queue'}<ListPlus
+            aria-hidden="true"
+          />{:else}<Play aria-hidden="true" />{/if}
       {/if}
-    </DropdownMenuContent>
-  </DropdownMenu>
+      {label}
+      {#if estimate !== undefined && !busy}
+        <span class="font-mono text-xs font-normal">
+          <span class="sr-only">{t('slicer.plate.estimate')}</span>
+          {formatDuration(estimate)}
+        </span>
+      {/if}
+    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            size="icon-lg"
+            label={t('slicer.plate.printOptions')}><ChevronDown /></Button
+          >
+        {/snippet}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={!canSlice || busy} onSelect={onSliceOnly}>
+          <Layers />{t('slicer.plate.sliceOnly')}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!canSlice || busy} onSelect={onDownload}>
+          <Download />{t('slicer.plate.downloadGcode')}
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={!canSave || busy} onSelect={onSaveStl}>
+          <Save />{t('slicer.plate.saveStl')}
+        </DropdownMenuItem>
+        {#if onAutoSlice}
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={autoSlice}
+            onCheckedChange={onAutoSlice}
+            closeOnSelect={false}
+            data-part="auto-slice"
+            >{t('slicer.plate.autoSlice')}</DropdownMenuCheckboxItem
+          >
+        {/if}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  </div>
   {#if canRecheckQueue(decision.block) && onCheckQueue}
     <Button
       size="field"

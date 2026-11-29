@@ -64,3 +64,7 @@
   args={{ plate: painting, brush: new PaintBrush() }}
 />
 <Story name="Painting the seam" args={{ plate: painting, brush: seam }} />
+<Story
+  name="On a phone"
+  args={{ plate: full, brush: new PaintBrush(), narrow: true }}
+/>
