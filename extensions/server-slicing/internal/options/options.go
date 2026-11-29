@@ -313,16 +313,24 @@ func CanonicalOverride(key, value string) (string, error) {
 		return "", fmt.Errorf("%w: %s is a setting this module does not let a job change", ErrSetting, key)
 	case len(value) > maxOverrideBytes:
 		return "", fmt.Errorf("%w: the value of %s is longer than %d bytes", ErrSetting, key, maxOverrideBytes)
-	case strings.ContainsFunc(value, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '=' }):
-		return "", fmt.Errorf("%w: the value of %s holds a space, a control character or =", ErrSetting, key)
+	case strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r == 0x7f || r == '=' }):
+		return "", fmt.Errorf("%w: the value of %s holds a control character or =", ErrSetting, key)
 	}
 
 	items := []string{value}
 	if option.Vector {
+		// PrusaSlicer reads a list with spaces around its items, as 1, 0.
 		items = strings.Split(value, ",")
+		for i, item := range items {
+			items[i] = strings.Trim(item, " ")
+		}
 	}
 
 	for i, item := range items {
+		if strings.Contains(item, " ") {
+			return "", fmt.Errorf("%w: the value of %s holds a space", ErrSetting, key)
+		}
+
 		if option.Nullable && item == "nil" {
 			continue
 		}

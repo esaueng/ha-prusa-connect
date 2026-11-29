@@ -115,7 +115,9 @@ func TestCheckOverrideHoldsAJobsSettingToItsDefinition(t *testing.T) {
 		{"a new line before a number", "perimeters", "\n3", "control character"},
 		{"a new line after a number", "perimeters", "3\nstart_gcode = M104", "control character"},
 		{"a carriage return", "perimeters", "3\r", "control character"},
-		{"a space", "temperature", "215, 220", "space"},
+		{"a space inside a number", "temperature", "21 5", "space"},
+		{"a space around a number", "perimeters", " 3", "space"},
+		{"a tab in a list", "temperature", "215,\t220", "control character"},
 		{"an equals sign", "fill_pattern", "gyroid=1", "="},
 	}
 
@@ -147,6 +149,8 @@ func TestAnOverrideIsWrittenAsPrusaSlicerWritesIt(t *testing.T) {
 		{"first_layer_height", "75%", "75%"},
 		{"first_layer_height", "0.30", "0.3"},
 		{"temperature", "215,0220", "215,220"},
+		{"cooling", "1, 0", "1,0"},
+		{"temperature", " 215 , 220 ", "215,220"},
 		{"filament_retract_length", "nil", "nil"},
 		{"fill_pattern", "gyroid", "gyroid"},
 	}
