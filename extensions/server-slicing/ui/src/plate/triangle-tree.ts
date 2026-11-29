@@ -81,15 +81,11 @@ export const buildTree = (geometry: BufferGeometry): TriangleTree => {
   const count = new Uint32Array(most);
   let nodes = 0;
 
-  const boxOf = (node: number, start: number, end: number): void => {
-    let [x0, y0, z0, x1, y1, z1] = [
-      Infinity,
-      Infinity,
-      Infinity,
-      -Infinity,
-      -Infinity,
-      -Infinity,
-    ];
+  // A leaf's box is read from its triangles' corners, once for each
+  // triangle. A branch's is the union of its children's, worked out after.
+  const leafBox = (node: number, start: number, end: number): void => {
+    let [x0, y0, z0] = [Infinity, Infinity, Infinity];
+    let [x1, y1, z1] = [-Infinity, -Infinity, -Infinity];
     for (let at = start; at < end; at += 1) {
       const t = order[at] ?? 0;
       for (let k = 0; k < 9; k += 3) {
@@ -113,27 +109,33 @@ export const buildTree = (geometry: BufferGeometry): TriangleTree => {
   pending.push([root, 0, triangles]);
   while (pending.length > 0) {
     const [node, start, end] = pending.pop() ?? [0, 0, 0];
-    boxOf(node, start, end);
     if (end - start <= LEAF) {
+      leafBox(node, start, end);
       offset[node] = start;
       count[node] = end - start;
       continue;
     }
     // The box of the centres, and its longest side.
-    const lo = [Infinity, Infinity, Infinity];
-    const hi = [-Infinity, -Infinity, -Infinity];
+    let [lx, ly, lz] = [Infinity, Infinity, Infinity];
+    let [hx, hy, hz] = [-Infinity, -Infinity, -Infinity];
     for (let at = start; at < end; at += 1) {
-      const t = order[at] ?? 0;
-      for (let axis = 0; axis < 3; axis += 1) {
-        const c = centres[t * 3 + axis] ?? 0;
-        if (c < (lo[axis] ?? 0)) lo[axis] = c;
-        if (c > (hi[axis] ?? 0)) hi[axis] = c;
-      }
+      const t = (order[at] ?? 0) * 3;
+      const x = centres[t] ?? 0;
+      const y = centres[t + 1] ?? 0;
+      const z = centres[t + 2] ?? 0;
+      if (x < lx) lx = x;
+      if (y < ly) ly = y;
+      if (z < lz) lz = z;
+      if (x > hx) hx = x;
+      if (y > hy) hy = y;
+      if (z > hz) hz = z;
     }
+    const sides = [hx - lx, hy - ly, hz - lz];
     let axis = 0;
     for (let a = 1; a < 3; a += 1)
-      if ((hi[a] ?? 0) - (lo[a] ?? 0) > (hi[axis] ?? 0) - (lo[axis] ?? 0))
-        axis = a;
+      if ((sides[a] ?? 0) > (sides[axis] ?? 0)) axis = a;
+    const lo = [lx, ly, lz];
+    const hi = [hx, hy, hz];
     const split = ((lo[axis] ?? 0) + (hi[axis] ?? 0)) / 2;
     let middle = start;
     for (let at = start; at < end; at += 1) {
@@ -152,6 +154,21 @@ export const buildTree = (geometry: BufferGeometry): TriangleTree => {
     second[node] = right;
     count[node] = 0;
     pending.push([right, middle, end], [left, start, middle]);
+  }
+
+  // A child is always numbered after its parent, so walking back from the
+  // last node meets both children of a branch before the branch.
+  for (let node = nodes - 1; node >= 0; node -= 1) {
+    if ((second[node] ?? 0) === 0) continue;
+    const a = (offset[node] ?? 0) * 6;
+    const b = (second[node] ?? 0) * 6;
+    for (let k = 0; k < 3; k += 1) {
+      bounds[node * 6 + k] = Math.min(bounds[a + k] ?? 0, bounds[b + k] ?? 0);
+      bounds[node * 6 + 3 + k] = Math.max(
+        bounds[a + 3 + k] ?? 0,
+        bounds[b + 3 + k] ?? 0,
+      );
+    }
   }
 
   return {
