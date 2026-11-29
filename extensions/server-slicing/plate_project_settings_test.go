@@ -16,6 +16,69 @@ import (
 	"github.com/prusa3d/server-slicing/internal/jobs"
 )
 
+func TestTheRealSlicerFailsTheJobWhenItLeavesAnObjectOffTheBed(t *testing.T) {
+	binary := os.Getenv("SLICER_BINARY")
+	if os.Getenv("SLICER_INTEGRATION") != "1" || binary == "" {
+		t.Skip("set SLICER_INTEGRATION=1 and SLICER_BINARY to a PrusaSlicer 2 executable to run it")
+	}
+
+	config, err := json.Marshal(map[string]any{
+		"local_binaries": []string{binary}, "github_releases": false,
+		"stl_profiles": map[string]string{"plate": slicerDefaults(t, binary)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
+	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
+
+	cube := fixture.Box{Max: [3]float64{20, 20, 10}}
+	near := fixture.Object{Name: `x{"name":y`, Solid: []fixture.Box{cube}, At: [2]float64{20, 20}}
+	far := fixture.Object{Name: "Far", Solid: []fixture.Box{cube}, At: [2]float64{150, 300}}
+	r.host.Put("near.3mf", plateBytes(t, fixture.Plate{Objects: []fixture.Object{near}}))
+	r.host.Put("both.3mf", plateBytes(t, fixture.Plate{Objects: []fixture.Object{near, far}}))
+
+	for _, format := range []string{"gcode", "bgcode"} {
+		t.Run(format, func(t *testing.T) {
+			for _, path := range []string{"near.3mf", "both.3mf"} {
+				var job jobs.Job
+				request := `{"source":{"storage":"shelf","path":"` + path +
+					`"},"profile":"plate","format":"` + format + `"}`
+				status := r.as(t, alice, http.MethodPost, "/jobs", []byte(request), &job)
+				if status != http.StatusAccepted {
+					t.Fatalf("the job for %s answered %d", path, status)
+				}
+
+				done := r.waitJob(t, job.ID)
+				if path == "near.3mf" {
+					if done.State != jobs.Done || done.Result.Format != job.Format {
+						t.Fatalf(
+							"the job for %s ended as %s %+v, result %+v",
+							path,
+							done.State,
+							done.Error,
+							done.Result,
+						)
+					}
+
+					continue
+				}
+
+				if done.State != jobs.Failed || done.Error == nil || done.Error.Code != jobs.CodeSelection ||
+					!strings.Contains(done.Error.Message, "labels 1 of the project's 2 objects") {
+					t.Fatalf(
+						"the job for %s ended as %s %+v, and it fails on 1 label of 2",
+						path,
+						done.State,
+						done.Error,
+					)
+				}
+			}
+		})
+	}
+}
+
 // A project that carries its own print settings, custom G-code and bed is
 // sliced with a saved profile that leaves the nozzle temperature out. The
 // G-code takes nothing from the project: not its temperature, not its

@@ -114,9 +114,11 @@ func (c *configState) metadata(entry Setting, kind string) error {
 
 	switch kind {
 	case "object":
-		object.metadata = append(object.metadata, entry)
+		if entry.Key != "" {
+			object.metadata = append(object.metadata, entry)
+		}
 	case "volume":
-		if c.volume >= 0 && c.volume < len(object.volumes) {
+		if entry.Key != "" && c.volume >= 0 && c.volume < len(object.volumes) {
 			object.volumes[c.volume].metadata = append(object.volumes[c.volume].metadata, entry)
 		}
 	default:

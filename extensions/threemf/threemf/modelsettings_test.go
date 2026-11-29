@@ -11,12 +11,14 @@ import (
 )
 
 const modelConfigWithSettings = `<?xml version="1.0" encoding="UTF-8"?>
-<config>
+<config xmlns:x="urn:example">
  <object id="1" instances_count="1">
   <metadata type="object" key="name" value="Bracket"/>
   <metadata type="object" key="fill_density" value="40%"/>
+  <metadata type="object" x:key="perimeters" x:value="8"/>
   <volume firstid="0" lastid="11">
    <metadata type="volume" key="name" value="Bracket"/>
+   <metadata type="volume" key="" value="ignored"/>
    <metadata type="volume" key="volume_type" value="ModelPart"/>
    <metadata type="volume" key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>
    <metadata type="volume" key="source_offset_x" value="5"/>

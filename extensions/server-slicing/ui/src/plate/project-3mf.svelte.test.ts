@@ -403,6 +403,7 @@ describe('the order of an object’s volumes', () => {
     // the insert too.
     const source = await withConfigOrder(
       await writeProject(orderedObjects(box)),
+      [0, 2, 1],
     );
     const plate = new Plate(() => bed);
     plate.add(
@@ -436,13 +437,53 @@ describe('the order of an object’s volumes', () => {
         fetch(new URL('./testdata/plate-config-order.3mf', import.meta.url)),
     );
   });
+
+  it('preserves reversed config order for an object made entirely of solids', async () => {
+    const source = await withConfigOrder(
+      await writeProject([
+        {
+          name: 'Pair',
+          transform: new Matrix4().makeTranslation(100, 100, 0),
+          settings: {},
+          volumes: [
+            {
+              name: 'Left',
+              type: 'ModelPart',
+              geometry: box(0, 10),
+              settings: {},
+            },
+            {
+              name: 'Right',
+              type: 'ModelPart',
+              geometry: box(10, 20),
+              settings: {},
+            },
+          ],
+        },
+      ]),
+      [1, 0],
+    );
+    const plate = new Plate(() => bed);
+    plate.add(
+      await readMeshFile(new File([source], 'solids.3mf')),
+      'solids.3mf',
+    );
+
+    expect(await namesOf(await makeProject(plate.parts))).toEqual([
+      ['Right', 'ModelPart'],
+      ['Left', 'ModelPart'],
+    ]);
+  });
 });
 
 /**
- * The project with its first object's second and third <volume> elements
- * swapped in the model config, their triangles left where they are.
+ * Reorders the volumes of a single object in its model config. The triangle
+ * order stays the same.
  */
-const withConfigOrder = async (project: Blob): Promise<Blob> => {
+const withConfigOrder = async (
+  project: Blob,
+  order: readonly number[],
+): Promise<Blob> => {
   const archive = new ThreeMFArchive(
     new Uint8Array(await project.arrayBuffer()),
   );
@@ -457,11 +498,11 @@ const withConfigOrder = async (project: Blob): Promise<Blob> => {
     if (!bytes) throw new Error(`the project has no ${name}`);
     let text = new TextDecoder().decode(bytes);
     if (name === 'Metadata/Slic3r_PE_model.config') {
-      const parts = text.split(/(?= {2}<volume )/u);
-      const [head, base, cut, insert] = parts;
-      const last = insert?.split(' </object>');
-      if (!head || !base || !cut || !last?.[0]) throw new Error('no volumes');
-      text = `${head}${base}${last[0]}${cut} </object>${last.slice(1).join(' </object>')}`;
+      const volumes = text.match(/ {2}<volume [\s\S]*? {2}<\/volume>\n/gu);
+      if (volumes?.length !== order.length)
+        throw new Error('unexpected number of volumes');
+      const reordered = order.map((index) => volumes[index] ?? '').join('');
+      text = text.replace(volumes.join(''), reordered);
     }
     entries.push({ name, data: text });
   }

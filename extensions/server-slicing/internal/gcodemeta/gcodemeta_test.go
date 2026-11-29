@@ -151,10 +151,6 @@ func TestAFileWithNothingInItReadsAsEmpty(t *testing.T) {
 	}
 }
 
-// PrusaSlicer writes an object's name into objects_info as it is, so a name
-// with a quote or a backslash makes the value no JSON. The copies are still
-// counted, and a text file with no objects_info is counted by its M486 S
-// numbers.
 func TestTheLabelsAreCountedWhateverTheNames(t *testing.T) {
 	t.Parallel()
 
@@ -164,11 +160,12 @@ func TestTheLabelsAreCountedWhateverTheNames(t *testing.T) {
 		want int
 	}{
 		{"objects_info that reads", "; objects_info = " + objectsInfo + "\n", 2},
+		{"empty objects_info", "M486 S0\n; objects_info = {\"objects\":[]}\n", 0},
 		{
-			"a name with a quote and a backslash",
-			`; objects_info = {"objects":[{"name":"Bra"cket\q","polygon":[[1,1]]},` +
-				`{"name":"prepared_1","polygon":[[2,2]]}]}` + "\n",
-			2,
+			"an unescaped name",
+			"M486 S0\nM486 S-1\nM486 S00\nM486 S0; label\n" +
+				`; objects_info = {"objects":[{"name":"x{"name":y","polygon":[[1,1]]}]}` + "\n",
+			1,
 		},
 		{"M486 numbers alone", "G28\nM486 S0\nM486 ABracket\nM486 S-1\nM486 S1\nM486 S-1\nM486 S0\nM486 S-1\n", 2},
 		{"no labels", "G28\nG1 X10\n", 0},
@@ -183,5 +180,26 @@ func TestTheLabelsAreCountedWhateverTheNames(t *testing.T) {
 				t.Fatalf("Read = %d labels, %v, and the file labels %d", meta.Labels, err, c.want)
 			}
 		})
+	}
+}
+
+func TestABinaryFileCountsLabelsAcrossGCodeBlocks(t *testing.T) {
+	t.Parallel()
+
+	var file bytes.Buffer
+
+	file.WriteString("GCDE")
+	_ = binary.Write(&file, binary.LittleEndian, uint32(1))
+	_ = binary.Write(&file, binary.LittleEndian, uint16(1))
+
+	ini := []byte{0, 0}
+	first := "M486 S0\nM486 S-1\nM486 "
+	last := "S2\n; M486 S3\nM486 S0\nM486 S-1\n"
+	file.Write(block(1, 0, ini, []byte(first), len(first)))
+	file.Write(block(1, 1, ini, deflated(last), len(last)))
+
+	meta, err := gcodemeta.Read(write(t, "part.bgcode", file.Bytes()))
+	if err != nil || meta.Labels != 2 {
+		t.Fatalf("Read = %d labels, %v, and the file labels 2", meta.Labels, err)
 	}
 }
