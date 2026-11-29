@@ -156,7 +156,7 @@ describe('the workspace’s Preview', () => {
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await page.getByRole('menuitem', { name: 'Download G-code' }).click();
-    await expect.poll(() => api.submit.mock.calls.length).toBe(2);
+    await expect.poll(() => api.submit).toHaveBeenCalledTimes(2);
     // The warning goes only because the job on show is the new one.
     await expect
       .element(page.getByRole('button', { name: 'Slice again' }))
