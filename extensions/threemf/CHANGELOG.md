@@ -9,6 +9,7 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - `ModelSettings` reads the settings a PrusaSlicer 2 project gives each object and each part of an object, from every entry PrusaSlicer takes for its model config. A caller checks them before the slicer runs, because PrusaSlicer stops reading a project at a setting it does not know.
+- `GeometryOnly` writes a copy of a project that holds its models and `Slic3r_PE_model.config` alone. The project's print settings, bed, custom G-code and layer ranges are left out, for a slicer that takes its settings from elsewhere.
 
 ## 0.1.13 - 2026-11-21
 
