@@ -50,35 +50,53 @@ export const crc32 = (bytes: Uint8Array): number => {
   return (crc ^ 0xffffffff) >>> 0;
 };
 
+/** The compressed bytes given to the inflater at a time. */
+export const INFLATE_SLICE = 128;
+
 /**
- * Inflates a block into exactly `size` bytes. The output is read as it comes
- * and the read stops at the first byte past `size`, so a block that claims
- * a small size cannot make the page hold a large one.
+ * Inflates a block into exactly `size` bytes. The compressed bytes go in
+ * INFLATE_SLICE at a time, and the next slice waits until the output of the
+ * last one is read. Deflate expands a byte at most about 1032 times, so no
+ * single burst of output passes about 132 KB, and the read stops at the first
+ * byte past `size`: a block that names a small size cannot make the page hold
+ * a large one. `chunk` hears the size of each piece of output, for a test.
  */
-const inflate = async (
+export const inflate = async (
   data: Uint8Array<ArrayBuffer>,
   size: number,
+  chunk?: (bytes: number) => void,
 ): Promise<Uint8Array> => {
   // libbgcode writes deflate with the zlib header, which is what the
   // platform calls 'deflate'.
-  const reader = new Blob([data])
-    .stream()
-    .pipeThrough(new DecompressionStream('deflate'))
-    .getReader();
+  const stream = new DecompressionStream('deflate');
+  const writer = stream.writable.getWriter();
+  const reader = stream.readable.getReader();
+  let stopped = false;
+  // A function, so each slice reads the flag anew.
+  const going = (): boolean => !stopped;
+  const feeding = (async () => {
+    for (let at = 0; at < data.length && going(); at += INFLATE_SLICE)
+      await writer.write(data.subarray(at, at + INFLATE_SLICE));
+    if (going()) await writer.close();
+  })();
+  // A failure of the feed shows on the read side too.
+  feeding.catch(() => undefined);
   const out = new Uint8Array(size);
   let written = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (written + value.byteLength > size) {
-        void reader.cancel().catch(() => undefined);
+      chunk?.(value.byteLength);
+      if (written + value.byteLength > size)
         throw new BgcodeError('A deflate block holds more than its size');
-      }
       out.set(value, written);
       written += value.byteLength;
     }
   } catch (error) {
+    stopped = true;
+    void reader.cancel().catch(() => undefined);
+    void writer.abort().catch(() => undefined);
     if (error instanceof BgcodeError) throw error;
     throw new BgcodeError('A deflate block is damaged');
   }

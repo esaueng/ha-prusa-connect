@@ -17,8 +17,9 @@ export class HeatshrinkError extends Error {
 
 /**
  * Unpacks `input` into exactly `size` bytes. A block's header says its
- * unpacked size, so the decoder stops there and ignores the padding bits at
- * the end of the stream.
+ * unpacked size. The output must end there: a back reference that runs past
+ * it, or bytes left after it, are refused. Only the padding bits at the end
+ * of the last byte are ignored.
  */
 export const unheatshrink = (
   input: Uint8Array,
@@ -54,7 +55,12 @@ export const unheatshrink = (
     }
     const distance = bits(window) + 1;
     const count = bits(lookahead) + 1;
-    for (let at = 0; at < count && written < size; at += 1) {
+    // A reference that runs past the size is data past it, not padding.
+    if (written + count > size)
+      throw new HeatshrinkError(
+        'The heatshrink stream holds more than its size',
+      );
+    for (let at = 0; at < count; at += 1) {
       out[written] = written >= distance ? (out[written - distance] ?? 0) : 0;
       written += 1;
     }

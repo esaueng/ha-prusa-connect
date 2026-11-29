@@ -1,7 +1,13 @@
 // The parts of the binary G-code reader, each against bytes built in the test.
 import { describe, expect, it } from 'vitest';
 
-import { BgcodeError, BgcodeReader, crc32 } from './bgcode';
+import {
+  BgcodeError,
+  BgcodeReader,
+  crc32,
+  inflate,
+  INFLATE_SLICE,
+} from './bgcode';
 import { fixtureBytes } from './fixtures';
 import { HeatshrinkError, unheatshrink } from './heatshrink';
 import { MeatPack } from './meatpack';
@@ -54,6 +60,21 @@ describe('heatshrink', () => {
     expect(() => unheatshrink(packed, 2, 11, 4)).toThrow(HeatshrinkError);
     expect(new TextDecoder().decode(unheatshrink(packed, 3, 11, 4))).toBe(
       'abc',
+    );
+  });
+
+  it('refuses a back reference that runs past the size', () => {
+    // A, then five back from one: AAAAA, where the block names 2 bytes.
+    const packed = bitsOf([
+      [1, 1],
+      [0x41, 8],
+      [0, 1],
+      [0, 11],
+      [3, 4],
+    ]);
+    expect(() => unheatshrink(packed, 2, 11, 4)).toThrow(HeatshrinkError);
+    expect(new TextDecoder().decode(unheatshrink(packed, 5, 11, 4))).toBe(
+      'AAAAA',
     );
   });
 
@@ -194,6 +215,21 @@ describe('the binary G-code reader', () => {
       });
       await expect(reader.push(damaged)).rejects.toThrow(reason);
     }
+  });
+
+  it('never lets one burst of deflate output grow past a slice’s worth', async () => {
+    // 4,086 bytes or so that inflate to 4 MiB, in a block that names 10.
+    const packed = await deflated(new Uint8Array(4 * 1024 * 1024));
+    const pieces: number[] = [];
+    await expect(
+      inflate(Uint8Array.from(packed), 10, (bytes) => pieces.push(bytes)),
+    ).rejects.toThrow(/more than its size/u);
+    // Deflate expands a byte at most about 1032 times.
+    const burst = INFLATE_SLICE * 1032;
+    expect(Math.max(...pieces)).toBeLessThanOrEqual(burst);
+    expect(pieces.reduce((sum, piece) => sum + piece, 0)).toBeLessThanOrEqual(
+      10 + burst,
+    );
   });
 
   it('stops inflating at the size a block names', async () => {
