@@ -134,6 +134,40 @@ describe('the workspace’s Preview', () => {
     await expect.element(mode('Preview')).not.toHaveAccessibleDescription();
   });
 
+  it('shows the new slice when a download slices a changed plate again', async () => {
+    const { api, props } = workspace();
+    // The download saves a file through a link; the test keeps the page.
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
+      () => undefined,
+    );
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await sliceOnly();
+    await expect.element(status()).toMatchTextContent('10 layers');
+    await mode('Prepare').click();
+    await userEvent.keyboard('r');
+    await mode('Preview').click();
+    await expect
+      .element(page.getByRole('button', { name: 'Slice again' }))
+      .toBeVisible();
+
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Download G-code' }).click();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(2);
+    // The warning goes only because the job on show is the new one.
+    await expect
+      .element(page.getByRole('button', { name: 'Slice again' }))
+      .not.toBeInTheDocument();
+    expect(api.open).toHaveBeenCalledTimes(2);
+    await expect
+      .element(page.getByRole('slider', { name: 'Top layer' }))
+      .toBeVisible();
+    vi.restoreAllMocks();
+  });
+
   it('reads the slice once, however often the switch is pressed', async () => {
     const { api, props } = workspace();
     await page.viewport(1440, 900);

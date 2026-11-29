@@ -116,6 +116,8 @@
     ),
   );
   let view = $state<WorkspaceView>('prepare');
+  /** The plate the job on show in Preview was sliced from, by its signature. */
+  let shown = $state<string>();
   let root = $state<HTMLElement>();
   let scene = $state.raw<PlateScene>();
   let webglFailed = $state(false);
@@ -261,15 +263,19 @@
     return { ...fault, title, detail: fault.detail ?? fault.title };
   });
   const canSlice = $derived(plateBlockOf(readiness) === undefined);
-  // The last slice stays viewable after the plate changes, marked out of date.
+  // A slice stays viewable after the plate changes, marked out of date. In
+  // Preview that is the job on show; in Prepare, the one Preview would open.
   const stale = $derived(
-    flow.latest !== undefined && flow.latest.signature !== signature,
+    view === 'preview'
+      ? shown !== signature
+      : flow.latest !== undefined && flow.latest.signature !== signature,
   );
   const showPreview = (): void => {
-    const job = flow.latest?.job;
-    if (!job) return;
+    const latest = flow.latest;
+    if (!latest) return;
     view = 'preview';
-    void preview.open(job);
+    shown = latest.signature;
+    void preview.open(latest.job);
   };
   const selectedName = $derived(
     plate.selection.length === 1 ? plate.selection[0]?.name : undefined,
@@ -548,6 +554,8 @@
     if (!canSlice) return;
     const file = await flow.download(input());
     if (!file) return;
+    // A download of a changed plate slices it again; Preview shows that slice.
+    if (view === 'preview') showPreview();
     const href = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = href;
