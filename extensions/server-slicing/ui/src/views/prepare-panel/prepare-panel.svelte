@@ -1356,9 +1356,10 @@
           >
         </div>
       {/if}
-      <!-- On a phone the printer, the settings and Print stay on one line,
-           and the STEP tolerance before them takes a line of its own. -->
-      <div class="flex min-w-0 items-center gap-1 @max-xl/plate:flex-nowrap">
+      <!-- The printer, the settings and Print wrap when the row is short of
+           room, as on a phone, rather than running off the screen. The STEP
+           tolerance before them takes a line of its own. -->
+      <div class="flex min-w-0 flex-wrap items-center justify-end gap-1">
         <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
         {#key loadKey}
           <SettingsToggle

@@ -7,6 +7,7 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import type { Job } from '../../api';
+import { PRINTER_KEY } from '../../plate/print-settings';
 import { expectNoViolations } from '../../test/axe';
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
@@ -244,11 +245,8 @@ describe('the build plate on a phone', () => {
     await expect.element(more).toHaveFocus();
   });
 
-  it('keeps every control of the tool row on the screen, the STEP tolerance too', async () => {
-    const step = await loadFixture('block-and-peg-inch.step');
-    await open(390, 780, { read: () => Promise.resolve(step) });
-    const tolerance = page.getByLabelText('STEP mesh (mm)', { exact: true });
-    await expect.element(tolerance).toBeVisible();
+  /** Every button and field of the tool row lies inside the window. */
+  const rowOnScreen = (): void => {
     const width = document.documentElement.clientWidth;
     const toolbar = page.getByTestId('plate-toolbar').element();
     for (const control of toolbar.querySelectorAll<HTMLElement>(
@@ -261,7 +259,47 @@ describe('the build plate on a phone', () => {
         control.outerHTML.slice(0, 100),
       ).toEqual([true, true]);
     }
+  };
+
+  it('keeps every control of the tool row on the screen, the STEP tolerance too', async () => {
+    const step = await loadFixture('block-and-peg-inch.step');
+    await open(390, 780, { read: () => Promise.resolve(step) });
+    const tolerance = page.getByLabelText('STEP mesh (mm)', { exact: true });
+    await expect.element(tolerance).toBeVisible();
+    rowOnScreen();
   });
+
+  for (const width of [390, 760])
+    it(`keeps the queue check's retry on the screen beside a STEP file, ${String(width)} px wide`, async () => {
+      const step = await loadFixture('block-and-peg-inch.step');
+      const api = {
+        ...testPrepare,
+        ownPresets: new OwnPresetServer(),
+        read: () => Promise.resolve(step),
+        checkQueue: () => Promise.resolve('queueUnavailable' as const),
+      } satisfies PrepareApi;
+      await page.viewport(width, 780);
+      // A printer that is printing, so the plate goes to its queue.
+      const remember = memory();
+      remember.write(PRINTER_KEY, charlie.id);
+      await render(PreparePanel, {
+        props: {
+          api,
+          hasSlicer: true,
+          devices: [charlie, henry, xl],
+          remember,
+          source: 'local:parts/block-and-peg-inch.step',
+          t,
+        },
+      });
+      await expect
+        .element(page.getByLabelText('STEP mesh (mm)', { exact: true }))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole('button', { name: 'Retry queue check' }))
+        .toBeVisible();
+      rowOnScreen();
+    });
 
   it('shows the Simple settings alone, and says why', async () => {
     const remember = memory();
