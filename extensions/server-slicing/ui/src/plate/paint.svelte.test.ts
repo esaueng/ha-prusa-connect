@@ -18,7 +18,6 @@ import {
   type PaintState,
 } from './paint-codec';
 import { PaintSelector, paintMeshOf } from './paint-selector';
-import { reorderPaint } from './paint';
 
 interface Strokes {
   readonly layers: readonly {
@@ -244,29 +243,6 @@ describe('the support and seam painting of PrusaSlicer', () => {
       ).toBe(text);
   });
 
-  it('keeps a split of one or three sides exactly when the corners change order', () => {
-    // A split of one side on side 0, and of three sides, with leaves of
-    // both states: the same triangles in either order of corners.
-    for (const text of ['481', '405', '84483']) {
-      const node = decodePaint(text);
-      expect(node, text).toBeDefined();
-      const back = reorderPaint(reorderPaint(text, [0, 2, 1]) ?? '', [0, 2, 1]);
-      expect(back).toBe(text);
-    }
-    // Side 0 of corners 0, 1, 2 is the side across from corner 0, which
-    // stays corner 0 when 1 and 2 swap.
-    expect(reorderPaint('481', [0, 2, 1])).toBe('841');
-  });
-
-  it('maps a split of two sides only where the order leaves its painting', () => {
-    // Two sides split, keeping side 1: a corner triangle of state 1 and a
-    // four-sided rest cut by a diagonal. With the rest of one state the
-    // result is exact: the corner keeps its state and the rest its own.
-    expect(reorderPaint('4886', [0, 2, 1])).toBe('488A');
-    // A rest of two states has no exact subdivision in the other order.
-    expect(reorderPaint('4486', [0, 2, 1])).toBeUndefined();
-  });
-
   it('reads what the server takes: no bound on the depth, and 1,398,101 digits', () => {
     // A triangle split on three sides at every level down to depth 10 is
     // 1,398,101 digits, a painting PrusaSlicer 2.9.6 saves again as it read
@@ -297,105 +273,6 @@ describe('the support and seam painting of PrusaSlicer', () => {
     expect(
       encodePaint(decodePaint(deep) ?? { sides: 0, side: 0, state: 0 }),
     ).toBe(deep);
-  });
-
-  it('rewrites a mirrored painting exactly, or not at all', () => {
-    // Dabs of a 0.3 mm brush along a triangle 0.05 mm wide, whose splits
-    // are of two sides, and over a wide one, whose splits are of three. A
-    // mirror writes the corners as 0, 2, 1. The painting is then the same
-    // leaves on the same places, or it is refused: never a painting that
-    // lost or grew a leaf.
-    const triangle = (wide: number, swapped: boolean) =>
-      new BufferGeometry().setAttribute(
-        'position',
-        new Float32BufferAttribute(
-          swapped
-            ? [0, 0, 0, 0, wide, 0, 100, 0, 0]
-            : [0, 0, 0, 100, 0, 0, 0, wide, 0],
-          3,
-        ),
-      );
-    const leavesOf = (paint: string, wide: number, swapped: boolean) => {
-      const out: string[] = [];
-      let area = 0;
-      new PaintSelector(
-        paintMeshOf(triangle(wide, swapped)),
-        new Map([[0, paint]]),
-      ).leaves((_facet, state, p) => {
-        const corners = [0, 3, 6]
-          .map((k) =>
-            [p[k], p[k + 1]].map((value) => (value ?? 0).toFixed(6)).join(' '),
-          )
-          .sort();
-        out.push(`${String(state)}:${corners.join(',')}`);
-        const ux = (p[3] ?? 0) - (p[0] ?? 0);
-        const uy = (p[4] ?? 0) - (p[1] ?? 0);
-        const vx = (p[6] ?? 0) - (p[0] ?? 0);
-        const vy = (p[7] ?? 0) - (p[1] ?? 0);
-        area += Math.abs(ux * vy - uy * vx) / 2;
-      });
-      return { leaves: out.sort(), area };
-    };
-    let exact = 0;
-    let refused = 0;
-    for (const wide of [0.05, 100])
-      for (let x = 2; x < 100; x += 4)
-        for (const across of [0.25, 0.5, 0.75]) {
-          const y = wide * across * (1 - x / 100);
-          const selector = new PaintSelector(
-            paintMeshOf(triangle(wide, false)),
-          );
-          selector.selectPatch(
-            0,
-            {
-              kind: 'sphere',
-              center: [x, y, 0],
-              source: [x, y, 10],
-              radius: wide < 1 ? 0.3 : 6,
-            },
-            PAINT_STATES.enforce,
-          );
-          const text = selector.serialize().get(0);
-          if (text === undefined) continue;
-          const moved = reorderPaint(text, [0, 2, 1]);
-          if (moved === undefined) {
-            refused += 1;
-            continue;
-          }
-          exact += 1;
-          const before = leavesOf(text, wide, false);
-          const after = leavesOf(moved, wide, true);
-          expect(after.leaves).toEqual(before.leaves);
-          expect(after.area).toBeCloseTo(before.area, 9);
-          expect(before.area).toBeGreaterThan(0);
-          // A mirror twice is no mirror.
-          expect(reorderPaint(moved, [0, 2, 1])).toBe(text);
-        }
-    expect(exact).toBeGreaterThan(0);
-    expect(refused).toBeGreaterThan(0);
-  });
-
-  it('rewrites a two-sided split whose rest is all one state, and refuses one painted two ways', () => {
-    const leaf = (state: number) => ({ sides: 0, side: 0, state });
-    const split = (rest: [number, number]) =>
-      encodePaint({
-        sides: 2,
-        side: 0,
-        state: 0,
-        children: [leaf(PAINT_STATES.enforce), leaf(rest[0]), leaf(rest[1])],
-      });
-    const even = split([PAINT_STATES.block, PAINT_STATES.block]);
-    const moved = reorderPaint(even, [0, 2, 1]);
-    expect(moved).toBeDefined();
-    const node = decodePaint(moved ?? '');
-    expect(node?.children?.map((child) => child.state)).toEqual([
-      PAINT_STATES.enforce,
-      PAINT_STATES.block,
-      PAINT_STATES.block,
-    ]);
-    expect(
-      reorderPaint(split([PAINT_STATES.block, PAINT_STATES.none]), [0, 2, 1]),
-    ).toBeUndefined();
   });
 
   it('finds neighbours within a volume, never across one that touches a side', () => {

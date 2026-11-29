@@ -342,7 +342,7 @@
   "slicer.prepare.damaged": "The file is damaged or is not a ZIP archive, so it cannot be a 3MF.",
   "slicer.prepare.drop": "Drop an STL, 3MF or STEP file onto the plate",
   "slicer.prepare.geometryOnly": "3MF imports each object with the modifiers, the object settings and the support and seam painting of a PrusaSlicer project. Its print settings, its colour painting and its plates are not imported.",
-  "slicer.prepare.paintMirrored": "Mirroring removed the support or seam painting of {count, plural, one {# object} other {# objects}}: the mirrored triangles split it in a way that cannot be kept exactly.",
+  "slicer.prepare.paintMirrored": "Mirroring removed the support or seam painting of {count, plural, one {# object} other {# objects}}. Paint it again on the plate.",
   "slicer.prepare.limit.expanded": "The 3MF archive expands to more than 64 MiB.",
   "slicer.prepare.limit.fileSize": "The file is larger than 20 MiB.",
   "slicer.prepare.limit.triangles": "The model has more than 300,000 triangles.",

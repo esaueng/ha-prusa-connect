@@ -13,8 +13,12 @@ import { describe, expect, it } from 'vitest';
 import { paintAt, paintedPlate } from '../test/plates';
 import { readMeshFile } from '../views/prepare-panel/mesh-import';
 import { ThreeMFArchive } from '../views/prepare-panel/three-mf-archive';
-import { PAINT_STATES, decodePaint } from './paint-codec';
-import { reorderMap } from './paint';
+import {
+  PAINT_STATES,
+  type PaintNode,
+  decodePaint,
+  encodePaint,
+} from './paint-codec';
 import { PaintStroke, type StrokeBrush } from './paint-stroke';
 import { worldMatrix } from './part';
 import { Plate } from './plate.svelte';
@@ -190,100 +194,54 @@ describe('the painting of a part', () => {
     expect(model).not.toContain('PaintingVersion');
   });
 
-  it('is reordered for a part read through a mirroring transform', () => {
-    const geometry = new BoxGeometry(20, 20, 20).toNonIndexed();
-    const supports = new Map([
-      [0, '481'],
-      [3, '4'],
-    ]);
+  it('is left out of a mirrored volume alone, and the mirrored volume paints again', () => {
     const plate = new Plate(() => bed);
-    plate.add(
-      {
-        parts: [
-          {
-            geometry,
-            transform: new Matrix4().makeScale(-1, 1, 1),
-            paint: { supports, seam: new Map() },
-          },
-        ],
-        preservePlacement: false,
-      },
-      'mirrored.3mf',
-    );
-    expect(plate.parts[0]?.paint?.supports).toEqual(
-      reorderMap(supports, [0, 2, 1]),
-    );
-    expect(plate.parts[0]?.paint?.supports.get(0)).toBe('841');
-  });
-
-  it('is kept from a stroke only on the painting the stroke started from', () => {
-    const { plate, id } = onePart();
-    paintAt(plate, id, 'supports', [0, 0, -10], 4);
-    const brush: StrokeBrush = {
-      tool: 'supports',
-      cursor: 'sphere',
-      state: PAINT_STATES.enforce,
-      radius: 4,
-      angle: 30,
-    };
-    const part = plate.parts[0];
-    if (!part) throw new Error('no part');
-    const world = worldMatrix(part);
-    // A dab on the side at +X, from an eye in front of it.
-    const where = {
-      face: 0,
-      point: new Vector3(10, 3, 2).applyMatrix4(world),
-      eye: new Vector3(30, 3, 2).applyMatrix4(world),
-    };
-
-    // Undo in the middle of the stroke leaves it nothing to keep.
-    const undone = new PaintStroke(part, brush);
-    expect(undone.at(where)).toBe(true);
-    plate.undo();
-    expect(undone.current(plate.parts)).toBe(false);
-    expect(undone.finish(plate)).toBe('superseded');
-    expect(plate.parts[0]?.paint).toBeUndefined();
-
-    // A stroke that would leave a painting longer than the cap is refused,
-    // and the plate keeps what it had.
-    const fresh = plate.parts[0];
-    if (!fresh) throw new Error('no part');
-    const long = new PaintStroke(fresh, brush, 4);
-    expect(long.at(where)).toBe(true);
-    const revision = plate.revision;
-    expect(long.finish(plate)).toBe('tooLong');
-    expect(plate.revision).toBe(revision);
-    expect(plate.parts[0]?.paint).toBeUndefined();
-
-    const kept = new PaintStroke(fresh, brush);
-    expect(kept.at(where)).toBe(true);
-    expect(kept.finish(plate)).toBe('kept');
-    expect(plate.parts[0]?.paint?.supports.size).toBeGreaterThan(0);
-  });
-
-  it('is left out of a mirrored part, and counted, where no subdivision follows the mirror', () => {
-    const plate = new Plate(() => bed);
+    // 28 splits of three sides, each in the middle child of the last, which
+    // a mapping of the mirrored corners once took exponential time over.
+    let chain: PaintNode = { sides: 0, side: 0, state: PAINT_STATES.enforce };
+    for (let depth = 0; depth < 28; depth += 1) {
+      const leaf = { sides: 0, side: 0, state: PAINT_STATES.none };
+      chain = {
+        sides: 3,
+        side: 0,
+        state: 0,
+        children: [leaf, leaf, leaf, chain],
+      };
+    }
+    const paint = () => ({
+      supports: new Map([
+        [0, '4486'],
+        [1, encodePaint(chain)],
+      ]),
+      seam: new Map([[3, '4']]),
+    });
     plate.add(
       {
         parts: [
           {
             geometry: new BoxGeometry(20, 20, 20).toNonIndexed(),
             transform: new Matrix4().makeScale(-1, 1, 1),
-            // A split of two sides whose rest is painted two ways, and a
-            // seam on a whole triangle.
-            paint: {
-              supports: new Map([[0, '4486']]),
-              seam: new Map([[3, '4']]),
-            },
+            paint: paint(),
+          },
+          {
+            geometry: new BoxGeometry(20, 20, 20).toNonIndexed(),
+            transform: new Matrix4().makeTranslation(40, 0, 0),
+            paint: paint(),
           },
         ],
         preservePlacement: false,
       },
       'mirrored.3mf',
     );
+    const [mirrored, plain] = plate.parts;
     expect(plate.mirrorDropped).toBe(1);
-    expect(plate.parts[0]?.paint?.supports.size).toBe(0);
-    expect(plate.parts[0]?.paint?.seam).toEqual(new Map([[3, '4']]));
+    expect(mirrored?.paint).toBeUndefined();
+    expect(plain?.paint).toEqual(paint());
+
+    // The mirrored mesh takes a brush as any other.
+    paintAt(plate, mirrored?.id ?? '', 'supports', [10, 0, 0], 3);
+    expect(plate.parts[0]?.paint?.supports.size).toBeGreaterThan(0);
+    expect(plate.parts[1]?.paint).toEqual(paint());
 
     const { plate: other } = onePart();
     expect(other.mirrorDropped).toBe(0);

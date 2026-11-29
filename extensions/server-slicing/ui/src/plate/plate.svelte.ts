@@ -21,7 +21,6 @@ import {
   painted,
   type PartPaint,
   type PaintTool,
-  reorderMap,
   withPaint,
 } from './paint';
 import { faceNormal, layFlatRotation } from './lay-flat';
@@ -138,25 +137,20 @@ const orderOf = (
 
 /** The name a project gives an object, or the file's when it gives none. */
 /**
- * The painting a read part brings, and whether some of it was left out. A
- * transform that mirrors writes each triangle's corners in another order, so
- * the painting is written again for that order. A tool's painting that no
- * subdivision in the new order covers exactly is left out whole.
+ * The painting a read volume brings, and whether it was left out. A
+ * transform that mirrors writes each triangle's corners in another order,
+ * which the painting does not follow, so a mirrored volume's painting is left
+ * out, both tools. Each volume is read with its own transform, so one
+ * mirrored volume costs no other volume its painting.
  */
 const paintOf = (
   source: MeshPart | undefined,
 ): { paint: Part['paint']; dropped: boolean } => {
   const paint = source?.paint;
   if (!painted(paint) || !paint) return { paint: undefined, dropped: false };
-  if ((source.transform?.determinant() ?? 1) >= 0)
-    return { paint, dropped: false };
-  const supports = reorderMap(paint.supports, [0, 2, 1]);
-  const seam = reorderMap(paint.seam, [0, 2, 1]);
-  const kept = { supports: supports ?? new Map(), seam: seam ?? new Map() };
-  return {
-    paint: painted(kept) ? kept : undefined,
-    dropped: !supports || !seam,
-  };
+  if ((source.transform?.determinant() ?? 1) < 0)
+    return { paint: undefined, dropped: true };
+  return { paint, dropped: false };
 };
 
 /** The part with other painting, or with none. */
@@ -342,7 +336,7 @@ export class Plate {
 
   /**
    * How many parts the last `add` left painting out of, because a mirror
-   * wrote their corners in an order no subdivision follows exactly.
+   * wrote their corners in another order.
    */
   get mirrorDropped(): number {
     return this.#mirrorDropped;
