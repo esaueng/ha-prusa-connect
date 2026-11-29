@@ -205,3 +205,68 @@ describe('a write of the presets the core refuses', () => {
     expect(new UserPresets((await core.open()).remembered).list).toEqual([]);
   });
 });
+
+// A save the core refused was retried under a new id: a refused record still
+// counted among the 32, so the retry at 31 was refused as full, and a refused
+// index left the first attempt's id in the page's index beside the retry's.
+describe('a save retried after the core refused it', () => {
+  it('frees the place of a refused record, and the retry keeps the preset', async () => {
+    const core = new StateBackend();
+    const presets = new UserPresets((await core.open()).remembered);
+    for (let at = 0; at < MAX_PRESETS - 1; at += 1)
+      presets.save('print', `Kept ${String(at)}`, BASE, {});
+    await core.settled();
+
+    core.refuse = (key) => (key === storeKey(INDEX_KEY) ? undefined : 500);
+    const first = presets.save('print', 'Retried', BASE, {});
+    if (!('id' in first)) throw new Error('the preset was refused');
+    await expect.poll(() => presets.unsaved()).toBe(true);
+    expect(presets.list).toHaveLength(MAX_PRESETS - 1);
+
+    core.refuse = undefined;
+    expect(presets.save('print', 'Retried', BASE, {})).toEqual({
+      id: first.id,
+    });
+    await core.settled();
+    expect(presets.unsaved()).toBe(false);
+    const again = new UserPresets((await core.open()).remembered);
+    expect(again.list).toHaveLength(MAX_PRESETS);
+    expect(again.get(first.id)?.name).toBe('Retried');
+  });
+
+  it('writes a retry of a refused index over the first attempt, as one preset', async () => {
+    const core = new StateBackend();
+    const presets = new UserPresets((await core.open()).remembered);
+    core.refuse = (key) => (key === storeKey(INDEX_KEY) ? 500 : undefined);
+    const first = presets.save('filament', 'Once', BASE, {});
+    if (!('id' in first)) throw new Error('the preset was refused');
+    await expect.poll(() => presets.unsaved()).toBe(true);
+    expect(presets.list).toEqual([]);
+
+    core.refuse = undefined;
+    expect(presets.save('filament', 'Once', BASE, {})).toEqual({
+      id: first.id,
+    });
+    await core.settled();
+    expect(presets.unsaved()).toBe(false);
+    const again = new UserPresets((await core.open()).remembered);
+    expect(again.list.map((one) => one.name)).toEqual(['Once']);
+    const records = [...core.records.keys()].filter(
+      (key) => key !== storeKey(INDEX_KEY),
+    );
+    expect(records).toEqual([storeKey(presetKey(first.id))]);
+  });
+
+  it('gives a new save after a kept one an id of its own', async () => {
+    const core = new StateBackend();
+    const presets = new UserPresets((await core.open()).remembered);
+    const first = presets.save('print', 'One', BASE, {});
+    const second = presets.save('print', 'Two', BASE, {});
+    if (!('id' in first) || !('id' in second))
+      throw new Error('a preset was refused');
+    expect(second.id).not.toBe(first.id);
+    await core.settled();
+    const again = new UserPresets((await core.open()).remembered);
+    expect(again.list.map((one) => one.name)).toEqual(['One', 'Two']);
+  });
+});
