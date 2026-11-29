@@ -270,8 +270,8 @@ order:
 | **Rotate** | the rings over the selected part turn it about X, Y or Z. A turn about X or Y puts it back on the bed |
 | **Scale** | the handles over the selected part scale it along one of its own axes, or the same on every axis from the middle |
 | **Lay flat** | the flat face under the pointer lights up. A click turns the part so that face lies on the bed |
-| **Cut** | a plane through the selected part, at a typed height or dragged up and down in the view, level or tilted about X and Y. **Cut** keeps the upper part, the lower part or both |
-| **Arrange** | arranges every part, or only the selected ones around the others, adds a copy of the selection in free space, or splits the selected part into the pieces of its mesh that do not touch, as objects or as parts of one object |
+| **Cut** | a plane through the selected part, typed or dragged, level or tilted. **Cut** keeps the upper, the lower or both |
+| **Arrange** | arranges every part, or the selected ones around the others. Its menu also adds copies and splits a part into pieces |
 | Scale (%) | shown while parts are selected. Scales them by the same amount on every axis, from 1 to 1000 % |
 | **Undo**, **Redo** and the view | takes the last change back or makes it again, and looks at the plate from an angle or from above |
 | printer | the printers you may see, with state, model, material and bed size. The plate takes the chosen printer's bed |
