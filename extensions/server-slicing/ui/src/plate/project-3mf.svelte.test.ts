@@ -1,4 +1,9 @@
-import { BoxGeometry, BufferGeometry, Float32BufferAttribute } from 'three';
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Matrix4,
+} from 'three';
 import { commands } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +13,7 @@ import { ThreeMFArchive } from '../views/prepare-panel/three-mf-archive';
 import { boxOf } from './modifiers';
 import { worldMatrix } from './part';
 import { Plate } from './plate.svelte';
-import { makeProject, transformText } from './project-3mf';
+import { makeProject, transformText, writeProject } from './project-3mf';
 
 const bed: STLBed = { min_x: 0, min_y: 0, max_x: 250, max_y: 210, height: 220 };
 
@@ -248,5 +253,59 @@ describe('the project a plate is sliced as', () => {
     }
     const committed = await entriesOf(await response.blob());
     expect(committed).toEqual(written);
+  });
+
+  it('keeps each solid volume of an imported object with its own settings', async () => {
+    // An object of two solid volumes, at 3 and at 7 walls, over the object's 2.
+    const half = (x: number): BufferGeometry =>
+      new BoxGeometry(10, 10, 10).toNonIndexed().translate(x, 0, 5);
+    const imported = await writeProject([
+      {
+        name: 'Pair',
+        transform: new Matrix4().makeTranslation(100, 100, 0),
+        settings: { perimeters: '2' },
+        volumes: [
+          {
+            name: 'Left',
+            type: 'ModelPart',
+            geometry: half(-5),
+            settings: { perimeters: '3' },
+          },
+          {
+            name: 'Right',
+            type: 'ModelPart',
+            geometry: half(5),
+            settings: { perimeters: '7' },
+          },
+        ],
+      },
+    ]);
+    const plate = new Plate(() => bed);
+    plate.add(await readMeshFile(new File([imported], 'pair.3mf')), 'pair.3mf');
+    expect(plate.parts).toHaveLength(1);
+
+    const config =
+      (await entriesOf(await makeProject(plate.parts)))[
+        'Metadata/Slic3r_PE_model.config'
+      ] ?? '';
+    const volumes = config.split('<volume ').slice(1);
+    expect(volumes).toHaveLength(2);
+    expect(volumes[0]).toContain('key="name" value="Left"');
+    expect(volumes[0]).toContain('key="perimeters" value="3"');
+    expect(volumes[1]).toContain('key="name" value="Right"');
+    expect(volumes[1]).toContain('key="perimeters" value="7"');
+    expect(volumes.join('')).not.toContain('ParameterModifier');
+    expect(config).toContain(
+      '<metadata type="object" key="perimeters" value="2"/>',
+    );
+
+    // Each volume keeps its own triangles: twelve each.
+    const firstIds = [
+      ...config.matchAll(/firstid="(\d+)" lastid="(\d+)"/gu),
+    ].map((match) => [Number(match[1]), Number(match[2])]);
+    expect(firstIds).toEqual([
+      [0, 11],
+      [12, 23],
+    ]);
   });
 });

@@ -205,12 +205,22 @@
           </div>
 
           <ul class="grid ps-6 pb-1" aria-label={part.name}>
-            <li
-              class="flex min-w-0 items-center gap-2 px-2 py-0.5 text-xs text-muted-foreground"
-            >
-              <Box class="size-3.5 shrink-0" aria-hidden="true" />
-              <span class="truncate">{t('slicer.objects.modelPart')}</span>
-            </li>
+            {#each part.solids ?? [undefined] as solid, at (at)}
+              <li
+                class="flex min-w-0 items-center gap-2 px-2 py-0.5 text-xs text-muted-foreground"
+                data-part="solid-row"
+              >
+                <Box class="size-3.5 shrink-0" aria-hidden="true" />
+                <span class="min-w-0 flex-1 truncate"
+                  >{solid && solid.name !== ''
+                    ? solid.name
+                    : t('slicer.objects.modelPart')}</span
+                >
+                {#if solid}
+                  {@render ownSettings(settingsCount(solid.settings, true))}
+                {/if}
+              </li>
+            {/each}
             {#each part.modifiers as modifier (modifier.id)}
               {@const chosen = modifierSelected(part, modifier)}
               <li

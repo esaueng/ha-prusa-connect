@@ -24,6 +24,8 @@ export interface ProjectVolume {
   readonly geometry: BufferGeometry;
   /** Places the mesh in the object's coordinates. None leaves it as it is. */
   readonly matrix?: Matrix4;
+  /** The first and the last triangle of the mesh the volume takes; all when unset. */
+  readonly triangles?: readonly [number, number];
   readonly settings: Settings;
 }
 
@@ -148,7 +150,11 @@ const writeVolume = (
 ): { vertices: number; triangles: number } => {
   const position = volume.geometry.getAttribute('position');
   const index = volume.geometry.index;
-  const count = index?.count ?? position.count;
+  const corners = index?.count ?? position.count;
+  const [firstTriangle, lastTriangle] = volume.triangles ?? [
+    0,
+    corners / 3 - 1,
+  ];
   const matrix = volume.matrix;
   // A matrix that mirrors turns each face inside out unless its corners swap.
   const mirrored = (matrix?.determinant() ?? 1) < 0;
@@ -168,7 +174,11 @@ const writeVolume = (
     return id;
   };
   let written = 0;
-  for (let at = 0; at + 2 < count; at += 3) {
+  for (
+    let at = firstTriangle * 3;
+    at + 2 < Math.min(corners, (lastTriangle + 1) * 3);
+    at += 3
+  ) {
     const a = corner(at);
     const b = corner(mirrored ? at + 2 : at + 1);
     const c = corner(mirrored ? at + 1 : at + 2);
@@ -295,12 +305,19 @@ export const plateObjects = (parts: readonly Part[]): ProjectObject[] =>
     transform: worldMatrix(part),
     settings: part.settings,
     volumes: [
-      {
-        name: part.name,
+      ...(
+        part.solids ?? [
+          { name: part.name, settings: {}, first: 0, last: undefined },
+        ]
+      ).map((solid): ProjectVolume => ({
+        name: solid.name || part.name,
         type: 'ModelPart',
         geometry: part.geometry,
-        settings: {},
-      },
+        settings: solid.settings,
+        ...(solid.last === undefined
+          ? {}
+          : { triangles: [solid.first, solid.last] as const }),
+      })),
       ...part.modifiers.map((modifier) => ({
         name: modifier.name,
         type: modifier.type,

@@ -45,6 +45,17 @@ export interface Modifier {
   readonly settings: Settings;
 }
 
+/**
+ * One printed volume of a part, when the part is made of several or one has
+ * settings of its own: the triangles `first` to `last` of the part's mesh.
+ */
+export interface Solid {
+  readonly name: string;
+  readonly settings: Settings;
+  readonly first: number;
+  readonly last: number;
+}
+
 /** The half sizes of a part's footprint and its height, around its own centre. */
 export interface PartSize {
   readonly halfX: number;
@@ -70,6 +81,8 @@ export interface Part {
   /** The settings this object changes over the profile. */
   readonly settings: Settings;
   readonly modifiers: readonly Modifier[];
+  /** The printed volumes of the mesh, or none when it is one with no settings. */
+  readonly solids?: readonly Solid[];
 }
 
 /** A modifier placed on the bed: the object's place, then its own. */

@@ -248,16 +248,26 @@ class ThreeMFReader {
       );
     const object =
       model.roles?.kind === 'prusa' ? model.roles.objects.get(id) : undefined;
-    const settings = {
-      ...object?.ranges.find((one) => one.printable)?.settings,
-      ...object?.settings,
-    };
+    const settings = object?.settings ?? {};
+    // The printed volumes, in the order their triangles follow each other in
+    // the mesh read; each keeps its own name and settings.
+    const solids = (object?.ranges ?? [])
+      .filter((range) => range.printable)
+      .map((range) => ({
+        name: range.name,
+        settings: range.settings,
+        triangles: range.last - range.first + 1,
+      }));
+    const keepSolids =
+      solids.length > 1 ||
+      solids.some((solid) => Object.keys(solid.settings).length > 0);
     this.#parts.push({
       geometry,
       transform,
       ...(object?.name ? { name: object.name } : {}),
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
       ...(modifiers.length > 0 ? { modifiers } : {}),
+      ...(keepSolids ? { solids } : {}),
     });
   }
 

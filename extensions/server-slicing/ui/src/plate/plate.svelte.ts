@@ -11,6 +11,7 @@ import { MAX_TRIANGLES } from '../views/prepare-panel/import-limits';
 import {
   combineParts,
   type ImportedMesh,
+  type ImportedSolid,
 } from '../views/prepare-panel/mesh-import';
 import { arrange, findFree } from './arrange';
 import { faceNormal, layFlatRotation } from './lay-flat';
@@ -40,6 +41,7 @@ import {
   orient,
   rotated,
   type Settings,
+  type Solid,
   triangleCount,
   type Part,
   worldMatrix,
@@ -75,6 +77,29 @@ export interface SettingTarget {
   readonly modifier?: string;
 }
 
+/**
+ * The runs of triangles of a part's printed volumes. Runs that do not add up
+ * to the mesh, which no reader writes, are dropped and the mesh is one volume.
+ */
+const solidsOf = (
+  solids: readonly ImportedSolid[] | undefined,
+  triangles: number,
+): { solids?: readonly Solid[] } => {
+  if (!solids || solids.length === 0) return {};
+  let first = 0;
+  const out: Solid[] = [];
+  for (const solid of solids) {
+    out.push({
+      name: solid.name,
+      settings: solid.settings,
+      first,
+      last: first + solid.triangles - 1,
+    });
+    first += solid.triangles;
+  }
+  return first === triangles ? { solids: out } : {};
+};
+
 /** The name a project gives an object, or the file's when it gives none. */
 const nameOf = (named: string | undefined, file: string): string => {
   const clean = named?.trim().slice(0, MAX_NAME) ?? '';
@@ -105,6 +130,7 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
           part.name === other.name &&
           part.settings === other.settings &&
           part.modifiers === other.modifiers &&
+          part.solids === other.solids &&
           part.rotation.equals(other.rotation)))
     );
   });
@@ -338,6 +364,7 @@ export class Plate {
         scale: 100,
         settings: source?.settings ?? {},
         modifiers: own,
+        ...solidsOf(source?.solids, triangleCount(geometry)),
       };
       taken.push(footprintOf(part));
       placed.push(part);

@@ -1,5 +1,6 @@
 // The object list: what it shows of each object, and how its rows select,
 // rename, hide and delete, kept in step with the plate the 3D view draws.
+import { BoxGeometry } from 'three';
 import { flushSync } from 'svelte';
 import { page, userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
@@ -171,5 +172,34 @@ describe('the object list', () => {
     }
     expect(many.parts.length).toBeGreaterThan(10);
     expect(await leftover(many)).toBe(none);
+  });
+
+  it('lists each solid volume of an object with a badge for its own settings', async () => {
+    const plate = emptyPlate();
+    plate.add(
+      {
+        parts: [
+          {
+            geometry: new BoxGeometry(10, 10, 10).toNonIndexed(),
+            name: 'Pair',
+            solids: [
+              { name: 'Left', settings: { perimeters: '3' }, triangles: 6 },
+              { name: 'Right', settings: {}, triangles: 6 },
+            ],
+          },
+        ],
+        preservePlacement: false,
+      },
+      'pair.3mf',
+    );
+    await render(ObjectList, { props: { plate, t } });
+
+    const solids = page.getByTestId('solid-row');
+    await expect.element(solids.nth(0).getByText('Left')).toBeVisible();
+    await expect
+      .element(solids.nth(0).getByText('1 setting'))
+      .toBeInTheDocument();
+    await expect.element(solids.nth(1).getByText('Right')).toBeVisible();
+    expect(page.getByText('Model part').elements()).toHaveLength(0);
   });
 });

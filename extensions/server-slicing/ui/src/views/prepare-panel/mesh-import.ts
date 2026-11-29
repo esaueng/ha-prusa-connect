@@ -32,6 +32,19 @@ export interface MeshPart {
   /** The settings a project gives the object. */
   settings?: Settings;
   modifiers?: readonly ImportedModifier[];
+  /**
+   * The printed volumes the mesh is made of, when a project names more than
+   * one or gives one settings of its own: their triangles follow each other
+   * in the mesh, in this order.
+   */
+  solids?: readonly ImportedSolid[];
+}
+
+/** One printed volume of a project object, as a run of its mesh's triangles. */
+export interface ImportedSolid {
+  name: string;
+  settings: Settings;
+  triangles: number;
 }
 
 export interface ImportedMesh {
