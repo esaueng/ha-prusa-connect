@@ -38,6 +38,11 @@ export interface MeshPart {
    * in the mesh, in this order.
    */
   solids?: readonly ImportedSolid[];
+  /**
+   * What each volume of the object is, in the project's order: a printed
+   * volume of `solids` or one of `modifiers`, each in its own list's order.
+   */
+  order?: readonly ('solid' | 'modifier')[];
 }
 
 /** One printed volume of a project object, as a run of its mesh's triangles. */

@@ -56,6 +56,11 @@ export interface Solid {
   readonly last: number;
 }
 
+/** One volume of a part, as the order of its volumes names it. */
+export type VolumeKey =
+  | { readonly kind: 'solid'; readonly index: number }
+  | { readonly kind: 'modifier'; readonly id: string };
+
 /** The half sizes of a part's footprint and its height, around its own centre. */
 export interface PartSize {
   readonly halfX: number;
@@ -83,6 +88,11 @@ export interface Part {
   readonly modifiers: readonly Modifier[];
   /** The printed volumes of the mesh, or none when it is one with no settings. */
   readonly solids?: readonly Solid[];
+  /**
+   * The order of the part's volumes as its project gave them. A volume added
+   * since comes after them. None is the solids, then the modifiers.
+   */
+  readonly order?: readonly VolumeKey[];
 }
 
 /** A modifier placed on the bed: the object's place, then its own. */

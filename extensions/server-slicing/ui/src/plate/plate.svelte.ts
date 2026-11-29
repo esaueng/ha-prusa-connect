@@ -43,6 +43,7 @@ import {
   type Settings,
   type Solid,
   triangleCount,
+  type VolumeKey,
   type Part,
   worldMatrix,
 } from './part';
@@ -100,6 +101,33 @@ const solidsOf = (
   return first === triangles ? { solids: out } : {};
 };
 
+/**
+ * The order of a part's volumes from the kinds a reader gives, in the
+ * project's order. Kinds that do not count up to the volumes, which no
+ * reader writes, are dropped and the part takes the plain order.
+ */
+const orderOf = (
+  kinds: readonly ('solid' | 'modifier')[] | undefined,
+  solids: number,
+  modifiers: readonly Modifier[],
+): { order?: readonly VolumeKey[] } => {
+  if (!kinds) return {};
+  let solid = 0;
+  let modifier = 0;
+  const order: VolumeKey[] = [];
+  for (const kind of kinds) {
+    if (kind === 'solid') {
+      order.push({ kind, index: solid });
+      solid += 1;
+      continue;
+    }
+    const id = modifiers[modifier]?.id;
+    modifier += 1;
+    if (id !== undefined) order.push({ kind, id });
+  }
+  return solid === solids && modifier === modifiers.length ? { order } : {};
+};
+
 /** The name a project gives an object, or the file's when it gives none. */
 const nameOf = (named: string | undefined, file: string): string => {
   const clean = named?.trim().slice(0, MAX_NAME) ?? '';
@@ -131,6 +159,7 @@ const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
           part.settings === other.settings &&
           part.modifiers === other.modifiers &&
           part.solids === other.solids &&
+          part.order === other.order &&
           part.rotation.equals(other.rotation)))
     );
   });
@@ -365,6 +394,7 @@ export class Plate {
         settings: source?.settings ?? {},
         modifiers: own,
         ...solidsOf(source?.solids, triangleCount(geometry)),
+        ...orderOf(source?.order, source?.solids?.length ?? 1, own),
       };
       taken.push(footprintOf(part));
       placed.push(part);

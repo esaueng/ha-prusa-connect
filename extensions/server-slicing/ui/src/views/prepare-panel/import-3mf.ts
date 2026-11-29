@@ -268,6 +268,13 @@ class ThreeMFReader {
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
       ...(modifiers.length > 0 ? { modifiers } : {}),
       ...(keepSolids ? { solids } : {}),
+      ...(object && modifiers.length > 0
+        ? {
+            order: object.ranges.map((range) =>
+              range.printable ? ('solid' as const) : ('modifier' as const),
+            ),
+          }
+        : {}),
     });
   }
 

@@ -161,3 +161,54 @@ func TestTheRealSlicerSlicesWhatThePageMayWrite(t *testing.T) {
 			printed["Whole"].labels)
 	}
 }
+
+// The page keeps the volumes of an object in the order its project gave
+// them. PrusaSlicer cuts a negative volume out of the volumes before it
+// only, so the insert after the cut prints, at X 120 to 130.
+func TestTheRealSlicerKeepsTheOrderOfAnObjectsVolumes(t *testing.T) {
+	binary := os.Getenv("SLICER_BINARY")
+	if os.Getenv("SLICER_INTEGRATION") != "1" || binary == "" {
+		t.Skip("set SLICER_INTEGRATION=1 and SLICER_BINARY to a PrusaSlicer 2 executable to run it")
+	}
+
+	config, err := json.Marshal(map[string]any{
+		"local_binaries": []string{binary}, "github_releases": false, "timeout_minutes": 10,
+		"stl_profiles": map[string]string{"plate": slicerDefaults(t, binary)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := configuredRig(t, config, wirerpc.Grants{Data: t.TempDir()})
+	eventually(t, "the slicer is listed", func() bool { return len(r.module.current().Slicers.Installed()) == 1 })
+
+	written, err := os.ReadFile("ui/src/plate/testdata/plate-order.3mf")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r.host.Put("plates/order.3mf", written)
+
+	var job jobs.Job
+	if status := r.as(t, alice, http.MethodPost, "/jobs", []byte(
+		`{"source":{"storage":"shelf","path":"plates/order.3mf"},"profile":"plate","format":"gcode"}`,
+	), &job); status != http.StatusAccepted {
+		t.Fatalf("the job answered %d", status)
+	}
+
+	done := r.waitJob(t, job.ID)
+	if done.State != jobs.Done {
+		t.Fatalf("the job ended as %s %+v", done.State, done.Error)
+	}
+
+	gcode, ok := r.host.File(done.Result.Path)
+	if !ok {
+		t.Fatal("the storage holds no G-code")
+	}
+
+	ordered := toolpaths(gcode)["Ordered"]
+	if ordered.maxX < 125 || ordered.minX > 105 {
+		t.Errorf("the object prints from X %.1f to %.1f, and it prints the base at 100 to 110 and the insert "+
+			"at 120 to 130", ordered.minX, ordered.maxX)
+	}
+}

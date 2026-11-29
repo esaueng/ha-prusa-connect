@@ -304,29 +304,53 @@ export const plateObjects = (parts: readonly Part[]): ProjectObject[] =>
     name: part.name,
     transform: worldMatrix(part),
     settings: part.settings,
-    volumes: [
-      ...(
-        part.solids ?? [
-          { name: part.name, settings: {}, first: 0, last: undefined },
-        ]
-      ).map((solid): ProjectVolume => ({
-        name: solid.name || part.name,
-        type: 'ModelPart',
-        geometry: part.geometry,
-        settings: solid.settings,
-        ...(solid.last === undefined
-          ? {}
-          : { triangles: [solid.first, solid.last] as const }),
-      })),
-      ...part.modifiers.map((modifier) => ({
+    volumes: volumesOf(part),
+  }));
+
+/**
+ * A part's volumes in the order its project gave them, and any added since
+ * after them. PrusaSlicer cuts a negative volume out of the volumes before
+ * it only, so the order is kept as it was read.
+ */
+const volumesOf = (part: Part): ProjectVolume[] => {
+  const solids = (
+    part.solids ?? [
+      { name: part.name, settings: {}, first: 0, last: undefined },
+    ]
+  ).map((solid): ProjectVolume => ({
+    name: solid.name || part.name,
+    type: 'ModelPart',
+    geometry: part.geometry,
+    settings: solid.settings,
+    ...(solid.last === undefined
+      ? {}
+      : { triangles: [solid.first, solid.last] as const }),
+  }));
+  const modifiers = new Map(
+    part.modifiers.map((modifier): [string, ProjectVolume] => [
+      modifier.id,
+      {
         name: modifier.name,
         type: modifier.type,
         geometry: modifier.geometry,
         matrix: modifier.matrix,
         settings: modifier.settings,
-      })),
-    ],
-  }));
+      },
+    ]),
+  );
+  const ordered: ProjectVolume[] = [];
+  for (const key of part.order ?? []) {
+    const volume =
+      key.kind === 'solid' ? solids[key.index] : modifiers.get(key.id);
+    if (!volume || ordered.includes(volume)) continue;
+    ordered.push(volume);
+  }
+  return [
+    ...ordered,
+    ...solids.filter((one) => !ordered.includes(one)),
+    ...[...modifiers.values()].filter((one) => !ordered.includes(one)),
+  ];
+};
 
 /** Writes the parts on the plate as one project. */
 export const makeProject = (parts: readonly Part[]): Promise<Blob> =>

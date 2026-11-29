@@ -308,4 +308,99 @@ describe('the project a plate is sliced as', () => {
       [12, 23],
     ]);
   });
+
+  it('keeps the volumes of an object in their order and their types', async () => {
+    // PrusaSlicer cuts a negative volume out of the volumes before it only:
+    // here the base, and not the insert after it.
+    const box = (minX: number, maxX: number): BufferGeometry =>
+      new BoxGeometry(maxX - minX, 10, 10)
+        .toNonIndexed()
+        .translate((minX + maxX) / 2, 5, 5);
+    const imported = await writeProject(orderedObjects(box));
+    const plate = new Plate(() => bed);
+    plate.add(
+      await readMeshFile(new File([imported], 'ordered.3mf')),
+      'ordered.3mf',
+    );
+    const written = await makeProject(plate.parts);
+    const config =
+      (await entriesOf(written))['Metadata/Slic3r_PE_model.config'] ?? '';
+    const volumes = config
+      .split('<volume ')
+      .slice(1)
+      .map((volume) => [
+        /key="name" value="([^"]*)"/u.exec(volume)?.[1],
+        /key="volume_type" value="([^"]*)"/u.exec(volume)?.[1],
+      ]);
+    expect(volumes).toEqual([
+      ['Base', 'ModelPart'],
+      ['Cut', 'NegativeVolume'],
+      ['Insert', 'ModelPart'],
+    ]);
+
+    // The Go tests slice this project with a real PrusaSlicer.
+    await expectFixture('./testdata/plate-order.3mf', ORDER_FILE, written, () =>
+      // eslint-disable-next-line no-restricted-globals -- The fixture is a bundled asset and calls no core API.
+      fetch(new URL('./testdata/plate-order.3mf', import.meta.url)),
+    );
+  });
 });
+
+/** The same file as the browser's file commands name it, from the package. */
+const ORDER_FILE = 'src/plate/testdata/plate-order.3mf';
+
+/**
+ * One object of three volumes in a row along X, 10 mm each way: a base at 0
+ * to 20, a negative volume at 10 to 30, and an insert at 20 to 30 inside the
+ * negative volume. It stands at X 100 on the bed.
+ */
+const orderedObjects = (
+  box: (minX: number, maxX: number) => BufferGeometry,
+): Parameters<typeof writeProject>[0] => [
+  {
+    name: 'Ordered',
+    transform: new Matrix4().makeTranslation(100, 100, 0),
+    settings: {},
+    volumes: [
+      { name: 'Base', type: 'ModelPart', geometry: box(0, 20), settings: {} },
+      {
+        name: 'Cut',
+        type: 'NegativeVolume',
+        geometry: box(10, 30),
+        settings: {},
+      },
+      {
+        name: 'Insert',
+        type: 'ModelPart',
+        geometry: box(20, 30),
+        settings: {},
+      },
+    ],
+  },
+];
+
+/**
+ * Holds a written project to the one committed for the Go tests. A missing
+ * file is written, so a change to the writer made on purpose leaves the file
+ * to commit, and the test fails until it is there.
+ */
+const expectFixture = async (
+  shown: string,
+  file: string,
+  written: Blob,
+  load: () => Promise<Response>,
+): Promise<void> => {
+  const response = await load();
+  if (!response.ok) {
+    const bytes = new Uint8Array(await written.arrayBuffer());
+    await commands.writeFile(
+      file,
+      btoa(String.fromCharCode(...bytes)),
+      'base64',
+    );
+    throw new Error(`${shown} was missing and is written now; commit it`);
+  }
+  expect(await entriesOf(await response.blob())).toEqual(
+    await entriesOf(written),
+  );
+};
