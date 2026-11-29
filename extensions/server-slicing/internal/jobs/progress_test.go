@@ -189,8 +189,11 @@ func TestTheReadersThatWaitAreBounded(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if stopping := <-woken; stopping.Stage != jobs.StageStopping {
-			t.Fatalf("a reader after the others read %+v", stopping)
+		// The reader waited and the cancel woke it. It reads the job as it is
+		// when it wakes, which may be past the stopping already.
+		if after := <-woken; after.Revision <= moved.Revision ||
+			(after.Stage != jobs.StageStopping && after.State != jobs.Canceled) {
+			t.Fatalf("a reader after the others read %+v", after)
 		}
 	})
 }
