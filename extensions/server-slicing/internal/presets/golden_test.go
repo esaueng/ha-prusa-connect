@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -172,7 +174,17 @@ func TestCompatiblePresetsMatchPrusaSlicer(t *testing.T) {
 
 	g := setUp(t)
 	catalog := presets.NewCatalog(g.bundle, nil)
+	unreadable := &counting{}
+	catalog.Log = slog.New(unreadable)
 	printers := g.printersAsked(catalog)
+
+	// Every condition of the vendor's bundle is one the module evaluates, so
+	// failing closed on a condition it cannot read drops none of them.
+	t.Cleanup(func() {
+		if n := unreadable.count.Load(); n > 0 {
+			t.Errorf("the module could not evaluate %d conditions of the bundle", n)
+		}
+	})
 
 	if len(printers) < 10 {
 		t.Fatalf("the bundle offers %d printers of the models asked, and the test needs at least 10", len(printers))
@@ -408,3 +420,17 @@ func stringList(text string) []string {
 func unescape(text string) string {
 	return strings.NewReplacer(`\\`, `\`, `\"`, `"`, `\n`, "\n").Replace(text)
 }
+
+// counting is a log handler that counts the lines logged.
+type counting struct{ count atomic.Int64 }
+
+func (c *counting) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *counting) Handle(context.Context, slog.Record) error {
+	c.count.Add(1)
+
+	return nil
+}
+
+func (c *counting) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *counting) WithGroup(string) slog.Handler      { return c }

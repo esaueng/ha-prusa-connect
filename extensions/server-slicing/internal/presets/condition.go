@@ -209,7 +209,7 @@ func (p *parser) compareWith(left value, op byte, invert bool) (value, error) {
 }
 
 func (p *parser) relational() (value, error) {
-	left, err := p.unary()
+	left, err := p.additive()
 	if err != nil {
 		return value{}, err
 	}
@@ -237,7 +237,7 @@ func (p *parser) relational() (value, error) {
 			return left, nil
 		}
 
-		right, rightErr := p.unary()
+		right, rightErr := p.additive()
 		if rightErr != nil {
 			return value{}, rightErr
 		}
@@ -246,6 +246,96 @@ func (p *parser) relational() (value, error) {
 			return value{}, err
 		}
 	}
+}
+
+// additive and multiplicative read + - and * / %, with the precedence and
+// the arithmetic of PlaceholderParser.cpp: two whole numbers stay whole, a
+// float on either side makes a float, and + joins a string.
+func (p *parser) additive() (value, error) {
+	left, err := p.multiplicative()
+	if err != nil {
+		return value{}, err
+	}
+
+	for {
+		p.space()
+
+		if p.at >= len(p.text) || (p.text[p.at] != '+' && p.text[p.at] != '-') {
+			return left, nil
+		}
+
+		op := p.text[p.at]
+		p.at++
+
+		right, rightErr := p.multiplicative()
+		if rightErr != nil {
+			return value{}, rightErr
+		}
+
+		if left, err = arithmetic(left, right, op); err != nil {
+			return value{}, err
+		}
+	}
+}
+
+func (p *parser) multiplicative() (value, error) {
+	left, err := p.unary()
+	if err != nil {
+		return value{}, err
+	}
+
+	for {
+		p.space()
+
+		if p.at >= len(p.text) || !strings.ContainsRune("*/%", rune(p.text[p.at])) {
+			return left, nil
+		}
+
+		op := p.text[p.at]
+		p.at++
+
+		right, rightErr := p.unary()
+		if rightErr != nil {
+			return value{}, rightErr
+		}
+
+		if left, err = arithmetic(left, right, op); err != nil {
+			return value{}, err
+		}
+	}
+}
+
+func arithmetic(left, right value, op byte) (value, error) {
+	if op == '+' && (left.kind == typeString || right.kind == typeString) {
+		return value{kind: typeString, s: left.text() + right.text()}, nil
+	}
+
+	if !left.numeric() || !right.numeric() {
+		return value{}, fmt.Errorf("%w: %c of a value that is not a number", errCondition, op)
+	}
+
+	if (op == '/' || op == '%') && right.float() == 0 {
+		return value{}, fmt.Errorf("%w: division by zero", errCondition)
+	}
+
+	if left.kind == typeInt && right.kind == typeInt {
+		out := map[byte]func(a, b int64) int64{
+			'+': func(a, b int64) int64 { return a + b }, '-': func(a, b int64) int64 { return a - b },
+			'*': func(a, b int64) int64 { return a * b }, '/': func(a, b int64) int64 { return a / b },
+			'%': func(a, b int64) int64 { return a % b },
+		}[op](left.i, right.i)
+
+		return value{kind: typeInt, i: out}, nil
+	}
+
+	a, b := left.float(), right.float()
+	out := map[byte]float64{'+': a + b, '-': a - b, '*': a * b, '%': math.Mod(a, b)}[op]
+
+	if op == '/' {
+		out = a / b
+	}
+
+	return value{kind: typeFloat, f: out}, nil
 }
 
 // compare is compare_op of PlaceholderParser.cpp: numbers by value, a float

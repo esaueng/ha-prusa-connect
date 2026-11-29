@@ -3,6 +3,7 @@ package presets
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -114,8 +115,14 @@ type Catalog struct {
 	profiles map[string]profile
 	printers []PrinterPreset
 
+	// Log receives each condition that cannot be evaluated, once. Nil
+	// discards them.
+	Log *slog.Logger
+
 	mu         sync.Mutex
 	compatible map[string]Compatible
+	// unreadable is the conditions logged already.
+	unreadable map[string]bool
 }
 
 // NewCatalog builds the catalog of a bundle, which may be nil, and of the
@@ -326,6 +333,33 @@ func (c *Catalog) vendorOf(kind Kind, id string) string {
 	return ""
 }
 
+// readable says a condition was evaluated. One that cannot be is no fit, so a
+// preset whose condition the module misreads is never offered: PrusaSlicer
+// itself offers it, and the module may not know why (ADR-20261129-qy3
+// rule 5). Each one is logged once.
+func (c *Catalog) readable(id, condition string, err error) bool {
+	if err == nil {
+		return true
+	}
+
+	c.mu.Lock()
+	logged := c.unreadable[id+"\n"+condition]
+
+	if c.unreadable == nil {
+		c.unreadable = map[string]bool{}
+	}
+
+	c.unreadable[id+"\n"+condition] = true
+	c.mu.Unlock()
+
+	if !logged && c.Log != nil {
+		c.Log.Warn("a preset's condition cannot be evaluated, so the preset is not offered",
+			"preset", id, "condition", condition, "error", err)
+	}
+
+	return false
+}
+
 // fitsPrinter is is_compatible_with_printer of Preset.cpp.
 func (c *Catalog) fitsPrinter(kind Kind, id, printer string, vars Variables) bool {
 	// A part of a saved profile always fits the printer of the same profile.
@@ -346,10 +380,9 @@ func (c *Catalog) fitsPrinter(kind Kind, id, printer string, vars Variables) boo
 	}
 
 	if len(names) == 0 && strings.TrimSpace(condition) != "" {
-		fits, unknown := evaluate(unquoteCondition(condition), vars)
+		fits, err := evaluate(unquoteCondition(condition), vars)
 
-		// PrusaSlicer treats a condition it cannot evaluate as fitting.
-		return unknown != nil || fits
+		return c.readable(id, condition, err) && fits
 	}
 
 	printerName := strings.TrimPrefix(strings.TrimPrefix(printer, vendorPrefix), profilePrefix)
@@ -376,11 +409,11 @@ func (c *Catalog) fitsPrint(id, quality, printer string) bool {
 	}
 
 	if len(names) == 0 && strings.TrimSpace(condition) != "" {
-		fits, unknown := evaluate(unquoteCondition(condition), func(key string) (string, bool) {
+		fits, err := evaluate(unquoteCondition(condition), func(key string) (string, bool) {
 			return c.value(Print, quality, key)
 		})
 
-		return unknown != nil || fits
+		return c.readable(id, condition, err) && fits
 	}
 
 	printName := strings.TrimPrefix(strings.TrimPrefix(quality, vendorPrefix), profilePrefix)

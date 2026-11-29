@@ -147,15 +147,15 @@ func TestCompatibleListsWhatFitsAPrinter(t *testing.T) {
 		{
 			printer: "vendor:Test One 0.4 nozzle",
 			prints:  []string{"vendor:0.20mm NORMAL @ONE", "vendor:0.10mm DETAIL @ONE"},
-			// Test Broken names a setting no printer has. PrusaSlicer reads a
-			// condition it cannot evaluate as fitting, so it fits. Test
-			// Listed names its printers, and the list wins over its
-			// condition.
+			// Test Broken names a setting no printer has, so the module
+			// cannot evaluate it and offers it nowhere. Test Listed names its
+			// printers, and the list wins over its condition. A doubled
+			// nozzle is 0.8 on this printer, as PlaceholderParser counts.
 			filaments: []string{
 				"vendor:Test PLA @ONE",
 				"vendor:Test PLA Fine @ONE",
 				"vendor:Test PETG",
-				"vendor:Test Broken",
+				"vendor:Test Doubled Fits",
 			},
 			notWith:  map[string][]string{"vendor:Test PLA Fine @ONE": {"vendor:0.20mm NORMAL @ONE"}},
 			quality:  "vendor:0.20mm NORMAL @ONE",
@@ -165,14 +165,14 @@ func TestCompatibleListsWhatFitsAPrinter(t *testing.T) {
 			printer: "vendor:Test One 0.6 nozzle",
 			prints:  []string{"vendor:0.30mm DRAFT @ONE 0.6"},
 			// Test PLA Fine fits the printer and none of its prints.
-			filaments: []string{"vendor:Test PETG", "vendor:Test Broken"},
+			filaments: []string{"vendor:Test PETG"},
 			quality:   "vendor:0.30mm DRAFT @ONE 0.6",
 			filament:  "vendor:Test PETG",
 		},
 		{
 			printer:   "vendor:Test Two 0.4 nozzle",
 			prints:    []string{"vendor:0.20mm NORMAL @TWO"},
-			filaments: []string{"vendor:Test PETG", "vendor:Test Broken", "vendor:Test Listed"},
+			filaments: []string{"vendor:Test PETG", "vendor:Test Listed"},
 			quality:   "vendor:0.20mm NORMAL @TWO",
 			filament:  "vendor:Test PETG",
 		},

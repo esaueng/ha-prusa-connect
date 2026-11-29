@@ -49,6 +49,7 @@ func (m *Manager) Presets(ctx context.Context, requested string) (Offer, error) 
 	catalog, found := m.catalogs[bundle]
 	if !found {
 		catalog = presets.NewCatalog(bundle, m.deps.STLProfiles)
+		catalog.Log = m.deps.Log
 		m.catalogs[bundle] = catalog
 	}
 
