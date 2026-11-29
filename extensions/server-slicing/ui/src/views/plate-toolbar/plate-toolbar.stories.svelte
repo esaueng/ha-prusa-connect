@@ -50,6 +50,7 @@
       onView: none,
       onArrange: none,
       onCopy: none,
+      onSplit: none,
     },
   });
 </script>

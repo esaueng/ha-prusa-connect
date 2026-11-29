@@ -4,7 +4,7 @@
 // never edited in place, so a snapshot for Undo or Redo is the array itself. Each
 // part is one object of the project the plate is sliced as, with its own
 // settings and modifiers.
-import { Matrix4, type BufferGeometry } from 'three';
+import { Matrix3, Matrix4, Vector3, type BufferGeometry } from 'three';
 
 import type { STLBed } from '../api';
 import { MAX_TRIANGLES } from '../views/prepare-panel/import-limits';
@@ -24,6 +24,20 @@ import {
   withPaint,
 } from './paint';
 import { faceNormal, layFlatRotation } from './lay-flat';
+import {
+  cornersOf,
+  cutMesh,
+  type CutRefusal,
+  geometryOf,
+  shellsOf,
+} from './mesh-cut';
+import {
+  paintFrom,
+  solidIndex,
+  solidsFrom,
+  standingLike,
+  volumesOfPiece,
+} from './pieces';
 import {
   centred,
   firstMatrix,
@@ -60,6 +74,7 @@ import {
   axisTurn,
   type Axis,
   AXES,
+  mirroredOn,
   stretchedTo,
   stretchScales,
   type Triple,
@@ -69,13 +84,15 @@ import {
 
 export { SCALE_PERCENT } from './transforms';
 
-export type PlateMode = 'move' | 'rotate' | 'scale' | 'layflat' | 'paint';
+export type PlateMode =
+  'move' | 'rotate' | 'scale' | 'layflat' | 'cut' | 'paint';
 
 export const PLATE_MODES: readonly PlateMode[] = [
   'move',
   'rotate',
   'scale',
   'layflat',
+  'cut',
   'paint',
 ];
 
@@ -103,6 +120,32 @@ export interface PartPlace {
 
 /** The farthest a typed place may be from the bed, in mm on every axis. */
 export const PLACE_LIMIT_MM = 10_000;
+
+/** The sides of a cut that stay on the plate. */
+export type CutKeep = 'above' | 'below' | 'both';
+export const CUT_KEEPS: readonly CutKeep[] = ['above', 'below', 'both'];
+
+/** A plane on the bed: a point of it, and the way its upper side faces. */
+export interface BedPlane {
+  readonly point: Triple;
+  readonly normal: Triple;
+}
+
+/** What a cut did, or why it did nothing. */
+export type CutOutcome =
+  | {
+      readonly kind: 'cut';
+      readonly parts: readonly string[];
+      /** The painted triangles the plane split, which lost their painting. */
+      readonly unpainted: number;
+    }
+  | {
+      readonly kind: 'refused';
+      readonly reason: CutRefusal | AddRefusal | 'noPart';
+    };
+
+/** How a part is split: into objects of its own, or into parts of one object. */
+export type SplitInto = 'objects' | 'parts';
 
 const sameScales = (a: Triple, b: Triple): boolean =>
   a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
@@ -831,6 +874,255 @@ export class Plate {
       return;
     const turn = axisTurn(axis, degrees);
     this.#change((part) => turnedBy(part, turn));
+  }
+
+  /**
+   * Mirrors each selected part across an axis of the bed, through the middle
+   * of its box. Its painting stays on the triangles it was painted on.
+   */
+  mirror(axis: Axis): void {
+    if (!AXES.includes(axis) || this.#selected.length === 0) return;
+    this.#change((part) => mirroredOn(part, axis));
+  }
+
+  /**
+   * Cuts one part by a plane on the bed and keeps the side or sides asked
+   * for, each closed with a flat cap where the plane cut it. The part above
+   * is laid on its cut face when `layAbove` is set, and moved to free space
+   * when both sides are kept. A triangle the plane splits loses its painting;
+   * every other keeps its own. The pieces are selected, as one step of Undo.
+   */
+  cut(id: string, plane: BedPlane, keep: CutKeep, layAbove = true): CutOutcome {
+    const part = this.#parts.find((one) => one.id === id);
+    if (!part || !CUT_KEEPS.includes(keep))
+      return { kind: 'refused', reason: 'noPart' };
+    const normal = new Vector3(...plane.normal);
+    if (
+      ![...plane.point, ...plane.normal].every(Number.isFinite) ||
+      normal.lengthSq() === 0
+    )
+      return { kind: 'refused', reason: 'missed' };
+    normal.normalize();
+    // The plane in the mesh's own coordinates: n · (A m + t) = n · p.
+    const world = worldMatrix(part);
+    const shift = new Vector3().setFromMatrixPosition(world);
+    const local = normal
+      .clone()
+      .applyMatrix3(new Matrix3().setFromMatrix4(world).transpose());
+    const length = local.length();
+    const offset =
+      (normal.dot(new Vector3(...plane.point)) - normal.dot(shift)) / length;
+    local.divideScalar(length);
+    const result = cutMesh(
+      cornersOf(part.geometry),
+      { normal: [local.x, local.y, local.z], offset },
+      (part.solids ?? []).map((solid) => [solid.first, solid.last] as const),
+    );
+    if (typeof result === 'string') return { kind: 'refused', reason: result };
+
+    const sides = (
+      [
+        ['above', result.above],
+        ['below', result.below],
+      ] as const
+    ).filter(([side]) => keep === 'both' || keep === side);
+    const incoming = sides.reduce(
+      (total, [, piece]) => total + piece.sources.length,
+      0,
+    );
+    const modifierTriangles = part.modifiers.reduce(
+      (total, modifier) => total + triangleCount(modifier.geometry),
+      0,
+    );
+    if (
+      this.triangles - partTriangles(part) + incoming + modifierTriangles >
+      MAX_TRIANGLES
+    )
+      return { kind: 'refused', reason: 'tooManyTriangles' };
+
+    const bed = this.#bedOf();
+    const taken = this.#parts.filter((one) => one !== part).map(footprintOf);
+    // The part below is placed first, so the part above moves clear of it.
+    const placed: Part[] = [];
+    for (const [side, piece] of [...sides].reverse()) {
+      const geometry = geometryOf(piece.corners);
+      this.#meshes.push(geometry);
+      // A modifier goes with the side its middle is on.
+      const modifiers = part.modifiers.filter((modifier) => {
+        const middle = new Vector3().applyMatrix4(modifier.matrix);
+        const above = local.dot(middle) - offset > 0;
+        return above === (side === 'above');
+      });
+      let next: Part = {
+        ...part,
+        id: `part-${String(this.#next++)}`,
+        geometry,
+        modifiers,
+        ...standingLike(part, geometry),
+        ...volumesOfPiece(part, piece, modifiers),
+      };
+      Reflect.deleteProperty(next, 'paint');
+      const paint = paintFrom(part.paint, piece.sources);
+      if (paint) next = { ...next, paint };
+      next =
+        side === 'above' && layAbove
+          ? rotated(
+              next,
+              layFlatRotation(part.rotation, local.clone().negate()),
+            )
+          : { ...next, z: 0 };
+      if (side === 'above' && keep === 'both' && bed) {
+        const at = findFree(next.size, taken, bed, [next.x, next.y]);
+        if (at) next = { ...next, x: at[0], y: at[1] };
+      }
+      taken.push(footprintOf(next));
+      placed.unshift(next);
+    }
+    const made = placed;
+    const unpainted = [...result.split].filter(
+      (triangle) =>
+        part.paint?.supports.has(triangle) === true ||
+        part.paint?.seam.has(triangle) === true,
+    ).length;
+    this.#commit(this.#parts.flatMap((one) => (one === part ? made : [one])));
+    this.#selected = made.map((one) => one.id);
+    this.#modifier = undefined;
+    return { kind: 'cut', parts: this.#selected, unpainted };
+  }
+
+  /**
+   * Splits one part into the shells of its mesh, the pieces that share no
+   * edge with a sealed cavity kept in the solid round it: objects of their
+   * own, each where it stood, or parts of the one object, each volume split
+   * where it stands in the order of volumes. It answers how many pieces
+   * there are, and changes nothing for one.
+   */
+  split(id: string, into: SplitInto): number {
+    const part = this.#parts.find((one) => one.id === id);
+    if (!part) return 0;
+    const corners = cornersOf(part.geometry);
+    const meshOf = (triangles: readonly number[]): BufferGeometry => {
+      const out = new Float32Array(triangles.length * 9);
+      triangles.forEach((triangle, at) => {
+        out.set(corners.subarray(triangle * 9, triangle * 9 + 9), at * 9);
+      });
+      const geometry = geometryOf(out);
+      this.#meshes.push(geometry);
+      return geometry;
+    };
+
+    if (into === 'parts') {
+      // Each volume is split on its own, and its pieces take its place in
+      // the order of volumes, so a negative volume cuts what it cut before.
+      const volumes =
+        part.solids ??
+        ([
+          {
+            name: part.name,
+            settings: {},
+            first: 0,
+            last: corners.length / 9 - 1,
+          },
+        ] satisfies Solid[]);
+      const shells = volumes.map((solid) =>
+        shellsOf(corners, solid.first, solid.last),
+      );
+      const count = shells.reduce((total, one) => total + one.length, 0);
+      if (count <= volumes.length) return 1;
+      const order: number[] = [];
+      const solids: Solid[] = [];
+      const placeOf: number[][] = [];
+      volumes.forEach((solid, at) => {
+        const its = shells[at] ?? [];
+        placeOf.push([]);
+        its.forEach((shell, k) => {
+          placeOf[at]?.push(solids.length);
+          solids.push({
+            name:
+              its.length === 1
+                ? solid.name
+                : `${solid.name || part.name}-${String(k + 1)}`,
+            settings: solid.settings,
+            first: order.length,
+            last: order.length + shell.length - 1,
+          });
+          order.push(...shell);
+        });
+      });
+      const geometry = meshOf(order);
+      let next: Part = {
+        ...part,
+        geometry,
+        ...standingLike(part, geometry),
+        solids,
+      };
+      if (part.order)
+        next = {
+          ...next,
+          order: part.order.flatMap((key): VolumeKey[] =>
+            key.kind === 'modifier'
+              ? [key]
+              : (placeOf[key.index] ?? []).map((index) => ({
+                  kind: 'solid',
+                  index,
+                })),
+          ),
+        };
+      Reflect.deleteProperty(next, 'paint');
+      const paint = paintFrom(part.paint, order);
+      if (paint) next = { ...next, paint };
+      this.#commit(this.#parts.map((one) => (one === part ? next : one)));
+      return count;
+    }
+
+    const pieces = shellsOf(corners);
+    if (pieces.length < 2) return pieces.length;
+    const solidOfTriangle = solidIndex(part);
+
+    // Each modifier goes with the piece whose middle is nearest its own.
+    const middles = pieces.map((piece) => {
+      const sum = new Vector3();
+      for (const triangle of piece)
+        for (let corner = 0; corner < 3; corner += 1)
+          sum.add(new Vector3().fromArray(corners, triangle * 9 + corner * 3));
+      return sum.divideScalar(piece.length * 3);
+    });
+    const ownerOf = (modifier: Modifier): number => {
+      const middle = new Vector3().applyMatrix4(modifier.matrix);
+      let best = 0;
+      middles.forEach((one, at) => {
+        if (
+          one.distanceToSquared(middle) <
+          (middles[best]?.distanceToSquared(middle) ?? Infinity)
+        )
+          best = at;
+      });
+      return best;
+    };
+    const made = pieces.map((piece, at): Part => {
+      const geometry = meshOf(piece);
+      const modifiers = part.modifiers.filter(
+        (modifier) => ownerOf(modifier) === at,
+      );
+      let next: Part = {
+        ...part,
+        id: `part-${String(this.#next++)}`,
+        geometry,
+        modifiers,
+        ...standingLike(part, geometry),
+        ...solidsFrom(part, piece.map(solidOfTriangle)),
+      };
+      for (const key of ['order', 'paint', 'solids'] as const)
+        if (!(key === 'solids' && next.solids && part.solids))
+          Reflect.deleteProperty(next, key);
+      const paint = paintFrom(part.paint, piece);
+      if (paint) next = { ...next, paint };
+      return next;
+    });
+    this.#commit(this.#parts.flatMap((one) => (one === part ? made : [one])));
+    this.#selected = made.map((one) => one.id);
+    this.#modifier = undefined;
+    return pieces.length;
   }
 
   /**

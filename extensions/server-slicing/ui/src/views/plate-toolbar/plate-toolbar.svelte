@@ -1,7 +1,8 @@
 <!--
   The one row of tools over the 3D view: whatever the page puts first (the
   Prepare and Preview switch); add a model; move, rotate, scale, lay flat,
-  paint (with its choice of supports or the seam) and arrange; undo, redo
+  cut, paint (with its choice of supports or the seam), and the menu that
+  arranges, copies and splits; undo, redo
   and the view; then whatever the page puts at the end (the printer, the
   settings and the Print button), and the menu that leads to the versions,
   the jobs and the API. Without `editing` the row keeps only the view and the
@@ -21,6 +22,8 @@
     Redo2,
     Rotate3d,
     Scale3d,
+    Scissors,
+    Split,
     Square,
     Undo2,
   } from '@lucide/svelte';
@@ -60,6 +63,7 @@
     onView,
     onArrange,
     onCopy,
+    onSplit,
     editing = true,
     leading,
     trailing,
@@ -78,6 +82,8 @@
     onView: (top: boolean) => void;
     onArrange: (scope: 'all' | 'selection') => void;
     onCopy: () => void;
+    /** Splits the one selected object into objects or into parts. */
+    onSplit: (into: 'objects' | 'parts') => void;
     /** The tools that change the plate are shown. */
     editing?: boolean;
     leading?: Snippet;
@@ -106,14 +112,20 @@
 >
   {#if leading}
     {@render leading()}
-    <!-- A vertical separator fills its parent, so the parent sets its height. -->
-    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+    <!-- A vertical separator fills its parent, so the parent sets its height.
+         A narrow plate leaves it out, so the tools fit on fewer rows. -->
+    <div class="mx-1 flex h-6 @max-4xl/plate:hidden">
+      <Separator orientation="vertical" />
+    </div>
   {/if}
 
   {#if editing}
+    <!-- On a narrow plate the label is hidden, and the button is no wider
+         than its icon needs, so the tools fit on fewer rows. -->
     <Button
       variant="ghost"
       size="md"
+      class="@max-4xl/plate:px-2"
       disabled={adding}
       data-part="plate-add"
       onclick={onAdd}
@@ -123,8 +135,11 @@
       >
     </Button>
 
-    <!-- A vertical separator fills its parent, so the parent sets its height. -->
-    <div class="mx-1 flex h-6"><Separator orientation="vertical" /></div>
+    <!-- A vertical separator fills its parent, so the parent sets its height.
+         A narrow plate leaves it out, so the tools fit on fewer rows. -->
+    <div class="mx-1 flex h-6 @max-4xl/plate:hidden">
+      <Separator orientation="vertical" />
+    </div>
 
     <ToggleGroup
       type="single"
@@ -158,6 +173,11 @@
           >{t('slicer.plate.layFlat')}</span
         >
       </ToggleGroupItem>
+      <ToggleGroupItem value="cut" disabled={none} data-part="plate-cut">
+        <Scissors aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
+          >{t('slicer.plate.cut')}</span
+        >
+      </ToggleGroupItem>
       {#if brush}
         <ToggleGroupItem value="paint" disabled={none} data-part="plate-paint">
           <Brush aria-hidden="true" /><span class="@max-4xl/plate:sr-only"
@@ -189,7 +209,13 @@
     <DropdownMenu>
       <DropdownMenuTrigger>
         {#snippet child({ props })}
-          <Button {...props} variant="ghost" size="md" disabled={none}>
+          <Button
+            {...props}
+            variant="ghost"
+            size="md"
+            class="@max-4xl/plate:px-2"
+            disabled={none}
+          >
             <LayoutGrid aria-hidden="true" /><span
               class="@max-4xl/plate:sr-only">{t('slicer.plate.arrange')}</span
             ><ChevronDown aria-hidden="true" />
@@ -212,6 +238,19 @@
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={unselected} onSelect={onCopy}
           ><Copy />{t('slicer.plate.copy')}</DropdownMenuItem
+        >
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={plate.selected.length !== 1}
+          onSelect={() => {
+            onSplit('objects');
+          }}><Split />{t('slicer.plate.splitObjects')}</DropdownMenuItem
+        >
+        <DropdownMenuItem
+          disabled={plate.selected.length !== 1}
+          onSelect={() => {
+            onSplit('parts');
+          }}><Split />{t('slicer.plate.splitParts')}</DropdownMenuItem
         >
       </DropdownMenuContent>
     </DropdownMenu>

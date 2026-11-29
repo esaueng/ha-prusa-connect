@@ -242,11 +242,12 @@ func plateBytes(t *testing.T, plate fixture.Plate) []byte {
 
 // objectToolpaths is what the G-code prints between the labels of one
 // object: how often it is labelled, where it prints, the filament each
-// feature takes, in millimetres of filament, and where each feature
-// extrudes in X.
+// feature takes, in millimetres of filament, where each feature extrudes in
+// X, and the highest layer it extrudes on.
 type objectToolpaths struct {
 	labels             int
 	minX, maxX         float64
+	maxZ               float64
 	extruded           map[string]float64
 	kindMinX, kindMaxX map[string]float64
 }
@@ -255,6 +256,7 @@ var (
 	labelStart = regexp.MustCompile(`^M486 S(-?\d+)$`)
 	labelName  = regexp.MustCompile(`^M486 A(.+)$`)
 	axis       = regexp.MustCompile(` ([XYE])(-?[0-9.]+)`)
+	height     = regexp.MustCompile(` Z(-?[0-9.]+)`)
 )
 
 // toolpaths reads a text G-code file with relative extrusion into the
@@ -265,6 +267,7 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 	out := map[string]objectToolpaths{}
 	object, kind := -1, ""
 	declaring := -1
+	z := 0.0
 
 	scanner := bufio.NewScanner(bytes.NewReader(gcode))
 	for scanner.Scan() {
@@ -299,6 +302,10 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 			continue
 		}
 
+		if found := height.FindStringSubmatch(line); found != nil && strings.HasPrefix(line, "G1 ") {
+			z, _ = strconv.ParseFloat(found[1], 64)
+		}
+
 		name, known := names[object]
 		if !known || !strings.HasPrefix(line, "G1 ") {
 			continue
@@ -324,6 +331,7 @@ func toolpaths(gcode []byte) map[string]objectToolpaths {
 
 		if moved && extruded > 0 {
 			held.extruded[kind] += extruded
+			held.maxZ = max(held.maxZ, z)
 		}
 
 		if hasX && extruded > 0 {

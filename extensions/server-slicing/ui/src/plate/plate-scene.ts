@@ -4,6 +4,8 @@
 // plate store stays the only record.
 import {
   BufferGeometry,
+  DoubleSide,
+  EdgesGeometry,
   Float32BufferAttribute,
   Group,
   LineBasicMaterial,
@@ -14,6 +16,8 @@ import {
   MeshLambertMaterial,
   MeshPhongMaterial,
   Plane,
+  PlaneGeometry,
+  Quaternion,
   Raycaster,
   RingGeometry,
   SphereGeometry,
@@ -65,6 +69,13 @@ export interface SceneStroke {
   readonly eye: Vector3;
 }
 
+/** The plane of the Cut tool: its middle, the way its upper side faces, its size in mm. */
+export interface SceneCut {
+  readonly centre: Vector3;
+  readonly normal: Vector3;
+  readonly size: number;
+}
+
 /** The brush drawn under the pointer in paint mode, its radius in mm. */
 export interface SceneBrush {
   readonly kind: 'circle' | 'sphere' | 'fill';
@@ -85,6 +96,8 @@ export interface SceneEvents {
   layFlat(id: string, face: number): void;
   /** A stroke of a paint tool, in paint mode. */
   paint(stroke: SceneStroke): void;
+  /** A drag of the cut plane sets its height over the bed, in mm. */
+  cutHeight(height: number): void;
   /** A drag of the transform handles begins. */
   transformStart(): void;
   /** The change of the drag of the handles since it began. */
@@ -99,6 +112,8 @@ export interface PlateScene {
   view(top: boolean): void;
   /** The brush in paint mode. */
   brush(brush: SceneBrush): void;
+  /** The plane of the Cut tool, or none. */
+  cut(cut: SceneCut | undefined): void;
   /** The transform handles over a part, or none. */
   gizmo(gizmo: SceneGizmo | undefined): void;
   /**
@@ -132,6 +147,11 @@ const MODIFIER_COLOURS: Readonly<Record<ModifierType, number>> = {
 const OVERHANG = 0xf5b83d;
 const OVERHANG_OPACITY = 0.45;
 const BRUSH = 0xffffff;
+// The cut plane is the outline's light grey, see-through, so the part shows
+// through it on both sides.
+const CUT = 0xe8edf2;
+const CUT_OPACITY = 0.3;
+const UP = new Vector3(0, 0, 1);
 /** The brush is sampled at this share of its radius along a stroke. */
 const STROKE_STEP = 0.5;
 const MODIFIER_OPACITY = 0.35;
@@ -248,6 +268,13 @@ export const plateScene = (
     depthWrite: false,
   });
   const outlineMaterial = new LineBasicMaterial({ color: OUTLINE });
+  const cutMaterial = new MeshBasicMaterial({
+    color: CUT,
+    transparent: true,
+    opacity: CUT_OPACITY,
+    side: DoubleSide,
+    depthWrite: false,
+  });
   const faceMaterial = new MeshBasicMaterial({
     color: FACE,
     polygonOffset: true,
@@ -272,7 +299,17 @@ export const plateScene = (
   ring.renderOrder = 3;
   ring.visible = false;
   ball.visible = false;
-  scene.add(partGroup, outline, highlight, ring, ball);
+  // The cut plane: a square of the part's size and its edge.
+  const cutSquare = new PlaneGeometry(1, 1);
+  const cutPlane = new Mesh(cutSquare, cutMaterial);
+  const cutEdge = new LineSegments(
+    new EdgesGeometry(cutSquare),
+    outlineMaterial,
+  );
+  cutPlane.add(cutEdge);
+  cutPlane.renderOrder = 4;
+  cutPlane.visible = false;
+  scene.add(partGroup, outline, highlight, ring, ball, cutPlane);
   const handles = gizmoOn(
     scene,
     camera,
@@ -302,6 +339,9 @@ export const plateScene = (
   let pickable: Mesh[] = [];
   let mode: PlateMode = 'move';
   let drag: { pointer: number; x: number; y: number } | undefined;
+  /** A drag of the cut plane: where it began, on an upright plane facing the eye. */
+  let lift:
+    { pointer: number; from: number; height: number; plane: Plane } | undefined;
   let click: { pointer: number; x: number; y: number } | undefined;
   let hovered: { geometry: BufferGeometry; faces: Set<number> } | undefined;
 
@@ -437,6 +477,29 @@ export const plateScene = (
       controls.enabled = false;
       return;
     }
+    if (mode === 'cut' && cutPlane.visible) {
+      const [on] = ray.intersectObject(cutPlane, false);
+      if (on) {
+        controls.enabled = false;
+        canvas.setPointerCapture(event.pointerId);
+        // The height follows the pointer up and down a plane that stands
+        // upright through the press and faces the eye.
+        const facing = new Vector3()
+          .subVectors(camera.position, controls.target)
+          .setZ(0);
+        if (facing.lengthSq() === 0) facing.set(0, -1, 0);
+        lift = {
+          pointer: event.pointerId,
+          from: on.point.z,
+          height: cutPlane.position.z,
+          plane: new Plane().setFromNormalAndCoplanarPoint(
+            facing.normalize(),
+            on.point,
+          ),
+        };
+        return;
+      }
+    }
     const modifier = mode === 'move' ? hitModifier() : undefined;
     if (modifier) {
       controls.enabled = false;
@@ -488,6 +551,13 @@ export const plateScene = (
       return;
     }
     aim(event);
+    if (lift?.pointer === event.pointerId) {
+      if (!ray.ray.intersectPlane(lift.plane, floorPoint)) return;
+      events.cutHeight(
+        Math.max(0, roundMM(lift.height + floorPoint.z - lift.from)),
+      );
+      return;
+    }
     if (drag?.pointer === event.pointerId) {
       if (!ray.ray.intersectPlane(floor, floorPoint)) return;
       events.drag(
@@ -504,6 +574,13 @@ export const plateScene = (
       return;
     }
     canvas.dataset.axis = '';
+    if (mode === 'cut' && cutPlane.visible) {
+      const [on] = ray.intersectObject(cutPlane, false);
+      if (on) {
+        canvas.dataset.hover = 'plane';
+        return;
+      }
+    }
     const target = hit();
     canvas.dataset.hover =
       target || (mode === 'move' && hitModifier()) ? mode : '';
@@ -523,6 +600,10 @@ export const plateScene = (
 
   const release = (event: PointerEvent): void => {
     controls.enabled = true;
+    if (lift?.pointer === event.pointerId) {
+      lift = undefined;
+      return;
+    }
     if (stroke?.pointer === event.pointerId) {
       const { id } = stroke;
       stroke = undefined;
@@ -682,6 +763,22 @@ export const plateScene = (
     gizmo(next) {
       handles.show(next);
     },
+    cut(next) {
+      cutPlane.visible = next !== undefined;
+      if (next) {
+        cutPlane.position.copy(next.centre);
+        cutPlane.quaternion.copy(
+          new Quaternion().setFromUnitVectors(
+            UP,
+            next.normal.clone().normalize(),
+          ),
+        );
+        cutPlane.scale.setScalar(next.size);
+        // A press may come before the next frame lays the plane out.
+        cutPlane.updateMatrixWorld(true);
+      }
+      draw();
+    },
     brush(next) {
       brush = next;
       if (ring.visible || ball.visible) showBrush(ring.position);
@@ -699,6 +796,9 @@ export const plateScene = (
       canvas.removeEventListener('pointerleave', leave);
       handles.dispose();
       outline.geometry.dispose();
+      cutSquare.dispose();
+      cutEdge.geometry.dispose();
+      cutMaterial.dispose();
       highlight.geometry.dispose();
       ring.geometry.dispose();
       ball.geometry.dispose();
