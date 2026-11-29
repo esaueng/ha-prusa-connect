@@ -1,9 +1,10 @@
 import {
   BackSide,
   BoxGeometry,
-  type BufferGeometry,
   DoubleSide,
   BufferAttribute,
+  BufferGeometry,
+  Float32BufferAttribute,
   FrontSide,
   type Intersection,
   Matrix4,
@@ -116,6 +117,38 @@ describe('the triangle tree', () => {
           // The rays must test something.
           expect(hits).toBeGreaterThan(50);
         });
+
+  it('holds triangles split one by one, as unevenly spaced ones are', () => {
+    // Each triangle twice as far out as the one before: every split of the
+    // middle of the centres peels one triangle off, and the tree has as
+    // many leaves as triangles.
+    const corners: number[] = [];
+    for (let k = 0; k < 40; k += 1) {
+      const x = 2 ** k / 1e6;
+      corners.push(x, 0, 0, x + 1, 0, 0, x, 1, 0);
+    }
+    const geometry = new BufferGeometry().setAttribute(
+      'position',
+      new Float32BufferAttribute(corners, 3),
+    );
+    const tree = buildTree(geometry);
+    expect([...tree.order].sort((a, b) => a - b)).toEqual([
+      ...Array(40).keys(),
+    ]);
+    const mesh = new Mesh(
+      geometry,
+      new MeshBasicMaterial({ side: DoubleSide }),
+    );
+    mesh.raycast = raycastByTree;
+    mesh.updateMatrixWorld(true);
+    const hits: Intersection[] = [];
+    const last = 2 ** 39 / 1e6;
+    mesh.raycast(
+      new Raycaster(new Vector3(last, 0.2, 5), new Vector3(0, 0, -1)),
+      hits,
+    );
+    expect(hits[0]?.faceIndex).toBe(39);
+  });
 
   it('keeps the far bound of the raycaster, through a scaled matrix', () => {
     const mesh = meshOf(

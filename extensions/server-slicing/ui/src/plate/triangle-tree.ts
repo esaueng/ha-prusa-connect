@@ -73,13 +73,29 @@ export const buildTree = (geometry: BufferGeometry): TriangleTree => {
   const order = new Uint32Array(triangles);
   for (let t = 0; t < triangles; t += 1) order[t] = t;
 
-  // A tree of n leaves has 2n - 1 nodes.
-  const most = Math.max(1, 2 * Math.ceil(triangles / (LEAF / 2)));
-  const bounds = new Float32Array(most * 6);
-  const offset = new Uint32Array(most);
-  const second = new Uint32Array(most);
-  const count = new Uint32Array(most);
+  // A tree of n leaves has 2n - 1 nodes. Leaves at least half full is the
+  // usual case and the first guess; uneven splits make more leaves, up to
+  // one a triangle, and the arrays then grow.
+  let room = Math.max(1, 2 * Math.ceil(triangles / (LEAF / 2)));
+  let bounds = new Float32Array(room * 6);
+  let offset = new Uint32Array(room);
+  let second = new Uint32Array(room);
+  let count = new Uint32Array(room);
   let nodes = 0;
+  const grow = (): void => {
+    room *= 2;
+    const more = <T extends Float32Array | Uint32Array>(
+      held: T,
+      made: T,
+    ): T => {
+      made.set(held);
+      return made;
+    };
+    bounds = more(bounds, new Float32Array(room * 6));
+    offset = more(offset, new Uint32Array(room));
+    second = more(second, new Uint32Array(room));
+    count = more(count, new Uint32Array(room));
+  };
 
   // A leaf's box is read from its triangles' corners, once for each
   // triangle. A branch's is the union of its children's, worked out after.
@@ -148,6 +164,7 @@ export const buildTree = (geometry: BufferGeometry): TriangleTree => {
     }
     // Centres all in one place split in half, so the tree always ends.
     if (middle === start || middle === end) middle = (start + end) >> 1;
+    if (nodes + 2 > room) grow();
     const left = nodes++;
     const right = nodes++;
     offset[node] = left;
