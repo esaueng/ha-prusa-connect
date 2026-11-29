@@ -3,6 +3,7 @@ package threemf_test
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -255,6 +256,76 @@ func TestGeometryOnlyKeepsThePaintOfALegacyModelPart(t *testing.T) {
 		if !strings.Contains(model, `slic3rpe:custom_seam="4"`) {
 			t.Errorf("volume_type %q: the copy left out the paint of a model part", value)
 		}
+	}
+}
+
+// Volumes may share triangles, and PrusaSlicer reads each volume's painting
+// from its own range (3mf.cpp), so a triangle a model part takes keeps its
+// painting though a modifier takes it too.
+func TestGeometryOnlyKeepsThePaintOfATriangleAModelPartShares(t *testing.T) {
+	t.Parallel()
+
+	project := paintedPlate(t, `<metadata type="volume" key="volume_type" value="ModelPart"/>`, map[int]string{
+		3:  `slic3rpe:custom_supports="4"`,
+		14: `slic3rpe:custom_seam="8"`,
+	})
+	// A modifier over every triangle, read before the model part of 12 to 23.
+	project = replaceEntry(t, project, "Metadata/Slic3r_PE_model.config",
+		`<volume firstid="0" lastid="11"><metadata type="volume" key="volume_type" value="ModelPart"/>`,
+		`<volume firstid="0" lastid="23"><metadata type="volume" key="volume_type" value="ParameterModifier"/>`)
+
+	model := geometryOnlyModel(t, project)
+	if got := paintAttribute.FindAllString(model, -1); !slices.Equal(got, []string{`slic3rpe:custom_seam="8"`}) {
+		t.Errorf("the copy keeps the paint %v, and it keeps the shared triangle's alone", got)
+	}
+}
+
+// The painting is taken off a tag by its parsed attributes, so an attribute
+// whose quoted text reads like painting is kept as it was.
+func TestGeometryOnlyKeepsAnAttributeThatQuotesPainting(t *testing.T) {
+	t.Parallel()
+
+	// The note as written, and as it reads.
+	note, read := ` slic3rpe:custom_seam="4" &amp; `, ` slic3rpe:custom_seam="4" & `
+	project := paintedPlate(t, `<metadata type="volume" key="volume_type" value="SupportEnforcer"/>`, map[int]string{
+		13: `p:note='` + note + `' slic3rpe:custom_supports="4"`,
+	})
+	project = replaceEntry(t, project, "3D/3dmodel.model", `xmlns:slic3rpe=`, `xmlns:p="urn:note" xmlns:slic3rpe=`)
+
+	model := geometryOnlyModel(t, project)
+	dec := xml.NewDecoder(strings.NewReader(model))
+	triangles := 0
+
+	for {
+		tok, err := dec.RawToken()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			t.Fatalf("the copy does not read as XML: %v\n%s", err, model)
+		}
+
+		start, ok := tok.(xml.StartElement)
+		if !ok || start.Name.Local != "triangle" {
+			continue
+		}
+
+		if triangles++; triangles != 14 {
+			continue
+		}
+
+		want := []xml.Attr{
+			{Name: xml.Name{Local: "v1"}, Value: "9"}, {Name: xml.Name{Local: "v2"}, Value: "10"},
+			{Name: xml.Name{Local: "v3"}, Value: "11"}, {Name: xml.Name{Space: "p", Local: "note"}, Value: read},
+		}
+		if !slices.Equal(start.Attr, want) {
+			t.Errorf("triangle 13 reads %v, want %v", start.Attr, want)
+		}
+	}
+
+	if triangles != 24 {
+		t.Errorf("the copy has %d triangles, want 24", triangles)
 	}
 }
 

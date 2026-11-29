@@ -8,7 +8,7 @@ What changed in this module, newest first. The top heading is the version
 
 ### Added
 
-- `GeometryOnly` keeps the support and seam painting on the triangles of a project. It and `Rewrite` answer a `*PaintError` for an encoding PrusaSlicer would misread. The copy leaves out the painting of a modifier or a support volume, which PrusaSlicer never slices with.
+- `GeometryOnly` keeps the support and seam painting on the triangles of a project. It and `Rewrite` answer a `*PaintError` for an encoding PrusaSlicer would misread. The copy leaves out the painting of a triangle that only a modifier or a support volume takes, which PrusaSlicer never slices with.
 
 ## 0.1.15 - 2026-11-28
 
