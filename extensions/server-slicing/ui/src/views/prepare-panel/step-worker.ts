@@ -15,6 +15,8 @@ import type { RemusIo } from 'remus-wasm-io';
 import * as glue from 'remus-wasm-io/glue';
 import initRemus from 'remus-wasm-io/remus_wasm_io_bg.wasm?init';
 
+const STEP_ANGULAR_TOLERANCE_RAD = (5 * Math.PI) / 180;
+
 /** What the page asks for: a STEP file at one tolerance, under one limit. */
 export interface StepRequest {
   bytes: Uint8Array;
@@ -106,7 +108,7 @@ const tessellateStep = async ({
     return { ok: false, reason: 'empty', detail: 'The file holds no solid' };
   let stl: Uint8Array;
   try {
-    stl = io.exportStl(solids, tolerance);
+    stl = io.exportStl(solids, tolerance, STEP_ANGULAR_TOLERANCE_RAD);
   } catch (error) {
     return { ok: false, reason: 'refused', detail: detail(error) };
   }

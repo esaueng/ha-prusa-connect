@@ -11,6 +11,12 @@ What changed in this module, newest first. The top heading is the version
 - A slice fails if an object is missing from the G-code, even when an unescaped name makes the object metadata unreadable.
 - Imported 3MF objects keep the model config's volume order when all their volumes are solid.
 
+## 0.11.1 - 2026-11-28
+
+### Fixed
+
+- Imported STEP models use smaller triangles where needed to make curved surfaces smoother.
+
 ## 0.11.0 - 2026-11-28
 
 ### Added
