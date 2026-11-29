@@ -2,7 +2,7 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
   import { t } from '../../test/fakes';
-  import { emptyPlate, objectsPlate } from '../../test/plates';
+  import { emptyPlate, objectsPlate, paintedPlate } from '../../test/plates';
   import ObjectList from './object-list.svelte';
 
   const { Story } = defineMeta({
@@ -16,3 +16,4 @@
 <Story name="Modifier selected" args={{ plate: objectsPlate('modifier') }} />
 <Story name="Nothing selected" args={{ plate: objectsPlate('none') }} />
 <Story name="Empty plate" args={{ plate: emptyPlate() }} />
+<Story name="Painted object" args={{ plate: paintedPlate() }} />

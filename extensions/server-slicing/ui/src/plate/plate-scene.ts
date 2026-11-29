@@ -10,9 +10,12 @@ import {
   type Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshPhongMaterial,
   Plane,
   Raycaster,
+  RingGeometry,
+  SphereGeometry,
   Vector2,
   Vector3,
 } from 'three';
@@ -42,6 +45,26 @@ export interface ScenePart {
   /** The view leaves the part and its modifiers out. */
   readonly hidden?: boolean;
   readonly modifiers?: readonly SceneModifier[];
+  /** The painted triangles, in the part's own coordinates, coloured by state. */
+  readonly paint?: BufferGeometry | undefined;
+  /** The faces that overhang past the support threshold, in the same coordinates. */
+  readonly overhang?: BufferGeometry | undefined;
+}
+
+/** One place of a stroke on a part, both points on the bed. */
+export interface SceneStroke {
+  readonly phase: 'start' | 'move' | 'end';
+  readonly id: string;
+  readonly face: number;
+  readonly point: Vector3;
+  /** A point of the pointer's ray toward the eye. */
+  readonly eye: Vector3;
+}
+
+/** The brush drawn under the pointer in paint mode, its radius in mm. */
+export interface SceneBrush {
+  readonly kind: 'circle' | 'sphere' | 'fill';
+  readonly radius: number;
 }
 
 export interface SceneEvents {
@@ -56,6 +79,8 @@ export interface SceneEvents {
   dragEnd(): void;
   /** A press on a part in lay-flat mode, on the triangle `face`. */
   layFlat(id: string, face: number): void;
+  /** A stroke of a paint tool, in paint mode. */
+  paint(stroke: SceneStroke): void;
 }
 
 export interface PlateScene {
@@ -63,6 +88,10 @@ export interface PlateScene {
   parts(parts: readonly ScenePart[]): void;
   mode(mode: PlateMode): void;
   view(top: boolean): void;
+  /** The brush in paint mode. */
+  brush(brush: SceneBrush): void;
+  /** Draws a part's painting while a stroke changes it. */
+  overlay(id: string, paint: BufferGeometry): void;
   dispose(): void;
 }
 
@@ -84,6 +113,13 @@ const MODIFIER_COLOURS: Readonly<Record<ModifierType, number>> = {
   SupportBlocker: 0xf05454,
   SupportEnforcer: 0x4f8fe8,
 };
+// The overhang shading is the theme's warning amber, see-through so the
+// painting under it shows.
+const OVERHANG = 0xf5b83d;
+const OVERHANG_OPACITY = 0.45;
+const BRUSH = 0xffffff;
+/** The brush is sampled at this share of its radius along a stroke. */
+const STROKE_STEP = 0.5;
 const MODIFIER_OPACITY = 0.35;
 const MODIFIER_SELECTED_OPACITY = 0.6;
 
@@ -167,6 +203,36 @@ export const plateScene = (
     }
     return material;
   };
+  // The painting and the shading lie on the part's faces, drawn in front of
+  // them. The painting is nearer than the shading, so the shading never
+  // covers it.
+  const paintMaterial = new MeshLambertMaterial({
+    vertexColors: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const overhangMaterial = new MeshBasicMaterial({
+    color: OVERHANG,
+    transparent: true,
+    opacity: OVERHANG_OPACITY,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const brushMaterial = new MeshBasicMaterial({
+    color: BRUSH,
+    transparent: true,
+    opacity: 0.9,
+    depthTest: false,
+  });
+  const ballMaterial = new MeshBasicMaterial({
+    color: BRUSH,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
   const outlineMaterial = new LineBasicMaterial({ color: OUTLINE });
   const faceMaterial = new MeshBasicMaterial({
     color: FACE,
@@ -186,9 +252,19 @@ export const plateScene = (
   const highlight = new Mesh(new BufferGeometry(), faceMaterial);
   highlight.matrixAutoUpdate = false;
   highlight.visible = false;
-  scene.add(partGroup, outline, highlight);
+  // The brush: a ring that faces the eye, and for the sphere a ball inside it.
+  const ring = new Mesh(new RingGeometry(0.9, 1, 48), brushMaterial);
+  const ball = new Mesh(new SphereGeometry(1, 24, 16), ballMaterial);
+  ring.renderOrder = 3;
+  ring.visible = false;
+  ball.visible = false;
+  scene.add(partGroup, outline, highlight, ring, ball);
 
   const meshes = new Map<string, Mesh>();
+  const paintMeshes = new Map<string, Mesh>();
+  const overhangMeshes = new Map<string, Mesh>();
+  let brush: SceneBrush = { kind: 'circle', radius: 2 };
+  let stroke: { pointer: number; id: string; x: number; y: number } | undefined;
   /** The modifiers drawn, by `<part>/<modifier>`. */
   const modifierMeshes = new Map<string, Mesh>();
   /** The modifiers a press may take: those of the selected parts. */
@@ -220,14 +296,82 @@ export const plateScene = (
     const [part = '', modifier = ''] = name.split('/');
     return { part, modifier };
   };
-  const hit = (): { id: string; face: number } | undefined => {
+  const hit = (
+    only?: string,
+  ): { id: string; face: number; point: Vector3 } | undefined => {
     partGroup.updateMatrixWorld(true);
     const [first] = ray.intersectObjects(
-      [...meshes.values()].filter((mesh) => mesh.visible),
+      [...meshes.values()].filter(
+        (mesh) => mesh.visible && (only === undefined || mesh.name === only),
+      ),
       false,
     );
     const id = first?.object.name;
-    return first && id ? { id, face: first.faceIndex ?? 0 } : undefined;
+    return first && id
+      ? { id, face: first.faceIndex ?? 0, point: first.point.clone() }
+      : undefined;
+  };
+
+  /** Puts the brush where the pointer is on a part, or hides it. */
+  const showBrush = (at: Vector3 | undefined): void => {
+    const shown = at !== undefined && mode === 'paint';
+    if (!shown && !ring.visible) return;
+    ring.visible = shown && brush.kind !== 'fill';
+    ball.visible = shown && brush.kind === 'sphere';
+    if (at) {
+      ring.position.copy(at);
+      ring.quaternion.copy(camera.quaternion);
+      ring.scale.setScalar(brush.radius);
+      ball.position.copy(at);
+      ball.scale.setScalar(brush.radius);
+    }
+    draw();
+  };
+
+  /** The pointer's ray from the eye, as a stroke takes it. */
+  const strokeAt = (
+    phase: SceneStroke['phase'],
+    target: { id: string; face: number; point: Vector3 },
+  ): void => {
+    events.paint({
+      phase,
+      id: target.id,
+      face: target.face,
+      point: target.point,
+      eye: ray.ray.origin.clone(),
+    });
+  };
+
+  /**
+   * Paints along the pointer's way from the last place to this one, a few
+   * places a brush apart, so a fast stroke leaves no gaps. The places are
+   * cast on the part the stroke began on.
+   */
+  const strokeTo = (event: PointerEvent): void => {
+    if (!stroke) return;
+    const box = canvas.getBoundingClientRect();
+    // The view is orthographic, so a millimetre is the same on screen
+    // everywhere in it.
+    const perMM =
+      (box.height * camera.zoom) / Math.max(camera.top - camera.bottom, 1e-6);
+    const spacing = Math.max(1, brush.radius * perMM * STROKE_STEP);
+    const dx = event.clientX - stroke.x;
+    const dy = event.clientY - stroke.y;
+    const steps = Math.min(64, Math.ceil(Math.hypot(dx, dy) / spacing));
+    for (let step = 1; step <= steps; step += 1) {
+      const share = step / steps;
+      pointer.set(
+        ((stroke.x + dx * share - box.left) / box.width) * 2 - 1,
+        1 - ((stroke.y + dy * share - box.top) / box.height) * 2,
+      );
+      ray.setFromCamera(pointer, camera);
+      const target = hit(stroke.id);
+      if (target) strokeAt('move', target);
+    }
+    stroke.x = event.clientX;
+    stroke.y = event.clientY;
+    aim(event);
+    showBrush(hit(stroke.id)?.point);
   };
 
   const showFace = (target: { id: string; face: number } | undefined): void => {
@@ -276,6 +420,16 @@ export const plateScene = (
     // is the plate's, so they are switched off until it ends.
     controls.enabled = false;
     canvas.setPointerCapture(event.pointerId);
+    if (mode === 'paint') {
+      stroke = {
+        pointer: event.pointerId,
+        id: target.id,
+        x: event.clientX,
+        y: event.clientY,
+      };
+      strokeAt('start', target);
+      return;
+    }
     if (mode === 'layflat') {
       events.layFlat(target.id, target.face);
       showFace(undefined);
@@ -289,6 +443,10 @@ export const plateScene = (
   };
 
   const move = (event: PointerEvent): void => {
+    if (stroke?.pointer === event.pointerId) {
+      strokeTo(event);
+      return;
+    }
     aim(event);
     if (drag?.pointer === event.pointerId) {
       if (!ray.ray.intersectPlane(floor, floorPoint)) return;
@@ -300,8 +458,10 @@ export const plateScene = (
     }
     if (event.buttons !== 0) return;
     const target = hit();
-    canvas.dataset.hover = target || hitModifier() ? mode : '';
+    canvas.dataset.hover =
+      target || (mode === 'move' && hitModifier()) ? mode : '';
     showFace(mode === 'layflat' ? target : undefined);
+    showBrush(target?.point);
   };
 
   const up = (event: PointerEvent): void => {
@@ -316,6 +476,18 @@ export const plateScene = (
 
   const release = (event: PointerEvent): void => {
     controls.enabled = true;
+    if (stroke?.pointer === event.pointerId) {
+      const { id } = stroke;
+      stroke = undefined;
+      events.paint({
+        phase: 'end',
+        id,
+        face: -1,
+        point: new Vector3(),
+        eye: new Vector3(),
+      });
+      return;
+    }
     if (drag?.pointer !== event.pointerId) return;
     drag = undefined;
     events.dragEnd();
@@ -324,6 +496,38 @@ export const plateScene = (
   const leave = (): void => {
     canvas.dataset.hover = '';
     showFace(undefined);
+    if (!stroke) showBrush(undefined);
+  };
+
+  /** Draws a geometry of a part over it, with the part's matrix, or takes it off. */
+  const layer = (
+    drawn: Map<string, Mesh>,
+    id: string,
+    geometry: BufferGeometry | undefined,
+    matrix: Matrix4 | undefined,
+    material: MeshLambertMaterial | MeshBasicMaterial,
+    order: number,
+  ): void => {
+    let mesh = drawn.get(id);
+    if (!geometry || !matrix) {
+      if (mesh) {
+        partGroup.remove(mesh);
+        drawn.delete(id);
+      }
+      return;
+    }
+    if (!mesh) {
+      mesh = new Mesh(geometry, material);
+      mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = order;
+      // A press goes to the part under it, never to its painting.
+      mesh.raycast = () => undefined;
+      drawn.set(id, mesh);
+      partGroup.add(mesh);
+    }
+    mesh.geometry = geometry;
+    mesh.matrix.copy(matrix);
+    mesh.matrixWorldNeedsUpdate = true;
   };
 
   canvas.addEventListener('pointerdown', down, { capture: true });
@@ -386,7 +590,28 @@ export const plateScene = (
         mesh.matrixWorldNeedsUpdate = true;
         mesh.material = materialOf(part);
         mesh.visible = part.hidden !== true;
+        const shown = part.hidden !== true;
+        layer(
+          paintMeshes,
+          part.id,
+          shown ? part.paint : undefined,
+          part.matrix,
+          paintMaterial,
+          1,
+        );
+        layer(
+          overhangMeshes,
+          part.id,
+          shown ? part.overhang : undefined,
+          part.matrix,
+          overhangMaterial,
+          2,
+        );
       }
+      for (const drawn of [paintMeshes, overhangMeshes])
+        for (const id of [...drawn.keys()])
+          if (!present.has(id))
+            layer(drawn, id, undefined, undefined, paintMaterial, 0);
       outline.geometry.dispose();
       outline.geometry = outlineOf(
         parts
@@ -399,9 +624,23 @@ export const plateScene = (
     },
     mode(next) {
       mode = next;
+      // Painting the underside of a model needs a view from below the bed,
+      // as PrusaSlicer's paint tools give. The other modes stay above it.
+      controls.maxPolarAngle = mode === 'paint' ? Math.PI : Math.PI / 2;
+      controls.update();
       if (mode !== 'layflat') showFace(undefined);
+      if (mode !== 'paint') showBrush(undefined);
     },
     view: stage.view,
+    brush(next) {
+      brush = next;
+      if (ring.visible || ball.visible) showBrush(ring.position);
+    },
+    overlay(id, paint) {
+      const mesh = meshes.get(id);
+      layer(paintMeshes, id, paint, mesh?.matrix, paintMaterial, 1);
+      draw();
+    },
     dispose() {
       canvas.removeEventListener('pointerdown', down, { capture: true });
       canvas.removeEventListener('pointermove', move);
@@ -410,7 +649,13 @@ export const plateScene = (
       canvas.removeEventListener('pointerleave', leave);
       outline.geometry.dispose();
       highlight.geometry.dispose();
+      ring.geometry.dispose();
+      ball.geometry.dispose();
       for (const material of [
+        paintMaterial,
+        overhangMaterial,
+        brushMaterial,
+        ballMaterial,
         ...Object.values(materials),
         ...modifierMaterials.values(),
         outlineMaterial,

@@ -660,7 +660,7 @@ describe('a 3MF on the build plate', () => {
       await expect
         .element(
           page.getByText(
-            /print settings, painting and plates are not imported/u,
+            /print settings, its colour painting and its plates are not imported/u,
           ),
         )
         .toBeVisible();

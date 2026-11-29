@@ -3,11 +3,13 @@
   modifiers of each object under it. A row selects its object or modifier, as
   a press in the 3D view does, and the selection shows in both. Each object
   can be renamed, hidden in the view, or deleted. A badge counts the settings
-  an object or a modifier changes over the profile.
+  an object or a modifier changes over the profile, and another says the
+  object has support or seam painting.
 -->
 <script lang="ts">
   import {
     Box,
+    Brush,
     Eye,
     EyeOff,
     Pencil,
@@ -23,6 +25,7 @@
 
   import type { Translate } from '../../api';
   import { shownSettings } from '../../plate/object-settings';
+  import { painted } from '../../plate/paint';
   import type { Modifier, Part } from '../../plate/part';
   import { MAX_NAME, type Plate } from '../../plate/plate.svelte';
   import { SWATCH } from './variants';
@@ -178,6 +181,13 @@
               </Button>
             {/if}
             {@render ownSettings(settingsCount(part.settings, false))}
+            {#if painted(part.paint)}
+              <Badge variant="outline" size="sm" data-part="object-painted"
+                ><Brush aria-hidden="true" /><span class="sr-only"
+                  >{t('slicer.objects.painted')}</span
+                ></Badge
+              >
+            {/if}
             <Button
               variant="ghost"
               size="icon-sm"

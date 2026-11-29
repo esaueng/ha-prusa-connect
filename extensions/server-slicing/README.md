@@ -56,7 +56,7 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/fixture/` | the small projects the tests slice |
 | `internal/jobs/` | the queue, the workers and the record of each job |
 | `internal/routes/` | the HTTP routes and their refusal codes |
-| `ui/src/plate/` | the plate: its parts, settings and modifiers, Undo, the 3D view, and the 3MF project it is sliced as |
+| `ui/src/plate/` | the plate: its parts, settings, modifiers and painting, Undo, the 3D view, and the 3MF project it is sliced as |
 | `ui/src/preview/` | the G-code reader and its worker, and the Preview's store and 3D view |
 | `testdata/fake-slicer.sh` | the stand-in slicer the tests run |
 

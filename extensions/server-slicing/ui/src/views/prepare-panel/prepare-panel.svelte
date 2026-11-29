@@ -27,8 +27,18 @@
   import type { STLBed, Translate } from '../../api';
   import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
   import { makeProject } from '../../plate/project-3mf';
+  import { PaintBrush } from '../../plate/paint-brush.svelte';
+  import {
+    AUTOMATIC_THRESHOLD,
+    PaintLayers,
+    PaintStroke,
+  } from '../../plate/paint-stroke';
   import { PlateFlow, signatureOf } from '../../plate/plate-flow.svelte';
-  import { plateScene, type PlateScene } from '../../plate/plate-scene';
+  import {
+    plateScene,
+    type PlateScene,
+    type SceneStroke,
+  } from '../../plate/plate-scene';
   import { Plate } from '../../plate/plate.svelte';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
@@ -75,6 +85,7 @@
   import type { Remembered } from '../../remembered.svelte';
   import { ObjectList } from '../object-list';
   import { ObjectSettings } from '../object-settings';
+  import { PaintPanel } from '../paint-panel';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
@@ -313,6 +324,77 @@
     };
   });
   const plate = new Plate(() => bed);
+  /** What the paint tools are set to; it stays as it is between strokes. */
+  const brush = new PaintBrush();
+  /** The meshes the 3D view draws the painting and the overhangs with. */
+  const layers = new PaintLayers();
+  /** The stroke the pointer is drawing, and what the view shows of it. */
+  let stroke: PaintStroke | undefined;
+  let live: { frame: number | undefined; geometry?: { dispose: () => void } } =
+    { frame: undefined };
+  // The support threshold the overhangs are shaded at: an object's own, else
+  // the print settings'. 0 is PrusaSlicer's automatic detection.
+  const presetThreshold = $derived(
+    Number.parseFloat(values.support_material_threshold ?? '0') || 0,
+  );
+  const thresholdOf = (settings: Readonly<Record<string, string>>): number =>
+    Number.parseFloat(settings.support_material_threshold ?? '') ||
+    presetThreshold ||
+    AUTOMATIC_THRESHOLD;
+  const shownThreshold = $derived({
+    setting:
+      Number.parseFloat(
+        plate.selection[0]?.settings.support_material_threshold ?? '',
+      ) || presetThreshold,
+    shownAt: thresholdOf(plate.selection[0]?.settings ?? {}),
+  });
+
+  /** Draws the stroke's painting so far, once a frame. */
+  const showLive = (): void => {
+    if (live.frame !== undefined) return;
+    live.frame = window.requestAnimationFrame(() => {
+      live.frame = undefined;
+      if (!stroke) return;
+      const geometry = stroke.overlay();
+      scene?.overlay(stroke.part.id, geometry);
+      live.geometry?.dispose();
+      live.geometry = geometry;
+    });
+  };
+
+  const endLive = (): void => {
+    if (live.frame !== undefined) window.cancelAnimationFrame(live.frame);
+    live.geometry?.dispose();
+    live = { frame: undefined };
+  };
+
+  /** One place of a stroke the 3D view reports. */
+  const painting = (event: SceneStroke): void => {
+    if (event.phase === 'start') {
+      const part = plate.parts.find((one) => one.id === event.id);
+      if (!part) return;
+      plate.choose(part.id);
+      stroke = new PaintStroke(part, {
+        tool: brush.tool,
+        cursor: brush.cursor,
+        state: brush.state,
+        radius: brush.radius,
+        angle: brush.angle,
+      });
+    }
+    if (stroke?.part.id !== event.id) return;
+    if (event.phase === 'end') {
+      const done = stroke;
+      stroke = undefined;
+      const map = done.result();
+      if (map) plate.paint(done.part.id, done.brush.tool, map);
+      endLive();
+      return;
+    }
+    // A smart fill paints once, where the press was.
+    if (event.phase === 'move' && stroke.brush.cursor === 'fill') return;
+    if (stroke.at(event)) showLive();
+  };
   const destination = $derived(
     destinations.find((one) => one.name === choices.storage) ?? destinations[0],
   );
@@ -807,6 +889,7 @@
         layFlat: (part, face) => {
           plate.layFlat(part, face);
         },
+        paint: painting,
       });
       scene = made;
       return () => {
@@ -845,7 +928,7 @@
       event.preventDefault();
       plate.remove();
     } else if (event.key === 'Escape') {
-      if (plate.mode === 'layflat') plate.mode = 'move';
+      if (plate.mode !== 'move') plate.mode = 'move';
       else plate.clearSelection();
     }
   };
@@ -859,8 +942,17 @@
     const selected = plate.selected;
     const hidden = plate.hidden;
     const chosen = plate.modifier;
+    const paintMode = plate.mode === 'paint';
+    const tool = brush.tool;
+    const overhangs = paintMode && tool === 'supports' && brush.overhangs;
+    layers.keep(new Set(plate.parts.map((part) => part.id)));
+    if (!overhangs) layers.dropOverhangs();
     scene?.parts(
       plate.parts.map((part) => ({
+        ...(paintMode ? { paint: layers.paintOf(part, tool) } : {}),
+        ...(overhangs
+          ? { overhang: layers.overhangOf(part, thresholdOf(part.settings)) }
+          : {}),
         id: part.id,
         geometry: part.geometry,
         matrix: worldMatrix(part),
@@ -881,6 +973,10 @@
 
   $effect(() => {
     scene?.mode(plate.mode);
+  });
+
+  $effect(() => {
+    scene?.brush({ kind: brush.cursor, radius: brush.radius });
   });
 
   $effect(() => {
@@ -934,6 +1030,8 @@
       controller.abort();
       preview.dispose();
       importNotes = [];
+      endLive();
+      layers.dispose();
       plate.dispose();
     };
   });
@@ -956,6 +1054,7 @@
 >
   <PlateToolbar
     {plate}
+    {brush}
     {top}
     adding={loading}
     {links}
@@ -1106,6 +1205,20 @@
             reslicing={flow.busy}
             {t}
             onReslice={() => void sliceOnly()}
+          />
+        </div>
+      {/if}
+
+      {#if view === 'prepare' && plate.mode === 'paint' && plate.parts.length > 0}
+        <div class="paint absolute end-3 top-1/2 z-10">
+          <PaintPanel
+            {brush}
+            canClear={plate.hasPaint(brush.tool)}
+            threshold={shownThreshold}
+            {t}
+            onClear={() => {
+              plate.clearPaint(brush.tool);
+            }}
           />
         </div>
       {/if}
@@ -1386,6 +1499,15 @@
   }
 
   canvas[data-mode='layflat'] {
+    cursor: crosshair;
+  }
+
+  /* The brush panel stands in the middle of the plate's end edge. */
+  .paint {
+    translate: 0 -50%;
+  }
+
+  canvas:global([data-hover='paint']) {
     cursor: crosshair;
   }
 

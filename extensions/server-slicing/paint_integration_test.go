@@ -109,6 +109,12 @@ func pagePaint(t *testing.T, r rig) {
 	}
 
 	written := sliceWithPlate(t, r, "page-paint", page)
+	if dir := os.Getenv("SLICER_PLATE_OUT"); dir != "" {
+		if err = os.WriteFile(filepath.Join(dir, "page-paint.gcode"), written, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	paths := toolpaths(written)
 	seams := seamsOf(written)
 

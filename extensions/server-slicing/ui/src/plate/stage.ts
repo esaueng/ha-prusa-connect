@@ -153,6 +153,12 @@ export const stageOn = (
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   controls.addEventListener('change', draw);
+  // A view from under the bed, which painting allows, would look at the
+  // bed's own underside, so the bed is left out while the eye is below it.
+  const underBed = (): void => {
+    bedGroup.visible = camera.position.z >= controls.target.z;
+  };
+  controls.addEventListener('change', underBed);
 
   return {
     renderer,
@@ -194,6 +200,7 @@ export const stageOn = (
     dispose: () => {
       if (frame !== undefined) window.cancelAnimationFrame(frame);
       observer.disconnect();
+      controls.removeEventListener('change', underBed);
       controls.dispose();
       plate.geometry.dispose();
       grid.geometry.dispose();
