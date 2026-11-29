@@ -40,6 +40,12 @@ func PrepareBeds(profiles map[string]string) map[string]STLBed {
 	return beds
 }
 
+// Bed reads a print volume from the bed_shape and max_print_height of a
+// config, when the bed is a rectangle.
+func Bed(shape, height string) (STLBed, bool) {
+	return rectangularBed(shape, height)
+}
+
 type corner struct{ x, y float64 }
 
 func rectangularBed(shape, height string) (STLBed, bool) {
