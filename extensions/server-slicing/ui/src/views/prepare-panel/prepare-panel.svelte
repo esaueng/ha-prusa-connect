@@ -552,10 +552,12 @@
   const download = async (): Promise<void> => {
     notice = undefined;
     if (!canSlice) return;
+    const before = flow.latest;
     const file = await flow.download(input());
+    // A download of a changed plate slices it again, and Preview shows that
+    // slice even when the download itself fails.
+    if (view === 'preview' && flow.latest !== before) showPreview();
     if (!file) return;
-    // A download of a changed plate slices it again; Preview shows that slice.
-    if (view === 'preview') showPreview();
     const href = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = href;

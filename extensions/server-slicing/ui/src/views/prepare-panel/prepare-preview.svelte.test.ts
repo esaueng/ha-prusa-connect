@@ -168,6 +168,41 @@ describe('the workspace’s Preview', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows the new slice when the download after it fails', async () => {
+    const { api, props } = workspace({
+      download: () =>
+        Promise.reject(
+          Object.assign(new Error('The storage refused the file'), {
+            code: 'core.storage/NOT_FOUND',
+          }),
+        ),
+    });
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await sliceOnly();
+    await expect.element(status()).toMatchTextContent('10 layers');
+    await mode('Prepare').click();
+    await userEvent.keyboard('r');
+    await mode('Preview').click();
+    await expect
+      .element(page.getByRole('button', { name: 'Slice again' }))
+      .toBeVisible();
+
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Download G-code' }).click();
+    await expect
+      .element(page.getByText('core.storage/NOT_FOUND'))
+      .toBeVisible();
+    await expect.poll(() => api.submit).toHaveBeenCalledTimes(2);
+    await expect
+      .element(page.getByRole('button', { name: 'Slice again' }))
+      .not.toBeInTheDocument();
+    expect(api.open).toHaveBeenCalledTimes(2);
+  });
+
   it('reads the slice once, however often the switch is pressed', async () => {
     const { api, props } = workspace();
     await page.viewport(1440, 900);
