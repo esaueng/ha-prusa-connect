@@ -3,6 +3,7 @@ package arch_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -25,6 +26,28 @@ const writingStyleScript = "scripts/check-writing-style.sh"
 // the check running rather than the header comment describing it, so a check
 // that lands without its comment is counted all the same.
 var styleCheckAnnouncement = regexp.MustCompile(`(?m)^echo "([0-9]+)\. `)
+
+func TestWritingStyleGateAcceptsTheBaselineWithMawk(t *testing.T) {
+	mawk, lookErr := exec.LookPath("mawk")
+	if lookErr != nil {
+		t.Skip("mawk is unavailable")
+	}
+
+	shim := t.TempDir()
+	if err := os.Symlink(mawk, filepath.Join(shim, "awk")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "bash", writingStyleScript)
+	cmd.Dir = repoRoot(t)
+	cmd.Env = append(
+		cmd.Environ(),
+		"PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"WRITING_STYLE_BASE=none",
+	)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the writing-style gate failed under mawk: %v\n%s", err, output)
+	}
+}
 
 func TestAgentsCountsTheWritingStyleChecksTheScriptRuns(t *testing.T) {
 	root := repoRoot(t)

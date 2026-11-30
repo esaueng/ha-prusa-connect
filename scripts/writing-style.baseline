@@ -15,4 +15,7 @@ heading	docs/src/content/docs/plugin-wire-protocol.md	1
 # Check 6, the bolded lead-in budget, once the pattern stopped requiring the
 # bolding at column 0. Every line is a file that was already over the cap and
 # invisible to the check, not a file that got worse.
+bold	.agents/rules/adversarial-review.md	1
+bold	docs/src/content/docs/onboarding/the-data-flow.md	1
+bold	docs/src/content/docs/prusa-command-architecture.md	1
 # Check 6 in the session logs the owner decides the fate of.
