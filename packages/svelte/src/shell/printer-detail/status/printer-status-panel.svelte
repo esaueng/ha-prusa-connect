@@ -49,7 +49,7 @@
   } from './presentation';
   import PrintControls from './print-controls.svelte';
   import PrinterDialog from './printer-dialog.svelte';
-  import type { PrinterStatusPanelProps } from './types';
+  import type { PrinterStatusPanelProps, StatusJob } from './types';
 
   let {
     device,
@@ -79,11 +79,20 @@
   const BLOCK_LABEL = 'text-xs font-medium text-muted-foreground';
 
   const MS_PER_SECOND = 1000;
+  const NO_JOB: StatusJob = {
+    name: undefined,
+    path: undefined,
+    progress: null,
+    remainingSeconds: undefined,
+    elapsedSeconds: undefined,
+  };
 
   const printerState = $derived(stateOf(telemetry, device));
   const variant = $derived(PRINTER_STATE_VARIANT[printerState]);
   const finished = $derived(variant === 'finished');
-  const job = $derived(jobOf(telemetry, device));
+  const job = $derived(
+    printerState === 'IDLE' ? NO_JOB : jobOf(telemetry, device),
+  );
   const progress = $derived(finished ? 100 : job.progress);
   const jobFallback = $derived(
     jobFallbackOf({ state: printerState, jobRunning: device.job?.running }),

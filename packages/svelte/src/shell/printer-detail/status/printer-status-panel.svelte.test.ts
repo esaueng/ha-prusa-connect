@@ -656,9 +656,11 @@ describe('PrinterStatusPanel', () => {
   // The row carries what the print was.
   it('lists what the printer last ran and runs it again', async () => {
     const onCommand = vi.fn();
+    const last = history.jobs?.last;
+    if (last === undefined) throw new Error('the fixture has a last print');
     const { container } = await render(PrinterStatusPanel, {
       props: props({
-        device: idle(),
+        device: device('IDLE', { job: { ...last, running: false } }),
         commands: { onCommand },
         history,
         historyHref: '#/printers/p0/info',
@@ -674,7 +676,7 @@ describe('PrinterStatusPanel', () => {
       .element(page.getByRole('link', { name: 'All prints' }))
       .toBeVisible();
 
-    // The card above holds the one visible Print again; the row's is in its menu.
+    // The row offers Print again in its menu.
     expect(
       page.getByRole('button', { name: /Print again/ }).elements(),
     ).toHaveLength(0);
@@ -771,39 +773,7 @@ describe('PrinterStatusPanel', () => {
       .toHaveAttribute('aria-disabled', 'true');
   });
 
-  // A stopped send leaves the machine naming a file it removed (CL-275).
-  // The card says so in place of Print again, and the row refuses it.
-  // A printer back in Idle still names the print it ran last, on one line
-  // with Print again, and the line is only as tall as its file box.
-  it('keeps the print an idle printer ran last on a line of its own height', async () => {
-    const { container } = await render(PrinterStatusPanel, {
-      props: props({
-        device: device('IDLE', {
-          job: {
-            display_name: 'ball-holder.bgcode',
-            id: '0b6f2f4e-1d7c-4f61-9a43-5e2a1c9d8b70',
-            device_job_id: '15',
-            path: 'usb/ball-holder.bgcode',
-            progress: 0,
-            running: false,
-            state: 'IDLE',
-            time_remaining_ms: 0,
-          },
-        }),
-      }),
-    });
-
-    const name = container.querySelector('[data-slot="clipped-name"]');
-    const plate = container.querySelector('[data-slot="file-thumbnail"]');
-    if (name?.parentElement == null || plate === null) {
-      throw new Error('no print line rendered');
-    }
-    expect(name.parentElement.getBoundingClientRect().height).toBe(
-      plate.getBoundingClientRect().height,
-    );
-  });
-
-  it('offers no Print again for a file the printer no longer holds', async () => {
+  it('shows a stopped print only in Recent prints when the printer returns to Idle', async () => {
     const checked: string[][] = [];
     const files = {
       checkHeld: (paths: readonly string[]) => {
@@ -813,36 +783,37 @@ describe('PrinterStatusPanel', () => {
       },
       holds: () => false,
     };
-    await render(PrinterStatusPanel, {
-      props: props({
-        device: device('IDLE', {
-          job: {
-            display_name: 'sheep_partial.bgcode',
-            id: '01a1bfd0-4754-7436-92fa-fc0be5462f87',
-            device_job_id: '333',
-            path: '/usb/SHEEP_~2.BGC',
-            progress: 0,
-            running: false,
-            state: 'IDLE',
-            time_remaining_ms: 0,
-          },
-        }),
-        history,
-        files,
-      }),
+    const last = history.jobs?.last;
+    if (last === undefined) throw new Error('the fixture has a last print');
+    const stopped = { ...last, progress: 0, state: 'STOPPED', running: false };
+    const printer = device('STOPPED', { job: stopped });
+    const { rerender } = await render(PrinterStatusPanel, {
+      props: props({ device: printer, recent: [stopped], files }),
     });
 
+    const fileGone = page.getByText('The file is no longer on the printer.');
+    await expect.element(fileGone).toBeVisible();
     await expect
-      .element(page.getByText('The file is no longer on the printer.'))
+      .element(page.getByRole('progressbar', { name: /Camera_Mount_Bracket/ }))
+      .toHaveAttribute('aria-valuenow', '0');
+
+    await rerender({ device: { ...printer, state: { '/state': 'IDLE' } } });
+
+    await expect.element(page.getByText('No print running')).toBeVisible();
+    await expect.element(fileGone).not.toBeInTheDocument();
+    expect(page.getByRole('progressbar').elements()).toHaveLength(0);
+    await expect.element(page.getByText('Recent prints')).toBeVisible();
+    await expect
+      .element(page.getByRole('link', { name: stopped.display_name }))
       .toBeVisible();
     expect(
-      page.getByRole('button', { name: /Print again/ }).elements(),
-    ).toHaveLength(0);
-    expect(checked.at(-1)).toEqual(['/usb/SHEEP_~2.BGC', PRINT_PATH]);
+      page.getByText(stopped.display_name, { exact: true }).elements(),
+    ).toHaveLength(1);
+    expect(checked.at(-1)).toEqual([PRINT_PATH]);
 
     await page
       .getByRole('button', {
-        name: 'Actions for Camera_Mount_Bracket_v3.bgcode',
+        name: `Actions for ${stopped.display_name}`,
       })
       .click();
     const again = page.getByRole('menuitem', { name: /Print again/ });

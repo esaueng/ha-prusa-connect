@@ -412,8 +412,13 @@ inf { next }
   } else if (MODE == "absent") {
     t = line
     n += gsub(/(^|[^A-Za-z])(nobody|no one|no author|no reviewer|no operator|no reader)([^A-Za-z]|$)/, "", t)
-  } else if (MODE == "bold" && $0 ~ /^([ \t]*([-*+]|[0-9]+[.)])[ \t]+)?\*\*[^*]{3,90}\*\*[.,:]?[ \t]+[^ \t]/) {
-    n++
+  } else if (MODE == "bold") {
+    lead = $0
+    sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", lead)
+    if (!match(lead, /^\*\*[^*]+\*\*/)) next
+    phrase_length = RLENGTH - length("****")
+    if (phrase_length >= 3 && phrase_length <= 90 &&
+        substr(lead, RLENGTH + 1) ~ /^[.,:]?[ \t]+[^ \t]/) n++
   }
 }
 END { FILENAME = ""; flush() }
