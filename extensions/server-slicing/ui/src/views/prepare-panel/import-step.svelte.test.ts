@@ -93,6 +93,19 @@ describe('the STEP reader', () => {
     geometry.dispose();
   });
 
+  it('reads spaced complex rational B-spline curves and surfaces', async () => {
+    const imported = await readMeshFile(
+      await loadFixture('complex_rational_half_cylinder.step'),
+    );
+    expect(imported.bodies).toBe(1);
+    const geometry = only(imported);
+    try {
+      expect(size(geometry)).toEqual([4, 2, 3]);
+    } finally {
+      geometry.dispose();
+    }
+  });
+
   it('reads an AP203 part from a CAD system at the tolerance it is given', async () => {
     const file = await loadFixture('nist-ftc-11-ap203.stp', 'FTC-11.STP');
     const fine = only(await readMeshFile(file));

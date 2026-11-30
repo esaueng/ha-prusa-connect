@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.21.2 - 2026-11-30
+
+### Fixed
+
+- STEP files from SolidWorks with rational B-spline curves, such as McMaster-Carr parts, now import.
+
 ## 0.21.1 - 2026-11-29
 
 ### Fixed
