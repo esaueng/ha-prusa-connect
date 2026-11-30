@@ -144,21 +144,23 @@
     stop: () => Promise.resolve(),
   };
 
+  const LAST_PRINT: PrintRow = {
+    display_name: 'Camera_Mount_Bracket_v3.bgcode',
+    ended: '2026-08-19T16:52:00Z',
+    id: 'c7f4008e-c4d3-4f78-8888-0a6067f93b7f',
+    device_id: 'p0',
+    device_job_id: '13',
+    path: 'usb/Camera_Mount_Bracket_v3.bgcode',
+    progress: 100,
+    started: '2026-08-19T13:31:00Z',
+    state: 'FINISHED',
+    time_remaining_ms: 0,
+  };
+
   /** What `GET /api/v1/devices/{id}/jobs` answers. */
   const history: PrinterHistorySource = {
     jobs: {
-      last: {
-        display_name: 'Camera_Mount_Bracket_v3.bgcode',
-        ended: '2026-08-19T16:52:00Z',
-        id: 'c7f4008e-c4d3-4f78-8888-0a6067f93b7f',
-        device_id: 'p0',
-        device_job_id: '13',
-        path: 'usb/Camera_Mount_Bracket_v3.bgcode',
-        progress: 100,
-        started: '2026-08-19T13:31:00Z',
-        state: 'FINISHED',
-        time_remaining_ms: 0,
-      },
+      last: LAST_PRINT,
     },
     jobsError: undefined,
     jobsLoaded: true,
@@ -166,18 +168,7 @@
 
   /** What the paged prints read answers, which a host hands in as `recent`. */
   const recent: readonly PrintRow[] = [
-    {
-      display_name: 'Camera_Mount_Bracket_v3.bgcode',
-      ended: '2026-08-19T16:52:00Z',
-      id: 'c7f4008e-c4d3-4f78-8888-0a6067f93b7f',
-      device_id: 'p0',
-      device_job_id: '13',
-      path: 'usb/Camera_Mount_Bracket_v3.bgcode',
-      progress: 100,
-      started: '2026-08-19T13:31:00Z',
-      state: 'FINISHED',
-      time_remaining_ms: 0,
-    },
+    LAST_PRINT,
     {
       display_name: 'Enclosure_Frame_Rear.bgcode',
       ended: '2026-08-19T12:04:00Z',
@@ -686,7 +677,7 @@
 <!-- What this printer has finished, with the way out to the whole history. -->
 <Story name="Last print" asChild>
   <PrinterStatusPanel
-    device={printer('IDLE')}
+    device={printer('IDLE', { job: { ...LAST_PRINT, running: false } })}
     {telemetry}
     {commands}
     now={NOW}
