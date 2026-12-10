@@ -230,7 +230,14 @@ func (p *pictures) flush() []byte {
 }
 
 // lead puts the parameter sets in front of the first access unit a viewer sees,
-// unless it already carries them.
+// unless it already carries every one of them.
+//
+// A keyframe that repeats only some sets is the case this guards. A camera that
+// sends the SPS again in front of an IDR but sent the VPS and PPS only once, at
+// the start of the stream, leaves a decoder that joined after them with an SPS
+// and nothing to read the slices by. All sets are put in front, in the order a
+// decoder needs them, and the ones the access unit repeats stay where they are:
+// a parameter set sent again with the same content changes nothing.
 func (p *pictures) lead(assembled []byte) []byte {
 	size := 0
 	for _, set := range p.parameters {
@@ -239,7 +246,7 @@ func (p *pictures) lead(assembled []byte) []byte {
 		}
 	}
 
-	if size == 0 || p.carries(assembled, p.grammar.sps()) {
+	if size == 0 || p.carriesAll(assembled) {
 		return assembled
 	}
 
@@ -254,24 +261,34 @@ func (p *pictures) lead(assembled []byte) []byte {
 	return append(lead, assembled...)
 }
 
-// carries reports whether an assembled access unit already holds a unit of this
-// kind.
-func (p *pictures) carries(assembled []byte, kind uint8) bool {
+// carriesAll reports whether an assembled access unit already holds every
+// parameter set this stream has sent.
+func (p *pictures) carriesAll(assembled []byte) bool {
+	var held [len(p.parameters)]bool
+
 	for at := 0; at < len(assembled); {
 		found, width, ok := startCode(assembled, at)
 		if !ok {
-			return false
+			break
 		}
 
 		body := found + width
-		if body < len(assembled) && p.grammar.unitType(assembled[body:]) == kind {
-			return true
+		if body < len(assembled) {
+			if slot := p.grammar.parameterSlot(p.grammar.unitType(assembled[body:])); slot >= 0 {
+				held[slot] = true
+			}
 		}
 
 		at = body
 	}
 
-	return false
+	for slot, set := range p.parameters {
+		if len(set) > 0 && !held[slot] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // appendUnit writes one NAL unit with a four-byte start code. Four rather than
