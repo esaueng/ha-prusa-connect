@@ -24,9 +24,10 @@ two-server Fractal mockup at the end.
 make demo
 ```
 
-It first builds the example modules and the extensions in `extensions/`, so
-the Extensions page has something to offer, and the web app, which the demo binary embeds. Then it builds that
-binary and starts it. After about ten seconds it prints the fleet, the camera
+It first builds the example modules, so the Extensions page has something to
+offer, and the web app, which the demo binary embeds. Then it builds that
+binary and starts it. Fleet stats is on the Extensions page only after
+`make fleet-stats-ui-build` has built its bundle. After about ten seconds it prints the fleet, the camera
 addresses and the account:
 
 ```
