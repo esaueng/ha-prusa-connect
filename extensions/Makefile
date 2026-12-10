@@ -6,7 +6,7 @@
 # layout first, then `check` runs `make check` in each.
 #
 #   make -C extensions check            every extension
-#   make -C extensions check EXT=parts  one extension
+#   make -C extensions check EXT=materials  one extension
 #   make -C extensions lint             golangci-lint over each one
 #   make -C extensions shape            the layout alone
 
