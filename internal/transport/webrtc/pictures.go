@@ -102,13 +102,14 @@ func (p *pictures) next() ([]byte, error) {
 		}
 
 		kind := p.grammar.unitType(unit)
-		p.remember(kind, unit)
 
 		if p.dropping {
-			// The parameter sets above are still worth keeping, because they
-			// are what configures the decoder for the picture this stream
-			// resynchronises on.
 			if !p.grammar.opensAccessUnit(kind, unit) {
+				// A parameter set is still worth keeping, because it is what
+				// configures the decoder for the picture this stream
+				// resynchronises on.
+				p.remember(kind, unit)
+
 				continue
 			}
 
@@ -116,12 +117,18 @@ func (p *pictures) next() ([]byte, error) {
 		}
 
 		if !p.starts(kind, unit) {
+			p.remember(kind, unit)
 			p.append(unit)
 
 			continue
 		}
 
+		// The access unit in hand is flushed first and this unit remembered after. A
+		// parameter set that opens the next access unit can replace the one
+		// the flushed picture was coded with, and the replay in front of that
+		// picture has to be the set it was coded with.
 		done := p.flush()
+		p.remember(kind, unit)
 		p.append(unit)
 
 		if done != nil {

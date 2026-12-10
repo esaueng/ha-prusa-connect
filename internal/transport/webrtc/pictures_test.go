@@ -162,3 +162,32 @@ func TestAPictureOfSeveralSlicesIsOneAccessUnit(t *testing.T) {
 	_, err = read.next()
 	require.ErrorIs(t, err, io.EOF)
 }
+
+// A parameter set that opens the next access unit can replace one the picture
+// in hand was coded with. The replay in front of that picture is the set it was
+// coded with, and the replacement goes out with the picture that follows.
+func TestAReplacedPPSIsNotReplayedInFrontOfThePictureBeforeIt(t *testing.T) {
+	t.Parallel()
+
+	coded := unit(headerPPS, 3)
+	replacement := append(unit(headerPPS, 3), 0x77)
+
+	stream := annexB(
+		unit(headerSPS, 4), coded,
+		unit(headerNonIDR, 5),
+		unit(headerSPS, 4), unit(headerIDR, 16),
+		replacement, unit(headerNonIDR, 8),
+	)
+
+	read := newPictures(bytes.NewReader(stream), CodecH264)
+
+	first, err := read.next()
+	require.NoError(t, err)
+	require.Equal(t,
+		annexB(unit(headerSPS, 4), coded, unit(headerSPS, 4), unit(headerIDR, 16)),
+		first, "the keyframe went out with a PPS from the picture after it")
+
+	second, err := read.next()
+	require.NoError(t, err)
+	require.Equal(t, annexB(replacement, unit(headerNonIDR, 8)), second)
+}
