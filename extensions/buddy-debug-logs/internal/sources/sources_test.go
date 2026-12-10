@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -428,12 +428,12 @@ func TestAnEmptyFleetIsCoveredByNobody(t *testing.T) {
 }
 
 // heldFleet answers its first list with the fleet as it is when asked, and
-// holds that answer until released. It is a slow read of the fleet that a
-// change overtakes.
+// holds that answer until released. Every later list answers at once. It is a
+// slow read of the fleet that a change overtakes.
 type heldFleet struct {
 	*hostfake.Devices
 
-	once    sync.Once
+	calls   atomic.Int32
 	entered chan struct{}
 	release chan struct{}
 }
@@ -441,10 +441,10 @@ type heldFleet struct {
 func (f *heldFleet) List(ctx context.Context, params deviceapi.ListParams) (deviceapi.Page, error) {
 	page, err := f.Devices.List(ctx, params)
 
-	f.once.Do(func() {
+	if f.calls.Add(1) == 1 {
 		close(f.entered)
 		<-f.release
-	})
+	}
 
 	return page, err
 }
@@ -478,13 +478,13 @@ func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 
 	go func() { later <- table.Refresh(t.Context()) }()
 
-	// The later read may finish before the slow one is released, which is
-	// the order that lost the printer, or wait for its turn. Either is
-	// waited out here before the slow read goes.
+	// Unsafe, the later read finishes while the slow one is held, which is the
+	// order that lost the printer. Safe, it waits for its turn, and the wait
+	// is cut short here so the slow read can go.
 	select {
 	case err = <-later:
 		later <- err
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(time.Second):
 	}
 
 	close(held.release)
