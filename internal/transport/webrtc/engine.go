@@ -176,12 +176,14 @@ func keepLoopbackOnly(settings *pion.SettingEngine) {
 // neither returns an empty list and no error. An offer that is not one this
 // engine can answer is refused with ErrNotAnOffer or ErrOfferTooLarge.
 //
-// A codec counts when two things hold. The offer names it on a video section
-// the browser receives on, so a send-only section does not count. And the
-// media engine negotiates it: an H.265 offer of the Main 10 profile alone
-// names H.265, and the engine, which sends the Main profile, still cannot
-// answer it. The second question is put to the media engine itself, so this
-// list and the track the answer binds are one decision and cannot disagree.
+// A codec counts when two things hold. The offer names it on the first video
+// section the browser receives on, which is the section the answer puts the
+// camera's track on, so a send-only section or a later one does not count.
+// And the media engine negotiates it. An entry it matches only by name, such
+// as H.265 with a profile other than Main, it drops when another entry matches
+// exactly, and the track then has nothing to bind to. That question is put to
+// the media engine itself, so this list and the track the answer binds are one
+// decision and cannot disagree.
 func (e *Engine) Codecs(offer string) ([]Codec, error) {
 	encodings, err := readOffer(offer)
 	if err != nil {
@@ -493,9 +495,10 @@ func drainReports(sender *pion.RTPSender) {
 }
 
 // readOffer reads an offer within the ceiling that has a video section, and
-// returns the encoding names of the rtpmap lines of the video sections the
-// browser receives on. A section it only sends on, or has turned off, names
-// codecs this relay could never deliver on it.
+// returns the encoding names of the rtpmap lines of the first video section
+// the browser receives on. A section it only sends on, or has turned off,
+// names codecs this relay could never deliver on it, and the camera's one
+// track goes on the first section that can take it.
 func readOffer(offer string) ([]string, error) {
 	if len(offer) > offerCeiling {
 		return nil, fmt.Errorf("%w: %d bytes", ErrOfferTooLarge, len(offer))
@@ -518,15 +521,7 @@ func readOffer(offer string) ([]string, error) {
 
 		video = true
 
-		// The offerer's direction is what it does, RFC 3264 section 5.1: a
-		// browser that only sends receives nothing on the section. A port of
-		// zero is a section that is turned off.
-		switch direction(medium.Attribute, session) {
-		case directionSendOnly, directionInactive:
-			continue
-		}
-
-		if medium.MediaName.Port.Value == 0 {
+		if !receives(medium.Attribute, medium.MediaName.Port.Value, session) {
 			continue
 		}
 
@@ -540,6 +535,8 @@ func readOffer(offer string) ([]string, error) {
 				encodings = append(encodings, strings.TrimSpace(name))
 			}
 		}
+
+		break
 	}
 
 	if !video {
@@ -547,6 +544,29 @@ func readOffer(offer string) ([]string, error) {
 	}
 
 	return encodings, nil
+}
+
+// receives reports whether the offerer receives media on a section, from its
+// attributes, its port and the session's direction.
+//
+// The offerer's direction is what it does, RFC 3264 section 5.1: a browser
+// that only sends receives nothing on the section. A port of zero is a section
+// turned off, unless the section is bundle-only, RFC 9143 section 7.2, which
+// takes its transport from the bundle and is offered with a port of zero on
+// purpose.
+func receives(lookup func(key string) (string, bool), port int, session string) bool {
+	switch direction(lookup, session) {
+	case directionSendOnly, directionInactive:
+		return false
+	}
+
+	if port == 0 {
+		_, bundled := lookup("bundle-only")
+
+		return bundled
+	}
+
+	return true
 }
 
 // The direction attributes of RFC 3264 section 5.1, as the offerer states them.

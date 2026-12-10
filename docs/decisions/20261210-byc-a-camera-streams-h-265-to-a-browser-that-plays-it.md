@@ -48,14 +48,14 @@ H.264 or H.265 stream, such as a slice of a picture or a parameter set.
    `ErrEncrypted`, and an H.265 track whose `sprop-max-don-diff` is above
    zero with `ErrNoVideo`. It reads plain RTP in decoding order only.
 5. The host opens a live view in the first declared stream format whose
-   codec the browser can receive. The offer names that codec on a section
-   the browser receives on, and the media engine negotiates it. The relay
-   sends that codec unchanged.
+   codec the browser can receive. The offer names that codec on the first
+   video section the browser receives on, and the media engine negotiates
+   it. The relay sends that codec unchanged.
 6. When no declared stream opens and one was passed over because the browser
    cannot receive its codec, the host answers 406
    `core.validation/CAMERA_CODEC_NOT_PLAYABLE` with the codec as a param. The
-   codec is the one the camera sends, settled by opening the candidates and
-   not read off the declaration. The camera's picture shows that codec and
+   codec is the one a stream opened in, settled by opening the candidates
+   and not read off the declaration. A camera that opens none answers 404. The camera's picture shows that codec and
    what the person can do.
 7. `generic` with an `rtsp://` or `rtsps://` stream address declares both
    codecs, in the order the `rtsp` driver gives. This amends
