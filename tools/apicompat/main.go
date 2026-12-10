@@ -42,7 +42,7 @@ const (
 // policy is what the project promises about each major version of the API.
 //
 // It carries no release of its own. The release is VERSION, which is the file
-// scripts/release.sh writes, and a second copy here would be a number that
+// a release writes, and a second copy here would be a number that
 // drifts from the one the freeze is decided by.
 type policy struct {
 	Schema int                       `json:"schema"`

@@ -67,8 +67,8 @@ var gateScriptsCIExempt = map[string]string{
 		"the script over five fixture diffs, and holds the hook against its name.",
 	"scripts/check-release-changelog.sh": "It gates a tag, and CI cuts none. Its first check " +
 		"refuses a fragment left in docs/changes/, which is the normal state of every push, " +
-		"so a job running it would fail every push it judged. scripts/release.sh is its " +
-		"caller, and internal/arch/release_changelog_test.go runs it over seven fixtures.",
+		"so a job running it would fail every push it judged. This fork cuts no release, " +
+		"and internal/arch/release_changelog_test.go runs it over seven fixtures.",
 }
 
 // TestEveryGateScriptRunsInACIJob is the gate.

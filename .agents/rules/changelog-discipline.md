@@ -88,8 +88,7 @@ new file edits no line another change edits.
 - a relative link starts with `../`, as the fragment sits one folder below the
   changelog. The release takes one `../` off when it files the entry
 - `make changelog-preview` prints the section the next release would file
-- `scripts/cut-release-changelog.sh <version>`, which
-  `.github/workflows/cut-release.yml` runs, files every fragment under
+- `scripts/cut-release-changelog.sh <version>` files every fragment under
   `## <version> - <date>` in `docs/CHANGELOG.md`, grouped by category and in
   the order of the file names, and deletes the fragments in the same commit
 
@@ -216,9 +215,9 @@ range deletes backs nothing.
 | | whether `[sdk]` was needed |
 | | whether one entry should have been two |
 
-`scripts/check-release-changelog.sh`, run by `scripts/release.sh` before it
-writes anything. It refuses a release while `docs/changes/` holds a fragment,
-and when the newest version heading is not the version being tagged.
+`scripts/check-release-changelog.sh` judges a release. It refuses one while
+`docs/changes/` holds a fragment, and when the newest version heading is not
+the version being tagged. This fork cuts no release, so nothing runs it there.
 `internal/arch/release_changelog_test.go` runs the script over fixtures.
 
 Link liveness is never checked. A network call in a gate makes an offline commit
@@ -242,11 +241,9 @@ fail, and a dead link is not a reason to block a fix.
 
 ## Open items
 
-- `scripts/release.sh` does not edit `docs/CHANGELOG.md`. A release cut by
+- this fork has no release script and no release workflow. A release cut by
   hand runs `scripts/cut-release-changelog.sh <version>` and commits the
-  changelog and the deleted fragments before the release (`make release-alpha`,
-  `release-beta` or `release-stable`). `.github/workflows/cut-release.yml`
-  does both
+  changelog and the deleted fragments before it tags
 - a range reaching past a release judges its trailers against
   `docs/CHANGELOG.md`, where the release filed the reworded entry and not the
   first wording. That is what `scripts/changelog.exceptions` absorbs

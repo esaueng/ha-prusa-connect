@@ -308,35 +308,18 @@ which is a Go module of its own.
 
 ## Releases
 
-Prusa Connect is `0.0.x`: only the patch number moves, and no release promises
-compatibility with the one before. `make release-alpha` cuts the next
-`0.0.N-alpha.M`, `make release-beta` the next `0.0.N-beta.M`, and
-`make release-stable` the stable `0.0.N`. All three run `scripts/release.sh`,
-which also takes a version outright for a jump they cannot make. `BUMP=minor`
-or `BUMP=major` starts the cycle at the next minor or major instead:
-`make release-alpha BUMP=major` cuts `1.0.0-alpha.1`. `VERSION`
-holds `0.0.N` throughout: the packages and module ranges read it as a plain
-triple. The alpha or beta label lives in the tag, and the release binaries
-report the tag's version.
+This fork cuts no release of the server and publishes no release binaries.
+`.github/workflows/home-assistant-app.yml` builds the Home Assistant app from
+`main` every day and publishes it as a GitHub release named for the commit.
+`VERSION` holds `0.0.N`, and every build target copies it into the embedded
+file through `sync-version`. `scripts/build-version.sh` adds the commit to it.
 
-The script refuses uncommitted changes. It runs
-`scripts/check-release-changelog.sh`, which refuses a fragment left in
+The pending news stays in `docs/changes/`. `make changelog-preview` prints the
+section a release would file, through `scripts/cut-release-changelog.sh`.
+`scripts/check-release-changelog.sh` refuses a fragment left in
 `docs/changes/` and a newest version heading that is not the new version.
-`scripts/cut-release-changelog.sh <version>` files the fragments and deletes
-them, and the commit carries both. Then
-it writes `VERSION` and `internal/kernel/version/VERSION`, runs
-`scripts/stamp-version.sh` for the client packages that repeat the version,
-commits, and creates the tag `v` plus
-the version. It does not push.
-
-`sdk/VERSION` is the version of the SDK module. Go finds the version of a
-module in a folder through a tag that starts with the folder name. An SDK tag
-is therefore `sdk`, a slash, `v` and the version. When a commit since the last
-SDK tag changed `sdk/`, the script raises `sdk/VERSION` and creates the next
-SDK tag. While the SDK major is 0, a major release of the application raises
-only the SDK minor. No workflow here builds or publishes release binaries
-from a tag. Every build target copies `VERSION` into the embedded file through
-`sync-version`.
+Nothing in this fork runs either script to cut a release, and
+`internal/arch/release_changelog_test.go` runs both over fixtures.
 
 ## Rules a change to the build must keep
 
