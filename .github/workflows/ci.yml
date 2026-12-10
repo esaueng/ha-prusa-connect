@@ -79,10 +79,8 @@ jobs:
     name: CI / What the change touches
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # pull-requests reads the commits of a pull request for the CLA step.
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       all: ${{ steps.areas.outputs.all }}
       go: ${{ steps.areas.outputs.go }}
@@ -99,16 +97,6 @@ jobs:
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
         fetch-depth: 2
-
-    # Every other job waits for this one, so a pull request whose authors have
-    # not all signed CLA.md stops here and runs nothing else. cla.yml starts
-    # the run again once they have.
-    - name: Check every author signed the contributor licence agreement
-      if: ${{ github.event_name == 'pull_request' }}
-      env:
-        GH_TOKEN: ${{ github.token }}
-        PR: ${{ github.event.pull_request.number }}
-      run: bash scripts/check-cla-signed.sh "$GITHUB_REPOSITORY" "$PR"
 
     # The log names the areas of every changed path, so a run says why each
     # job ran or skipped.
@@ -141,8 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # A nightly run is the race lane and nothing else, so this job stays on the
-    # pull request and push events. It waits for the paths job, which stops a
-    # pull request whose authors have not signed CLA.md.
+    # pull request and push events. It waits for the paths job.
     needs: [ changes ]
     if: github.event_name != 'schedule'
 

@@ -6,7 +6,6 @@ rewrite:
   describes: current
   implementedBy:
     - docker/server
-    - .github/workflows/container-image.yml
     - docker-compose.local.yml
     - scripts/build-version.sh
     - internal/app/probe.go

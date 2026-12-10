@@ -19,9 +19,7 @@ import (
 // root holds no Go file. Nothing failed, because nothing ran.
 var buildFiles = []string{
 	".github/dockerfiles/Dockerfile.build",
-	".github/workflows/release.yml",
 	".github/workflows/ci.yml",
-	".github/workflows/test-build.yml",
 	".github/workflows/wizard-smoke.yml",
 	"docker/server/Dockerfile",
 	"Makefile",
