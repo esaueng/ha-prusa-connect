@@ -176,9 +176,9 @@ func keepLoopbackOnly(settings *pion.SettingEngine) {
 // neither returns an empty list and no error. An offer that is not one this
 // engine can answer is refused with ErrNotAnOffer or ErrOfferTooLarge.
 //
-// A codec counts when two things hold. The offer names it on the first video
-// section the browser receives on, which is the section the answer puts the
-// camera's track on, so a send-only section or a later one does not count.
+// A codec counts when two things hold. The offer names it on its one video
+// section, and the browser receives on that section, so a send-only section
+// does not count.
 // And the media engine negotiates it. An entry it matches only by name, such
 // as H.265 with a profile other than Main, it drops when another entry matches
 // exactly, and the track then has nothing to bind to. That question is put to
@@ -494,11 +494,16 @@ func drainReports(sender *pion.RTPSender) {
 	}
 }
 
-// readOffer reads an offer within the ceiling that has a video section, and
-// returns the encoding names of the rtpmap lines of the first video section
-// the browser receives on. A section it only sends on, or has turned off,
-// names codecs this relay could never deliver on it, and the camera's one
-// track goes on the first section that can take it.
+// readOffer reads an offer within the ceiling that has one video section, and
+// returns the encoding names of its rtpmap lines, or none when the browser
+// does not receive on it.
+//
+// One video section is the whole contract, because a camera is one track.
+// With several, the media engine pools their codecs into one list and binds
+// the track against that list, so the track can go out on a section with a
+// payload type from another, or on a section the browser turned off. No
+// browser that watches one camera offers several, so an offer that does is
+// refused as not one this engine answers.
 func readOffer(offer string) ([]string, error) {
 	if len(offer) > offerCeiling {
 		return nil, fmt.Errorf("%w: %d bytes", ErrOfferTooLarge, len(offer))
@@ -509,61 +514,79 @@ func readOffer(offer string) ([]string, error) {
 		return nil, fmt.Errorf("%w: %w", ErrNotAnOffer, err)
 	}
 
-	session := direction(parsed.Attribute, directionSendRecv)
-	video := false
+	videos := 0
+	at := -1
+
+	for index, medium := range parsed.MediaDescriptions {
+		if medium.MediaName.Media == "video" {
+			videos++
+			at = index
+		}
+	}
+
+	switch {
+	case videos == 0:
+		return nil, fmt.Errorf("%w: it offers no video", ErrNotAnOffer)
+	case videos > 1:
+		return nil, fmt.Errorf("%w: it offers %d video sections, and a camera is one track", ErrNotAnOffer, videos)
+	}
+
+	medium := parsed.MediaDescriptions[at]
+
+	bundled := map[string]bool{}
+
+	for _, attribute := range parsed.Attributes {
+		if group, found := strings.CutPrefix(attribute.Value, "BUNDLE"); attribute.Key == "group" && found {
+			for mid := range strings.FieldsSeq(group) {
+				bundled[mid] = true
+			}
+		}
+	}
+
+	if !receives(medium.Attribute, medium.MediaName.Port.Value,
+		direction(parsed.Attribute, directionSendRecv), bundled) {
+		return nil, nil
+	}
 
 	var encodings []string
 
-	for _, medium := range parsed.MediaDescriptions {
-		if medium.MediaName.Media != "video" {
+	for _, attribute := range medium.Attributes {
+		if attribute.Key != "rtpmap" {
 			continue
 		}
 
-		video = true
-
-		if !receives(medium.Attribute, medium.MediaName.Port.Value, session) {
-			continue
+		if _, encoding, ok := strings.Cut(attribute.Value, " "); ok {
+			name, _, _ := strings.Cut(encoding, "/")
+			encodings = append(encodings, strings.TrimSpace(name))
 		}
-
-		for _, attribute := range medium.Attributes {
-			if attribute.Key != "rtpmap" {
-				continue
-			}
-
-			if _, encoding, ok := strings.Cut(attribute.Value, " "); ok {
-				name, _, _ := strings.Cut(encoding, "/")
-				encodings = append(encodings, strings.TrimSpace(name))
-			}
-		}
-
-		break
-	}
-
-	if !video {
-		return nil, fmt.Errorf("%w: it offers no video", ErrNotAnOffer)
 	}
 
 	return encodings, nil
 }
 
 // receives reports whether the offerer receives media on a section, from its
-// attributes, its port and the session's direction.
+// attributes, its port, the session's direction and the mids of the session's
+// BUNDLE groups.
 //
 // The offerer's direction is what it does, RFC 3264 section 5.1: a browser
 // that only sends receives nothing on the section. A port of zero is a section
-// turned off, unless the section is bundle-only, RFC 9143 section 7.2, which
-// takes its transport from the bundle and is offered with a port of zero on
-// purpose.
-func receives(lookup func(key string) (string, bool), port int, session string) bool {
+// turned off, unless the section is bundle-only in a BUNDLE group, RFC 9143
+// sections 6 and 7.2, which takes its transport from the bundle and is offered
+// with a port of zero on purpose. A bundle-only section outside every group is
+// turned off, as section 6 has it.
+func receives(
+	lookup func(key string) (string, bool), port int, session string, bundled map[string]bool,
+) bool {
 	switch direction(lookup, session) {
 	case directionSendOnly, directionInactive:
 		return false
 	}
 
 	if port == 0 {
-		_, bundled := lookup("bundle-only")
+		_, only := lookup("bundle-only")
+		mid, _ := lookup("mid")
 
-		return bundled
+		return only && bundled[mid]
 	}
 
 	return true
