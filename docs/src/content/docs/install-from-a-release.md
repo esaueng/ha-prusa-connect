@@ -5,8 +5,6 @@ audience: run
 rewrite:
   describes: current
   implementedBy:
-    - .github/workflows/release.yml
-    - .github/workflows/beta-portal.yml
     - deploy/systemd/prusa-connect.service
     - config/config.yaml
     - compose/compose.go

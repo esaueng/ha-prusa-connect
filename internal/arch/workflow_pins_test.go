@@ -33,9 +33,9 @@ func TestEveryActionIsPinnedToACommit(t *testing.T) {
 		}
 		files = append(files, matches...)
 	}
-	if len(files) < 10 {
+	if len(files) < 6 {
 		t.Fatalf(
-			"found %d workflow files under .github, expected at least 10: the glob no longer matches the tree",
+			"found %d workflow files under .github, expected at least 6: the glob no longer matches the tree",
 			len(files),
 		)
 	}

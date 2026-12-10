@@ -328,25 +328,13 @@ it writes `VERSION` and `internal/kernel/version/VERSION`, runs
 commits, and creates the tag `v` plus
 the version. It does not push.
 
-An alpha or beta tag is a GitHub prerelease, and the release workflow hands it
-to the beta portal as well (`.github/workflows/beta-portal.yml`). It sends the
-documentation built for that version, under `/connect-local/docs/<version>/`,
-so the next release does not replace it. A stable release stays off the portal
-unless a `beta-portal/v` tag on it asks for it.
-
 `sdk/VERSION` is the version of the SDK module. Go finds the version of a
 module in a folder through a tag that starts with the folder name. An SDK tag
 is therefore `sdk`, a slash, `v` and the version. When a commit since the last
 SDK tag changed `sdk/`, the script raises `sdk/VERSION` and creates the next
 SDK tag. While the SDK major is 0, a major release of the application raises
-only the SDK minor. A pushed tag that starts with `v` starts
-`.github/workflows/release.yml`. That workflow builds the `minimal` binaries
-for amd64, armv7, armhf and aarch64, and the `full` binaries for those four and
-for Windows and macOS. It builds the printer binary when `PRINTER_MODEL` is set. It
-then creates the GitHub release, marked as a prerelease when the tag carries a
-hyphen.
-Its npm job runs only when the repository variable `PUBLISH_NPM` is `true`.
-Every build target copies `VERSION` into the embedded file through
+only the SDK minor. No workflow here builds or publishes release binaries
+from a tag. Every build target copies `VERSION` into the embedded file through
 `sync-version`.
 
 ## Rules a change to the build must keep

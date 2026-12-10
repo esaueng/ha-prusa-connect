@@ -5,7 +5,6 @@ audience: run
 rewrite:
   describes: current
   implementedBy:
-    - .github/workflows/release.yml
     - config/config.yaml
     - docker/server
     - docker-compose.local.yml

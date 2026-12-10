@@ -1,9 +1,12 @@
 # The checks this fork runs on a pull request and on main.
 #
-# The workflows that came from prusa3d/prusa-connect stay in this folder,
-# unchanged, so that a sync from upstream does not conflict on them. They are
+# Two workflows from prusa3d/prusa-connect stay in this folder: ci.yml and
+# nightly.yml, because the tests in internal/arch read them as the list of
+# every gate, and wizard-smoke.yml, which builds cmd/wizard-smoke. They are
 # turned off in the repository settings (`gh workflow disable`), and this file
-# replaces them. `CI OK` is the one required check.
+# replaces them. The upstream release, publishing and extension workflows are
+# deleted, so a sync from upstream conflicts on them. `CI OK` is the one
+# required check.
 #
 # The race detector and the sign-in tests at real OpenID Connect providers do
 # not run here. `Fork nightly` runs the race detector once a day, and
