@@ -225,34 +225,26 @@ file in it answers the same document, so reloading a page inside the app works.
 | Working directory | `/` |
 | Runtime user | `prusa`, uid `10001`, gid `10001`, no home, `/usr/sbin/nologin` |
 | Config path | `/config/config.yaml`, the default `config/config.yaml` relative to `/` |
-| Extensions | read-only folders in `/opt/modules`, one for each extension in the list below |
+| Extensions | a read-only folder in `/opt/modules` for the Fractal module |
 
 The uid is fixed at build time rather than assigned by `useradd`, so a host directory mounted over
 one of the data paths can be chowned to a known number. Both `APP_UID` and `APP_GID` are build args.
 
 ## Bundled extensions
 
-The image carries the first-party extensions under `extensions/` and the Fractal module from
-`packages/fractal` as releases, one directory each.
-They do nothing until your configuration names them in `core.modules_local`:
+The image carries the Fractal module from `packages/fractal` as a release. It does nothing until
+your configuration names it in `core.modules_local`:
 
 ```yaml
 core:
   modules: /data/modules
   modules_local:
-    github.com/prusa3d/parts: /opt/modules/parts
-    github.com/prusa3d/fleet-stats: /opt/modules/fleet-stats
-    github.com/prusa3d/buddy-debug-logs: /opt/modules/buddy-debug-logs
-    github.com/prusa3d/threemf: /opt/modules/threemf
-    github.com/prusa3d/server-slicing: /opt/modules/server-slicing
-    github.com/prusa3d/materials: /opt/modules/materials
     github.com/prusa3d/fractal-link: /opt/modules/fractal
-    github.com/prusa3d/simple-queue: /opt/modules/simple-queue
 ```
 
-Settings → Extensions then offers each one. Switching it on installs a copy into `core.modules`,
-so that directory has to be writable and kept across restarts. A newer image offers an update for
-every extension whose version changed.
+Settings → Extensions then offers it. Switching it on installs a copy into `core.modules`,
+so that directory has to be writable and kept across restarts. A newer image offers an update
+when the module's version changed.
 
 An extension that asks for a data folder gets `module-data/<name>` beside `core.modules`, which is
 `/data/module-data/<name>` with the configuration above. Removing the extension keeps that folder.
@@ -263,10 +255,6 @@ Install it with `prusa-connect module add -from /opt/modules/fractal -settings <
 the module's README in `packages/fractal` says. It also opens the NATS ports its `accept` block names
 and its `files` port, `8443` unless you choose another. Publish the ones a server outside the
 container needs.
-
-The server-slicing extension carries no PrusaSlicer, and GitHub publishes no Linux build of it. In the
-image, name a manifest of builds you host in its `manifest_url` setting, or mount a PrusaSlicer
-command line and name it in `local_binaries`. Its README says how.
 
 ## Ports
 
@@ -285,10 +273,6 @@ A port set in `config.yaml` or in the setup wizard is the container's port. Publ
 nothing outside the container reaches it. The addresses the server prints when it starts are the
 container's own, `localhost` and the bridge address with the container's port. From another machine,
 open the host's address with the port you published.
-
-The Prusa printer logs extension, `buddy-debug-logs`, listens on its own UDP ports once you approve
-them: `13514` for log lines and `8514` for metrics, or the ports you chose. Publish them with the
-protocol, as `-p 13514:13514/udp -p 8514:8514/udp`.
 
 Nearby needs host networking. mDNS packets stay on the container's bridge, so
 the printers page lists nearby printers only with `network_mode: host`. The

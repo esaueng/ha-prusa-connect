@@ -288,14 +288,9 @@ var pagesCitingNothing = []string{
 	"reference/go-sdk/wirerpc.md",
 	// The official extension pages: prose around a region the generator
 	// writes from each extension's module.yaml and openapi.json.
-	"reference/extensions/buddy-debug-logs.md",
 	"reference/extensions/fleet-stats.md",
 	"reference/extensions/index.md",
 	"reference/extensions/materials.md",
-	"reference/extensions/parts.md",
-	"reference/extensions/server-slicing.md",
-	"reference/extensions/simple-queue.md",
-	"reference/extensions/threemf.md",
 	"reference/module-slots.md",
 	"resource-kinds.md",
 	"sse-asyncapi.mdx",

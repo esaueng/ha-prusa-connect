@@ -42,8 +42,6 @@ var numberedMigrations = []string{
 	"examples/database-module/migrations/sqlite/0001_notes.sql",
 	"examples/database-module/migrations/sqlite/0002_note_written.sql",
 	"examples/database-module/migrations/sqlite/0003_note_words.sql",
-	"extensions/parts/migrations/postgres/0001_catalogue.sql",
-	"extensions/parts/migrations/sqlite/0001_catalogue.sql",
 	"internal/authz/migrations/postgres/0001_schema.sql",
 	"internal/authz/migrations/sqlite/0001_schema.sql",
 	"internal/platform/auth/dbstore/migrations/postgres/0001_schema.sql",

@@ -47,11 +47,9 @@ set it up, and no printer until one dials in.
 `make demo` compiles one binary and runs it. That binary is the server and the
 simulated printers in one process. The server half needs Go and nothing else.
 
-It also builds the example modules in `examples/` and the extensions in
-`extensions/`, and offers them on the extensions page, so you can install one
-without a network. That half needs pnpm. Without pnpm the demo prints one line,
-starts anyway, and offers nothing. An extension that does not build prints a
-warning and is not offered, and the demo starts anyway.
+It also builds the example modules in `examples/` and offers them on the
+extensions page, so you can install one without a network. That half needs
+pnpm. Without pnpm the demo prints one line, starts anyway, and offers nothing.
 
 ```bash
 make demo

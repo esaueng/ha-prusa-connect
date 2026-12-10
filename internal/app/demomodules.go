@@ -12,11 +12,10 @@ import (
 //
 // `make demo` runs scripts/pack-example-modules.sh first, which builds both
 // examples into one release folder each under the directory demoExamplesDir
-// names. Then it runs scripts/pack-demo-extensions.sh, which does the same for
-// the first-party extensions, best effort, under its extensions folder. The
-// demo names every folder it finds in core.modules_local, so somebody can
-// install a module and watch it appear without a network, a GitHub release or
-// a shell.
+// names. A release folder under its extensions folder is offered as a
+// first-party extension. The demo names every folder it finds in
+// core.modules_local, so somebody can install a module and watch it appear
+// without a network, a GitHub release or a shell.
 //
 // The same script packs the releases the spools gate installs, so what a
 // person installs here is the layout that gate proves.
@@ -65,8 +64,8 @@ var demoExamples = []demoExample{
 // same paths, and extensions/fleet-stats/install.sh names the same one.
 const demoExtensionPrefix = "github.com/prusa3d/"
 
-// demoExtensionsFolder is the folder under examplesDir where
-// scripts/pack-demo-extensions.sh lays out the first-party extensions.
+// demoExtensionsFolder is the folder under examplesDir where a first-party
+// extension's release is laid out, one folder each.
 const demoExtensionsFolder = "extensions"
 
 // demoFleetStats is the statistics extension. Its bundle alone, built in
@@ -76,8 +75,8 @@ const demoFleetStats = demoExtensionPrefix + "fleet-stats"
 
 // demoLocalModules is the release folder of every demo module that was built:
 // the example folders scripts/pack-example-modules.sh leaves in examplesDir,
-// the extension folders scripts/pack-demo-extensions.sh leaves under its
-// extensions folder, and fleet-stats' ui/dist under extensionsDir when no
+// the extension folders laid out under its extensions folder, and
+// fleet-stats' ui/dist under extensionsDir when no
 // release of it was packed.
 //
 // The extensions are found by a walk and not by a list, because they are

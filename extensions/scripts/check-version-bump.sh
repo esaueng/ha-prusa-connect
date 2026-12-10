@@ -2,8 +2,7 @@
 # Refuses a change to what an extension ships when its module.yaml keeps the
 # same version.
 #
-# The server image carries the extensions in /opt/modules, and an install
-# offers an update only when the offered version differs from the installed
+# An install offers an update only when the offered version differs from the installed
 # one. A change shipped under the old version therefore never reaches a server
 # that already has the module, and nothing says so.
 #

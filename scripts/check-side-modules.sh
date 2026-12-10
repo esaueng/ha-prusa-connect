@@ -48,7 +48,7 @@ echo "cache: $CACHE"
 # Every go.mod except the one of the root module. The pruned folders have
 # build output or installed dependencies and no source of this repository,
 # except extensions/: each extension builds and vets in its own gate,
-# `make -C extensions check`, which the extensions workflow runs.
+# `make -C extensions check`, which the Extensions job of fork-ci.yml runs.
 find . \( -path ./.git -o -name node_modules -o -name vendor \
 	-o -name dist -o -path ./bin -o -path ./extensions \) -prune -o -name go.mod -print |
 	sed 's|^\./||; s|/\{0,1\}go\.mod$||' |
