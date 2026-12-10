@@ -4,7 +4,7 @@
 # after it writes VERSION, and stages what changed.
 #
 #   packages/typescript/package.json          the SDK's version
-#   examples/*/client, extensions/parts/client, extensions/materials/client
+#   examples/*/client, extensions/materials/client
 #                                             each module client's peer on the SDK
 #   the same clients' README.md               the sentence that names that peer
 #   packages/svelte, packages/standards       their version, and the library's peer
@@ -30,12 +30,7 @@ while read -r module namespace name; do
 		-namespace "$namespace" -name "$name" -out "$module/client"
 done <<'MODULES'
 examples/spools com.github.aux.acme.spools spools-client
-extensions/parts com.github.aux.prusa3d.parts parts-client
 extensions/materials com.github.aux.prusa3d.materials materials-client
-extensions/buddy-debug-logs com.github.aux.prusa3d.buddy-debug-logs buddy-debug-logs-client
-extensions/threemf com.github.aux.prusa3d.threemf threemf-client
-extensions/server-slicing com.github.aux.prusa3d.server-slicing server-slicing-client
-extensions/simple-queue com.github.aux.prusa3d.simple-queue simple-queue-client
 MODULES
 
 # A module client the list above leaves out would keep the old version, and

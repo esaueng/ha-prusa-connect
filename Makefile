@@ -69,17 +69,11 @@ DEMO_MODULES_DIR ?= bin/demo-modules
 
 # If pnpm is not installed, PACK_OPTIONAL=1 skips the browser parts of the
 # modules and the demo still starts.
-#
-# The second script packs the first-party extensions under extensions/ into
-# bin/demo-modules/extensions, so the demo offers them too. It is best effort:
-# an extension that does not build prints a warning and is skipped. No CI job
-# runs it, so the core's gates never wait for an extension to build.
-demo-modules: ## (go, pnpm) build the three shipped modules and, best effort, the extensions under extensions/ into releases under bin/demo-modules
+demo-modules: ## (go, pnpm) build the three shipped modules into releases under bin/demo-modules
 	@$(REQUIRE_GO)
 	@PACK_ROOT="$(DEMO_MODULES_DIR)" PACK_OPTIONAL=1 sh scripts/pack-example-modules.sh
-	@PACK_ROOT="$(DEMO_MODULES_DIR)" sh scripts/pack-demo-extensions.sh
 
-demo: demo-modules embed-app ## (go, pnpm) run the core with simulated printers and the web app, and offer the example modules and the extensions
+demo: demo-modules embed-app ## (go, pnpm) run the core with simulated printers and the web app, and offer the example modules
 	@go build -tags "full diagnostics" -o bin/demo$(GOEXE) ./cmd/demo
 	@echo "Starting the demo. Ctrl+C stops the printers and the server."
 	@./bin/demo$(GOEXE) -examples "$(DEMO_MODULES_DIR)" $(DEMO_ARGS)

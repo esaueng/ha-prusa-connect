@@ -29,7 +29,7 @@ needs a fix.
 | `sdk/` | a separate Go module with the contracts an extension compiles against. It imports only the standard library |
 | `internal/` | the application, grouped by role. See below |
 | `adapters/` | the extensions that ship: identity, cameras, the echo driver, databases, event sinks and storage. They import `sdk/` and never `internal/` |
-| `extensions/` | the first-party extensions, gated in their own workflow. See [extensions/README.md](../extensions/README.md) |
+| `extensions/` | the two first-party extensions the web app reads, gated in their own CI job. See [extensions/README.md](../extensions/README.md) |
 | `packages/` | what is published on its own: the TypeScript client, the Svelte component library, the Fractal module, the GraphQL module, and the lint configuration the others share |
 | `frontend/` | the web application. The full build embeds it and serves it at `/` |
 | `examples/` | extensions that run and can be copied: adapters, modules, a wire client, a Fractal tree |

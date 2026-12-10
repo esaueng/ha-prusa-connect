@@ -5,7 +5,7 @@
 ARG GO_VERSION=1.26.11
 
 # The component library and the client SDK, built once for the two stages
-# below: the core's own application and the bundled extensions both read them
+# below: the core's own application and the buddy3d-camera extension both read them
 # from this checkout rather than from a registry. Every export in the library's
 # package.json, the `svelte` condition included, names a file under `dist/`, so
 # until its build has run an import-map plugin resolves nothing and `vite
@@ -62,32 +62,6 @@ COPY packages/fractal/client ./packages/fractal/client
 RUN cd packages/fractal/client && pnpm install --frozen-lockfile && pnpm run build
 COPY frontend ./frontend
 RUN cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f dist/index.html
-
-# The browser halves of the extensions the image carries in /opt/modules. A
-# stage apart from app-builder, so an edit to one rebuilds neither the other
-# nor the library. Each folder lands whole before its install, for the kaniko
-# reason given above packages/svelte; each vite build also reads ../module.yaml.
-FROM packages-builder AS extensions-builder
-COPY extensions/fleet-stats ./extensions/fleet-stats
-RUN cd extensions/fleet-stats/ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/parts ./extensions/parts
-RUN cd extensions/parts/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/buddy-debug-logs ./extensions/buddy-debug-logs
-RUN cd extensions/buddy-debug-logs/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/threemf ./extensions/threemf
-RUN cd extensions/threemf/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/server-slicing ./extensions/server-slicing
-RUN cd extensions/server-slicing/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/materials ./extensions/materials
-RUN cd extensions/materials/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
-COPY extensions/simple-queue ./extensions/simple-queue
-RUN cd extensions/simple-queue/client && pnpm install --frozen-lockfile && pnpm run build && \
-    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
 
 # Build Go server (matches Makefile: go build -o bin/server ./cmd/prusa-connect)
 # The -trixie variant matches the debian:trixie-slim runtime stage below. The
@@ -211,53 +185,6 @@ COPY --from=buddy3d-camera-release /opt/modules/buddy3d-camera /opt/modules/budd
 FROM builder AS extension-packager
 ARG TARGETOS TARGETARCH TARGETVARIANT
 
-# The parts release, laid out by the script its own gate packs with. Its Go
-# module binds the sdk to this checkout through a replace, and its two
-# database drivers are at the versions the core pins, which `go mod download`
-# above already fetched. So the build downloads nothing. The binary is named
-# for the image's platform: the export at the start of each step points Go at
-# it, and `go env` then reports it.
-COPY --from=extensions-builder /app/extensions/parts/ui/dist ./extensions/parts/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/parts_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/parts build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/parts/ui/dist "$BINARY" /opt/modules/parts
-
-# The Prusa printer logs release, laid out the same way.
-COPY --from=extensions-builder /app/extensions/buddy-debug-logs/ui/dist ./extensions/buddy-debug-logs/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/buddy-debug-logs_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/buddy-debug-logs build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/buddy-debug-logs/ui/dist "$BINARY" /opt/modules/buddy-debug-logs
-
-# The 3MF projects release, laid out the same way. Its Go module needs the sdk
-# alone.
-COPY --from=extensions-builder /app/extensions/threemf/ui/dist ./extensions/threemf/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/threemf_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/threemf build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/threemf/ui/dist "$BINARY" /opt/modules/threemf
-
-# The server-slicing release, laid out the same way. It carries no PrusaSlicer.
-COPY --from=extensions-builder /app/extensions/server-slicing/ui/dist ./extensions/server-slicing/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/server-slicing_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/server-slicing build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/server-slicing/ui/dist "$BINARY" /opt/modules/server-slicing
-
-# The materials release, laid out the same way.
-COPY --from=extensions-builder /app/extensions/materials/ui/dist ./extensions/materials/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/materials_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/materials build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/materials/ui/dist "$BINARY" /opt/modules/materials
-# The print queue release, laid out the same way.
-COPY --from=extensions-builder /app/extensions/simple-queue/ui/dist ./extensions/simple-queue/ui/dist
-RUN export GOOS="$TARGETOS" GOARCH="$TARGETARCH" GOARM="${TARGETVARIANT#v}" && \
-    BINARY="/tmp/simple-queue_$(go env GOOS)_$(go env GOARCH)" && \
-    CGO_ENABLED=0 go -C extensions/simple-queue build -o "$BINARY" . && \
-    sh extensions/scripts/pack-release.sh extensions/simple-queue/ui/dist "$BINARY" /opt/modules/simple-queue
-
 # The Fractal release. It has no web page, so its bundle is the manifest and
 # the route document alone. Its NATS dependencies are not the core's, so this
 # build downloads them.
@@ -280,18 +207,11 @@ ARG APP_GID=10001
 # Copy built binary
 COPY --from=builder /prusa_connect /prusa_connect
 
-# First-party extensions as releases, one directory each. They do nothing until
-# the operator's `core.modules_local` names them: the Extensions page then
-# offers each, and switching one on installs a copy into `core.modules`. Owned
-# by root, readable by the runtime user, because nothing writes here.
-COPY --from=extensions-builder /app/extensions/fleet-stats/ui/dist /opt/modules/fleet-stats
-COPY --from=extension-packager /opt/modules/parts /opt/modules/parts
-COPY --from=extension-packager /opt/modules/buddy-debug-logs /opt/modules/buddy-debug-logs
-COPY --from=extension-packager /opt/modules/threemf /opt/modules/threemf
-COPY --from=extension-packager /opt/modules/server-slicing /opt/modules/server-slicing
-COPY --from=extension-packager /opt/modules/materials /opt/modules/materials
+# The Fractal module as a release. It does nothing until the operator's
+# `core.modules_local` names it: the Extensions page then offers it, and
+# switching it on installs a copy into `core.modules`. Owned by root, readable
+# by the runtime user, because nothing writes here.
 COPY --from=extension-packager /opt/modules/fractal /opt/modules/fractal
-COPY --from=extension-packager /opt/modules/simple-queue /opt/modules/simple-queue
 
 # The root certificates the server verifies an https peer against: the module
 # marketplace, the releases it points at, and an OIDC provider. trixie-slim

@@ -192,10 +192,8 @@ for you.
 Extensions has two lists: what is installed, and what this server can
 install. `make demo` builds the example modules into release folders under
 `bin/demo-modules` and names each in `core.modules_local`, so the demo offers
-Spools and Nozzle watch as local modules with no network. It also builds every extension in `extensions/` into
-`bin/demo-modules/extensions`, so it offers those too, such as Parts, Fleet
-stats and Prusa printer logs. An extension that does not build
-prints a warning and is not offered.
+Spools and Nozzle watch as local modules with no network. It also offers
+Fleet stats when `make fleet-stats-ui-build` has built its bundle.
 
 ![The Extensions page with Spools, Nozzle watch and Fleet stats on offer](../../assets/screens/extensions.png)
 
@@ -203,9 +201,7 @@ prints a warning and is not offered.
 |---|---|---|
 | Spools | sink | tracks the filament spools on each printer, on a page of its own |
 | Nozzle watch | asset | a nozzle temperature section on every device card, as a browser bundle with no server process |
-| Parts | sink | a private catalogue of parts, with folders, file versions and printing, on a page of its own |
 | Fleet stats | asset | job KPIs, a utilization heatmap and a failure breakdown read from history |
-| Prusa printer logs | sink | keeps the logs and metrics your Prusa printers send, for a day |
 
 Each row shows the version, a link to the source and one on/off switch. The
 first switch-on of a module that is not installed yet opens the install

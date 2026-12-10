@@ -29,7 +29,6 @@ Every command below was run in the order it appears, and the output is what it p
 | the wire the child process speaks | [the plugin wire protocol](./plugin-wire-protocol.md) |
 | the larger working example | `examples/service-plugin/main.go`, which adds burst, panic and not-ready routes |
 | a module that reads the API | `extensions/fleet-stats`: a page, a card line and a printer section over history facts |
-| a module that reads files for the core and hands a component to other modules | `extensions/threemf`: `file_analysis`, its own routes and `ui.exports` |
 | how the host runs the child | [the extension host](./internals/the-extension-host.md) |
 
 ## Commands

@@ -304,7 +304,7 @@ func TestEveryExtensionHasAPage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	requireAtLeast(t, "official extensions", len(exts), 4)
+	requireAtLeast(t, "official extensions", len(exts), 2)
 
 	index := committedPage(t, opts, extDir+"/"+extIndexName)
 	want := map[string]bool{extIndexName: true}

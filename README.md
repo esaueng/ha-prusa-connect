@@ -215,7 +215,7 @@ Where to find things:
 | `internal/` | the core: printer connections, events, permissions and the HTTP API |
 | `sdk/` | the contracts that extensions are built against |
 | `adapters/` | the extensions built into the server: storage, databases, sign-in, cameras and event sinks |
-| `extensions/` | modules maintained by Prusa, such as the slicer and fleet statistics |
+| `extensions/` | the fleet statistics and materials modules maintained by Prusa, which the web app's stories read |
 | `examples/` | example drivers and modules to start from |
 | `frontend/` | the web app |
 | `packages/` | the TypeScript client, the Svelte component library, the lint and format configuration, and modules |

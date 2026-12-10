@@ -69,23 +69,18 @@ make demo-modules
 
 ## The extensions the demo offers
 
-`make demo-modules` also runs `scripts/pack-demo-extensions.sh`. It builds every
-extension in `extensions/` into a release under `bin/demo-modules/extensions`,
-such as Parts, Fleet stats and Prusa printer logs. A release with a Go half is laid out
-by `extensions/scripts/pack-release.sh`, the script the extension gates and the
-server image use. The demo offers each one under
-`github.com/prusa3d/<folder>`, the module path the server image uses.
+The demo also offers every release it finds under
+`bin/demo-modules/extensions`, one folder each, under the module path
+`github.com/prusa3d/<folder>`. `make demo-modules` puts none there. To try an
+extension, build it and lay its release out there with
+`extensions/scripts/pack-release.sh`. When no release of Fleet stats is there,
+the demo offers the bundle that `make fleet-stats-ui-build` leaves in
+`extensions/fleet-stats/ui/dist`.
 
-Parts keeps its catalogue in the record backend. The demo declares one, a
+A module that keeps records needs a record backend. The demo declares one, a
 SQLite file `records.db` in its own directory, which goes when the demo stops.
 It does not when your configuration file declares a `db` resource, because a
 server with two record backends refuses every module state call.
-
-This step is best effort. An extension that does not build prints a `WARN`
-line with the end of its build log, and the demo does not offer it. The demo
-starts anyway. No CI job runs this step, so a core change never waits for an
-extension to build. The extensions have their own gates; see
-`extensions/README.md`.
 
 ## A fleet against a server you already run
 

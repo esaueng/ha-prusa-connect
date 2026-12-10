@@ -252,10 +252,11 @@ These differences stay after a full local run:
 - CI runs `scripts/check-go-version.sh --refresh`, which asks go.dev for new
   releases. The vulnerability database of `govulncheck` also changes without a
   commit. Each can fail CI while the tree is the same
-- `.github/workflows/extensions.yml` runs the gates of the extensions under
-  `extensions/`. It starts only for a change to the paths it lists, and every
-  night. Those paths include `internal/`, `cmd/`, `go.mod` and `packages/`,
-  which the gates build. `make ci-local` does not run it. Run
+- the Extensions job of `.github/workflows/fork-ci.yml` runs the gates of
+  the extensions under `extensions/`. On a pull request it checks an extension
+  only when the change touches it or a path its gate builds, such as
+  `internal/`, `cmd/`, `go.mod` and `packages/`. `make ci-local` does not run
+  it. Run
   `make -C extensions check` yourself after a change to the core, `sdk/` or
   `packages/`
 - on a pull request, a job runs only when the change touches one of its
