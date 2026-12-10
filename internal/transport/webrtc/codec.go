@@ -143,16 +143,6 @@ func (g grammar) isKeyframe(kind uint8) bool {
 	return kind == unitIDR
 }
 
-// sps is the type of the sequence parameter set, which tells whether an access
-// unit already carries its parameter sets.
-func (g grammar) sps() uint8 {
-	if g.codec == CodecH265 {
-		return unit265SPS
-	}
-
-	return unitSPS
-}
-
 // parameterSlot is where a parameter set of this type is kept, in the order a
 // decoder needs them, and -1 for a unit that is not one.
 func (g grammar) parameterSlot(kind uint8) int {

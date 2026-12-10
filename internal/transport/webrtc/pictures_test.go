@@ -113,6 +113,24 @@ func TestAViewerWhoJoinedAfterTheParameterSetsStillGetsThem(t *testing.T) {
 		first, "the keyframe went out with no SPS and no PPS, so a browser shows nothing")
 }
 
+// A keyframe that repeats its SPS but not its PPS is still missing a set. The
+// PPS the stream sent earlier goes in front of it.
+func TestAKeyframeThatRepeatsOnlyItsSPSStillGetsItsPPS(t *testing.T) {
+	t.Parallel()
+
+	stream := annexB(
+		unit(headerSPS, 4), unit(headerPPS, 3),
+		unit(headerNonIDR, 5),
+		unit(headerSPS, 4), unit(headerIDR, 16),
+	)
+
+	first, err := newPictures(bytes.NewReader(stream), CodecH264).next()
+	require.NoError(t, err)
+	require.Equal(t,
+		annexB(unit(headerSPS, 4), unit(headerPPS, 3), unit(headerSPS, 4), unit(headerIDR, 16)),
+		first, "the keyframe went out with an SPS and no PPS, so a browser shows nothing")
+}
+
 // A picture is not one slice. x264 at its faster presets emits seven slices per
 // picture, and a relay that read each one as a picture marks the end of a frame
 // seven times and advances the RTP clock seven times as fast. A browser then

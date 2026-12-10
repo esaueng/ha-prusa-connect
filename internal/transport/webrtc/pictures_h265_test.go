@@ -119,3 +119,24 @@ func TestAnH265UnitTooShortForAHeaderIsNoPicture(t *testing.T) {
 	require.False(t, g.isPicture(g.unitType([]byte{0x00})))
 	require.True(t, g.isPicture(g.unitType([]byte{0x00, 0x01})), "TRAIL_N, type 0, is a picture")
 }
+
+// A camera can repeat only its SPS in front of a keyframe and send the VPS and
+// PPS once, at the top of the stream. A viewer who joined after those still
+// needs all three, and the SPS the keyframe carries is not a sign that it
+// carries the others.
+func TestAKeyframeThatRepeatsOnlyItsSPSStillGetsItsVPSAndPPS(t *testing.T) {
+	t.Parallel()
+
+	stream := annexB(
+		unit265(type265VPS, 4), unit265(type265SPS, 4), unit265(type265PPS, 3),
+		unit265(type265Trail, 5),
+		unit265(type265SPS, 4), unit265(type265IDR, 16),
+	)
+
+	first, err := newPictures(bytes.NewReader(stream), CodecH265).next()
+	require.NoError(t, err)
+	require.Equal(t, annexB(
+		unit265(type265VPS, 4), unit265(type265SPS, 4), unit265(type265PPS, 3),
+		unit265(type265SPS, 4), unit265(type265IDR, 16),
+	), first, "the first keyframe went out with an SPS and no VPS or PPS, so a browser shows nothing")
+}
