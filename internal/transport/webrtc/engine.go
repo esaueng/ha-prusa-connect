@@ -175,26 +175,82 @@ func keepLoopbackOnly(settings *pion.SettingEngine) {
 // this relay carries, in the order H.264 then H.265. An offer that names
 // neither returns an empty list and no error. An offer that is not one this
 // engine can answer is refused with ErrNotAnOffer or ErrOfferTooLarge.
+//
+// A codec counts when two things hold. The offer names it on a video section
+// the browser receives on, so a send-only section does not count. And the
+// media engine negotiates it: an H.265 offer of the Main 10 profile alone
+// names H.265, and the engine, which sends the Main profile, still cannot
+// answer it. The second question is put to the media engine itself, so this
+// list and the track the answer binds are one decision and cannot disagree.
 func (e *Engine) Codecs(offer string) ([]Codec, error) {
 	encodings, err := readOffer(offer)
 	if err != nil {
 		return nil, err
 	}
 
-	found := map[Codec]bool{}
+	named := map[Codec]bool{}
 	for _, name := range encodings {
-		found[codecNamed(name)] = true
+		named[codecNamed(name)] = true
 	}
 
-	codecs := make([]Codec, 0, len(found))
+	if !named[CodecH264] && !named[CodecH265] {
+		return []Codec{}, nil
+	}
+
+	negotiated, err := e.negotiable(offer)
+	if err != nil {
+		return nil, err
+	}
+
+	codecs := make([]Codec, 0, len(named))
 
 	for _, codec := range []Codec{CodecH264, CodecH265} {
-		if found[codec] {
+		if named[codec] && negotiated[codec] {
 			codecs = append(codecs, codec)
 		}
 	}
 
 	return codecs, nil
+}
+
+// negotiable applies the offer to a peer connection that sends one video track
+// and reads the video codecs the media engine then agrees to send. They are the
+// codecs a track is bound against when the answer is set, so a codec missing
+// here is one the real negotiation would fail on. The connection gathers
+// nothing and is closed before this returns.
+func (e *Engine) negotiable(offer string) (map[Codec]bool, error) {
+	peer, err := e.api.NewPeerConnection(pion.Configuration{})
+	if err != nil {
+		return nil, fmt.Errorf("open a peer connection: %w", err)
+	}
+
+	defer func() { _ = peer.Close() }()
+
+	probe, err := pion.NewTrackLocalStaticSample(
+		pion.RTPCodecCapability{MimeType: CodecH264.mimeType(), ClockRate: videoClockRate},
+		"video", "probe")
+	if err != nil {
+		return nil, fmt.Errorf("open a video track: %w", err)
+	}
+
+	sender, err := peer.AddTrack(probe)
+	if err != nil {
+		return nil, fmt.Errorf("attach the video track: %w", err)
+	}
+
+	if err = peer.SetRemoteDescription(
+		pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: offer}); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotAnOffer, err)
+	}
+
+	negotiated := map[Codec]bool{}
+
+	for _, codec := range sender.GetParameters().Codecs {
+		_, name, _ := strings.Cut(codec.MimeType, "/")
+		negotiated[codecNamed(name)] = true
+	}
+
+	return negotiated, nil
 }
 
 // Offer answers one browser's SDP offer and starts relaying frames to it.
@@ -437,7 +493,9 @@ func drainReports(sender *pion.RTPSender) {
 }
 
 // readOffer reads an offer within the ceiling that has a video section, and
-// returns the encoding names of the rtpmap lines of its video sections.
+// returns the encoding names of the rtpmap lines of the video sections the
+// browser receives on. A section it only sends on, or has turned off, names
+// codecs this relay could never deliver on it.
 func readOffer(offer string) ([]string, error) {
 	if len(offer) > offerCeiling {
 		return nil, fmt.Errorf("%w: %d bytes", ErrOfferTooLarge, len(offer))
@@ -448,6 +506,7 @@ func readOffer(offer string) ([]string, error) {
 		return nil, fmt.Errorf("%w: %w", ErrNotAnOffer, err)
 	}
 
+	session := direction(parsed.Attribute, directionSendRecv)
 	video := false
 
 	var encodings []string
@@ -458,6 +517,18 @@ func readOffer(offer string) ([]string, error) {
 		}
 
 		video = true
+
+		// The offerer's direction is what it does, RFC 3264 section 5.1: a
+		// browser that only sends receives nothing on the section. A port of
+		// zero is a section that is turned off.
+		switch direction(medium.Attribute, session) {
+		case directionSendOnly, directionInactive:
+			continue
+		}
+
+		if medium.MediaName.Port.Value == 0 {
+			continue
+		}
 
 		for _, attribute := range medium.Attributes {
 			if attribute.Key != "rtpmap" {
@@ -476,6 +547,26 @@ func readOffer(offer string) ([]string, error) {
 	}
 
 	return encodings, nil
+}
+
+// The direction attributes of RFC 3264 section 5.1, as the offerer states them.
+const (
+	directionSendRecv = "sendrecv"
+	directionSendOnly = "sendonly"
+	directionInactive = "inactive"
+)
+
+// direction reads the direction attribute through lookup, which is a session's
+// or a media section's Attribute, or the fallback when none is there. A media
+// section's own attribute overrides the session's.
+func direction(lookup func(key string) (string, bool), fallback string) string {
+	for _, key := range []string{directionSendRecv, directionSendOnly, "recvonly", directionInactive} {
+		if _, ok := lookup(key); ok {
+			return key
+		}
+	}
+
+	return fallback
 }
 
 // clamp bounds one access unit's duration. The elementary stream carries no
