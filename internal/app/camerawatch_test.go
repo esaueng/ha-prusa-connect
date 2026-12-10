@@ -55,8 +55,8 @@ func (c *codecCamera) Open(_ context.Context, format cameraapi.Format) (cameraap
 }
 
 // The stream is opened in the camera's codec when the browser plays it, and a
-// browser that does not play it is told which codec it was, after the one Open
-// that found out.
+// browser that does not play it is told which codec it was, once a stream in
+// that codec has opened.
 func TestTheLiveViewIsOpenedInACodecTheBrowserPlays(t *testing.T) {
 	t.Parallel()
 
@@ -88,11 +88,11 @@ func TestTheLiveViewIsOpenedInACodecTheBrowserPlays(t *testing.T) {
 		},
 		"an H.265 camera in Firefox, before its codec is known": {
 			sends: cameraapi.FormatH265AnnexB, declared: both, playable: firefox,
-			refusal: webrtc.CodecH265, openCount: 1,
+			refusal: webrtc.CodecH265, openCount: 2,
 		},
 		"an H.265 camera in Firefox, once its codec is known": {
 			sends: cameraapi.FormatH265AnnexB, declared: h265First, playable: firefox,
-			refusal: webrtc.CodecH265, openCount: 1,
+			refusal: webrtc.CodecH265, openCount: 2,
 		},
 		"an H.264 camera in Firefox, after it was H.265": {
 			sends: cameraapi.FormatH264AnnexB, declared: h265First, playable: firefox,
@@ -108,15 +108,26 @@ func TestTheLiveViewIsOpenedInACodecTheBrowserPlays(t *testing.T) {
 		},
 		"an H.265 camera and an offer of neither codec, before its codec is known": {
 			sends: cameraapi.FormatH265AnnexB, declared: both, playable: nil,
-			refusal: webrtc.CodecH265, openCount: 1,
+			refusal: webrtc.CodecH265, openCount: 2,
 		},
 		"an H.264 camera and an offer of neither codec, after it was H.265": {
 			sends: cameraapi.FormatH264AnnexB, declared: h265First, playable: nil,
-			refusal: webrtc.CodecH264, openCount: 1,
+			refusal: webrtc.CodecH264, openCount: 2,
 		},
 		"an H.265 camera that declares only H.265, and an offer of neither": {
 			sends: cameraapi.FormatH265AnnexB, declared: both[1:], playable: nil,
-			refusal: webrtc.CodecH265, openCount: 0,
+			refusal: webrtc.CodecH265, openCount: 1,
+		},
+		// A camera whose formats changed after it declared them sends no
+		// video the relay carries. Naming the last codec left would blame the
+		// browser for a camera that has no live view.
+		"a camera that declared both codecs and now sends neither, in Firefox": {
+			sends: cameraapi.FormatMJPEG, declared: both, playable: firefox,
+			notFound: true, openCount: 2,
+		},
+		"a camera that declared both codecs and now sends neither, and an offer of neither": {
+			sends: cameraapi.FormatMJPEG, declared: both, playable: nil,
+			notFound: true, openCount: 2,
 		},
 		"a module camera that declares H.264 and sends nothing": {
 			sends: cameraapi.FormatMJPEG, declared: both[:1], playable: chrome,
