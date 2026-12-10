@@ -1,5 +1,6 @@
 {
   "printerDetailCameras.alt": "The camera {camera} on {printer}",
+  "printerDetailCameras.codecNotPlayable": "This camera sends {codec} video, and this browser does not play it. Open the page in a browser that does, such as Chrome or Safari, or set the camera to send H.264.",
   "printerDetailCameras.empty.heading": "No cameras",
   "printerDetailCameras.empty.note": "This printer has no camera yet.",
   "printerDetailCameras.live": "Live",

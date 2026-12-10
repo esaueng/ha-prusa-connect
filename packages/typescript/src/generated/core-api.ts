@@ -553,7 +553,7 @@ export interface paths {
         put?: never;
         /**
          * One camera's live view over WebRTC
-         * @description Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see.
+         * @description Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 or H.265 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded, so the answer is in the camera's codec. A camera whose codec the offer does not name answers 406 CAMERA_CODEC_NOT_PLAYABLE, naming the codec. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no video stream answers 404, the same refusal as one the caller may not see.
          */
         post: operations["watch-camera"];
         delete?: never;
@@ -10785,6 +10785,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Acceptable */
+            406: {
                 headers: {
                     [name: string]: unknown;
                 };

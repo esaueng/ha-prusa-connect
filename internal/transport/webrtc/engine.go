@@ -1,10 +1,11 @@
-// Package webrtc remuxes a camera's H.264 elementary stream into a WebRTC
-// track a browser plays.
+// Package webrtc remuxes a camera's H.264 or H.265 elementary stream into a
+// WebRTC track a browser plays.
 //
 // It reads NAL boundaries and never a pixel. There is no pure-Go H.264 encoder
 // and the Pi 5 has no hardware one, so code that re-encoded could not run on
 // the target machine. What happens here is start-code framing in and RTP
-// payloads out.
+// payloads out, in the codec the camera sent. A browser that does not offer
+// that codec cannot be served (ADR-20261210-byc).
 //
 // The engine defaults to no ICE server. Host candidates are addresses bound on
 // this machine (RFC 8445 section 3), so a browser on the same network completes
@@ -20,6 +21,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +40,10 @@ var (
 	// ErrOfferTooLarge reports an offer over the ceiling. An SDP a browser
 	// produces is a few kilobytes.
 	ErrOfferTooLarge = errors.New("webrtc: the offer is over the ceiling")
+	// ErrCodecNotOffered reports an offer that cannot receive the camera's
+	// codec. Nothing here converts one codec to another, so the browser that
+	// sent it cannot play this camera.
+	ErrCodecNotOffered = errors.New("webrtc: the offer cannot receive the camera's codec")
 )
 
 const (
@@ -50,8 +57,9 @@ const (
 	// otherwise holds a camera's bulkhead slot and a device socket for ever.
 	defaultConnectTimeout = 30 * time.Second
 
-	// h264ClockRate is the RTP clock H.264 is carried on, fixed by RFC 6184.
-	h264ClockRate = 90000
+	// videoClockRate is the RTP clock H.264 and H.265 are carried on, fixed by
+	// RFC 6184 and RFC 7798.
+	videoClockRate = 90000
 
 	// reportBuffer holds one receiver report. It is the usual path MTU, which
 	// is larger than any RTCP compound this receives.
@@ -163,6 +171,32 @@ func keepLoopbackOnly(settings *pion.SettingEngine) {
 	settings.SetIPFilter(func(address net.IP) bool { return address.IsLoopback() })
 }
 
+// Codecs reads the video codecs a browser's offer can receive, among the ones
+// this relay carries, in the order H.264 then H.265. An offer that names
+// neither returns an empty list and no error. An offer that is not one this
+// engine can answer is refused with ErrNotAnOffer or ErrOfferTooLarge.
+func (e *Engine) Codecs(offer string) ([]Codec, error) {
+	encodings, err := readOffer(offer)
+	if err != nil {
+		return nil, err
+	}
+
+	found := map[Codec]bool{}
+	for _, name := range encodings {
+		found[codecNamed(name)] = true
+	}
+
+	codecs := make([]Codec, 0, len(found))
+
+	for _, codec := range []Codec{CodecH264, CodecH265} {
+		if found[codec] {
+			codecs = append(codecs, codec)
+		}
+	}
+
+	return codecs, nil
+}
+
 // Offer answers one browser's SDP offer and starts relaying frames to it.
 //
 // It takes ownership of frames and closes them when the view ends, whichever
@@ -170,15 +204,25 @@ func keepLoopbackOnly(settings *pion.SettingEngine) {
 // failing, or the connect deadline passing with nothing dialled. Closing the
 // stream is what gives the camera's bulkhead slot and its device socket back,
 // so every exit here goes through one close.
-func (e *Engine) Offer(ctx context.Context, offer string, frames io.ReadCloser) (string, error) {
+//
+// frames is an Annex-B elementary stream in codec, which the caller chose from
+// Codecs. An offer that cannot receive it is refused with ErrCodecNotOffered.
+func (e *Engine) Offer(ctx context.Context, offer string, codec Codec, frames io.ReadCloser) (string, error) {
 	if frames == nil {
 		return "", errors.New("webrtc: no frames to relay")
 	}
 
-	if err := checkOffer(offer); err != nil {
+	codecs, err := e.Codecs(offer)
+	if err != nil {
 		_ = frames.Close()
 
 		return "", err
+	}
+
+	if !slices.Contains(codecs, codec) {
+		_ = frames.Close()
+
+		return "", fmt.Errorf("%w: it offers %v and the camera sends %s", ErrCodecNotOffered, codecs, codec)
 	}
 
 	peer, err := e.api.NewPeerConnection(e.config)
@@ -188,7 +232,9 @@ func (e *Engine) Offer(ctx context.Context, offer string, frames io.ReadCloser) 
 		return "", fmt.Errorf("open a peer connection: %w", err)
 	}
 
-	view := &view{peer: peer, frames: frames, log: e.log, connected: make(chan struct{})}
+	view := &view{
+		peer: peer, frames: frames, codec: codec, log: e.log, connected: make(chan struct{}),
+	}
 
 	// Watched before the offer is read, because a connection that arrives
 	// during the negotiation would otherwise change state with nothing
@@ -221,7 +267,7 @@ func (e *Engine) Offer(ctx context.Context, offer string, frames io.ReadCloser) 
 // one POST is enough.
 func (e *Engine) negotiate(ctx context.Context, v *view, offer string) (string, error) {
 	track, err := pion.NewTrackLocalStaticSample(
-		pion.RTPCodecCapability{MimeType: pion.MimeTypeH264, ClockRate: h264ClockRate},
+		pion.RTPCodecCapability{MimeType: v.codec.mimeType(), ClockRate: videoClockRate},
 		"video", "camera")
 	if err != nil {
 		return "", fmt.Errorf("open a video track: %w", err)
@@ -272,6 +318,7 @@ type view struct {
 	peer   *pion.PeerConnection
 	track  *pion.TrackLocalStaticSample
 	frames io.ReadCloser
+	codec  Codec
 	log    *slog.Logger
 
 	connected chan struct{}
@@ -326,7 +373,7 @@ func (v *view) deadline(timeout time.Duration) {
 func (v *view) relay() {
 	defer v.close()
 
-	pictures := newPictures(v.frames).withLog(v.log)
+	pictures := newPictures(v.frames, v.codec).withLog(v.log)
 
 	var last time.Time
 
@@ -389,25 +436,46 @@ func drainReports(sender *pion.RTPSender) {
 	}
 }
 
-// checkOffer refuses a body that is not an offer this engine can answer, before
-// a peer connection is built for it.
-func checkOffer(offer string) error {
+// readOffer reads an offer within the ceiling that has a video section, and
+// returns the encoding names of the rtpmap lines of its video sections.
+func readOffer(offer string) ([]string, error) {
 	if len(offer) > offerCeiling {
-		return fmt.Errorf("%w: %d bytes", ErrOfferTooLarge, len(offer))
+		return nil, fmt.Errorf("%w: %d bytes", ErrOfferTooLarge, len(offer))
 	}
 
 	parsed, err := (&pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: offer}).Unmarshal()
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotAnOffer, err)
+		return nil, fmt.Errorf("%w: %w", ErrNotAnOffer, err)
 	}
 
+	video := false
+
+	var encodings []string
+
 	for _, medium := range parsed.MediaDescriptions {
-		if medium.MediaName.Media == "video" {
-			return nil
+		if medium.MediaName.Media != "video" {
+			continue
+		}
+
+		video = true
+
+		for _, attribute := range medium.Attributes {
+			if attribute.Key != "rtpmap" {
+				continue
+			}
+
+			if _, encoding, ok := strings.Cut(attribute.Value, " "); ok {
+				name, _, _ := strings.Cut(encoding, "/")
+				encodings = append(encodings, strings.TrimSpace(name))
+			}
 		}
 	}
 
-	return fmt.Errorf("%w: it offers no video", ErrNotAnOffer)
+	if !video {
+		return nil, fmt.Errorf("%w: it offers no video", ErrNotAnOffer)
+	}
+
+	return encodings, nil
 }
 
 // clamp bounds one access unit's duration. The elementary stream carries no

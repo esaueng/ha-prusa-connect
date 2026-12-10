@@ -21,7 +21,7 @@ func TestAnAccessUnitHoldsOnePictureAndTheUnitsInFrontOfIt(t *testing.T) {
 		unit(headerNonIDR, 9),
 	)
 
-	read := newPictures(bytes.NewReader(stream))
+	read := newPictures(bytes.NewReader(stream), CodecH264)
 
 	first, err := read.next()
 	require.NoError(t, err)
@@ -55,7 +55,7 @@ func TestNothingIsPlayedUntilTheFirstKeyframeArrives(t *testing.T) {
 		unit(headerNonIDR, 8),
 	)
 
-	read := newPictures(bytes.NewReader(stream))
+	read := newPictures(bytes.NewReader(stream), CodecH264)
 
 	first, err := read.next()
 	require.NoError(t, err)
@@ -78,7 +78,7 @@ func TestTheFirstAccessUnitCarriesTheParameterSetsTheStreamOpenedWith(t *testing
 		unit(headerIDR, 17),
 	)
 
-	read := newPictures(bytes.NewReader(stream))
+	read := newPictures(bytes.NewReader(stream), CodecH264)
 
 	// Consume the opening keyframe, so the case is about what a later one
 	// carries and not about the first.
@@ -106,7 +106,7 @@ func TestAViewerWhoJoinedAfterTheParameterSetsStillGetsThem(t *testing.T) {
 		unit(headerIDR, 16),
 	)
 
-	first, err := newPictures(bytes.NewReader(stream)).next()
+	first, err := newPictures(bytes.NewReader(stream), CodecH264).next()
 	require.NoError(t, err)
 	require.Equal(t,
 		annexB(unit(headerSPS, 4), unit(headerPPS, 3), unit(headerIDR, 16)),
@@ -126,7 +126,7 @@ func TestAPictureOfSeveralSlicesIsOneAccessUnit(t *testing.T) {
 		unit(headerNonIDR, 10), laterSlice(headerNonIDR, 11),
 	)
 
-	read := newPictures(bytes.NewReader(stream))
+	read := newPictures(bytes.NewReader(stream), CodecH264)
 
 	first, err := read.next()
 	require.NoError(t, err)

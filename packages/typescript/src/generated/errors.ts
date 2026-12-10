@@ -162,6 +162,7 @@ export type ErrorCode =
   | "core.validation/ARGUMENT_OUT_OF_RANGE"
   | "core.validation/ARGUMENT_UNKNOWN"
   | "core.validation/BODY_TOO_LARGE"
+  | "core.validation/CAMERA_CODEC_NOT_PLAYABLE"
   | "core.validation/DASHBOARD_INVALID"
   | "core.validation/DIAGNOSTICS_BUSY"
   | "core.validation/FIELD_IMMUTABLE"
@@ -357,6 +358,7 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.validation/ARGUMENT_OUT_OF_RANGE": { status: 400, retryable: false, params: ["verb", "argument", "max", "min", "command_id"], summary: "The argument is outside the range the printer accepts", action: "Send a value no further from zero than max, and at or above min. The refusal carries whichever of the two the value broke." },
   "core.validation/ARGUMENT_UNKNOWN": { status: 400, retryable: false, params: ["verb", "argument", "command_id"], summary: "The command does not accept that argument", action: "Send only the arguments the capability declares. An argument that used to exist is not silently ignored, because a command carried out with a dropped argument is not the command that was asked for." },
   "core.validation/BODY_TOO_LARGE": { status: 413, retryable: false, params: ["limit_bytes"], summary: "The request body is larger than this endpoint accepts", action: "Send at most limit_bytes, or use the upload endpoint, which streams instead of buffering." },
+  "core.validation/CAMERA_CODEC_NOT_PLAYABLE": { status: 406, retryable: false, params: ["resource", "codec"], summary: "The camera sends video in a codec this browser does not play over WebRTC", action: "Watch the camera in a browser that plays the named codec over WebRTC, or set the camera to send H.264, which every browser plays. Nothing on this server converts one codec to another." },
   "core.validation/DASHBOARD_INVALID": { status: 422, retryable: false, params: ["location", "reason"], summary: "The dashboard breaks one of the rules a dashboard is held to", action: "Correct the member named by location as the reason says, and send the dashboard again." },
   "core.validation/DIAGNOSTICS_BUSY": { status: 429, retryable: true, params: [], summary: "Another diagnostics bundle is being built", action: "Wait for the bundle in progress to finish, then ask again. The server builds one at a time." },
   "core.validation/FIELD_IMMUTABLE": { status: 422, retryable: false, params: ["field"], summary: "The write changes a field that is fixed for the life of the instance", action: "Delete the instance and declare a new one. A different implementation cannot inherit the identity of the old one, and the data rows that reference it would follow the wrong type." },

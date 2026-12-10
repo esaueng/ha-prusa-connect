@@ -1,5 +1,6 @@
 <!--
-  One camera's H.264 live view, which the server relays over WebRTC. It
+  One camera's H.264 or H.265 live view, which the server relays over WebRTC
+  in the camera's own codec. It
   connects when it is drawn and hangs up when it goes, so a live view runs
   only while somebody watches it.
 
@@ -21,8 +22,11 @@
     /** What a screen reader says the video is. */
     label: string;
     watch: CameraWatch;
-    /** Called once when the live view could not start. */
-    onFail: () => void;
+    /**
+     * Called once when the live view could not start, with what the server
+     * answered when it refused the offer, or nothing when the connection failed.
+     */
+    onFail: (reason?: unknown) => void;
   } = $props();
 
   let video = $state<HTMLVideoElement | undefined>(undefined);
@@ -72,8 +76,8 @@
       await connection.setRemoteDescription({ type: 'answer', sdp: answer });
     };
 
-    start().catch(() => {
-      if (!ended.signal.aborted) onFail();
+    start().catch((reason: unknown) => {
+      if (!ended.signal.aborted) onFail(reason);
     });
 
     return () => {

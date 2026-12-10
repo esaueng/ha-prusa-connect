@@ -318,7 +318,7 @@ This operation has no sample: a multipart stream of those frames, for as long as
 
 `POST /api/v1/cameras/{camera}/webrtc`. One camera's live view over WebRTC.
 
-Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see.
+Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 or H.265 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded, so the answer is in the camera's codec. A camera whose codec the offer does not name answers 406 CAMERA_CODEC_NOT_PLAYABLE, naming the codec. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no video stream answers 404, the same refusal as one the caller may not see.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -327,7 +327,7 @@ Takes an SDP offer as application/sdp and answers with an SDP answer that alread
 - credential: bearer token. The client method is `watchCamera`
 - request body: `application/octet-stream` (`binary`) or `application/sdp` (`string`), required
 - response `201`: The SDP answer, with the ICE candidates already gathered into it, `application/sdp` (`string`)
-- errors: `400`, `401`, `404`, `422`, `429`, `500`, `502`, each a [problem document](../../error-codes.md)
+- errors: `400`, `401`, `404`, `406`, `422`, `429`, `500`, `502`, each a [problem document](../../error-codes.md)
 
 #### Sample {#sample-watch-camera}
 

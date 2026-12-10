@@ -9,11 +9,11 @@ import (
 // The refusals the reader reports. A caller inspects them with errors.Is.
 var (
 	// ErrNotAnnexB reports bytes that do not begin with a start code, which is
-	// a driver that declared h264/annexb and framed something else.
-	ErrNotAnnexB = errors.New("webrtc: the stream does not start with an H.264 start code")
+	// a driver that declared an Annex-B format and framed something else.
+	ErrNotAnnexB = errors.New("webrtc: the stream does not start with an Annex-B start code")
 	// ErrUnitTooLarge reports one NAL unit over the ceiling. A camera that
 	// never sends another start code is otherwise the host's whole memory.
-	ErrUnitTooLarge = errors.New("webrtc: an H.264 NAL unit is over the ceiling")
+	ErrUnitTooLarge = errors.New("webrtc: a NAL unit is over the ceiling")
 )
 
 // unitCeiling bounds one NAL unit. A 1080p keyframe from the cameras this
@@ -22,29 +22,17 @@ var (
 // spend the host's memory.
 const unitCeiling = 4 << 20
 
-// The two widths of an Annex-B start code, and the mask that reads a unit's
-// type out of its header byte. H.264 annex B allows either width anywhere.
+// The two widths of an Annex-B start code. Annex B of H.264 and of H.265
+// allows either width anywhere.
 const (
 	shortStartCode = 3
 	longStartCode  = 4
-	unitTypeMask   = 0x1F
 )
 
 // readChunk is how much is taken from the device per read. One buffer for the
 // life of the stream, because a fresh slice per read is an allocation per frame
 // per viewer.
 const readChunk = 32 << 10
-
-// The NAL unit types this package acts on. The full set is H.264 table 7-1;
-// these are the ones that decide an access unit boundary or carry parameters.
-const (
-	unitNonIDR uint8 = 1
-	unitIDR    uint8 = 5
-	unitSEI    uint8 = 6
-	unitSPS    uint8 = 7
-	unitPPS    uint8 = 8
-	unitAUD    uint8 = 9
-)
 
 // units splits an Annex-B elementary stream into NAL units.
 //
@@ -99,8 +87,8 @@ func (u *units) next() ([]byte, error) {
 }
 
 // open consumes the leading start code, refusing a stream that has none. A
-// driver that declared h264/annexb and framed MJPEG fails here, before a byte
-// of it reaches a browser.
+// driver that declared an Annex-B format and framed MJPEG fails here, before a
+// byte of it reaches a browser.
 func (u *units) open() error {
 	for {
 		if at, width, found := startCode(u.buf, 0); found {
@@ -231,18 +219,3 @@ func trimTrailingZeroes(unit []byte) []byte {
 
 	return unit[:end]
 }
-
-// unitType is the five-bit nal_unit_type of one unit, and zero for an empty
-// one, which is the unspecified type nothing acts on.
-func unitType(unit []byte) uint8 {
-	if len(unit) == 0 {
-		return 0
-	}
-
-	return unit[0] & unitTypeMask
-}
-
-// isPicture reports whether this unit is part of a coded picture. Types 1 to 5
-// are the VCL units, and one access unit holds the VCL units of exactly one
-// picture.
-func isPicture(kind uint8) bool { return kind >= unitNonIDR && kind <= unitIDR }

@@ -16,6 +16,7 @@ import (
 	"github.com/prusa3d/prusa-connect/internal/extension/supervised"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
+	"github.com/prusa3d/prusa-connect/internal/transport/webrtc"
 )
 
 const (
@@ -68,7 +69,12 @@ type countingRelay struct {
 	offered atomic.Int64
 }
 
-func (r *countingRelay) Offer(_ context.Context, _ string, frames io.ReadCloser) (string, error) {
+// Codecs answers that the offer receives both codecs, as Chrome's does.
+func (r *countingRelay) Codecs(string) ([]webrtc.Codec, error) {
+	return []webrtc.Codec{webrtc.CodecH264, webrtc.CodecH265}, nil
+}
+
+func (r *countingRelay) Offer(_ context.Context, _ string, _ webrtc.Codec, frames io.ReadCloser) (string, error) {
 	r.offered.Add(1)
 
 	_ = frames.Close()

@@ -62,7 +62,8 @@ type cameraGraph interface {
 // the device socket, and only the relay knows when the viewer has stopped
 // watching.
 type cameraRelay interface {
-	Offer(ctx context.Context, offer string, frames io.ReadCloser) (string, error)
+	Codecs(offer string) ([]webrtc.Codec, error)
+	Offer(ctx context.Context, offer string, codec webrtc.Codec, frames io.ReadCloser) (string, error)
 }
 
 // cameras is the media plane: the supervised camera instances, read through the
@@ -403,13 +404,18 @@ func (c *cameras) Stream(
 	return httpapi.CameraStream{Body: view.Body, MediaType: view.MediaType}, nil
 }
 
-// Watch answers one browser's offer for a camera's H.264 live view.
+// Watch answers one browser's offer for a camera's H.264 or H.265 live view.
 //
 // The refusals are the refusals of every other media path: a camera the caller
-// may not see, one nothing supervises, and one that emits no H.264 are the same
-// bytes. A malformed offer is the exception and it is the caller's own request,
-// so it answers 400 and says which part of the body was wrong. Nothing about
-// the camera reaches that answer.
+// may not see, one nothing supervises, and one that emits no video stream are
+// the same bytes. A malformed offer is the exception and it is the caller's own
+// request, so it answers 400 and says which part of the body was wrong.
+//
+// The stream is opened in the first format the camera declares that the offer
+// can receive. Nothing converts one codec to another (ADR-20261210-byc), so a
+// camera whose codec the offer does not name answers CAMERA_CODEC_NOT_PLAYABLE
+// with that codec. An RTSP camera declares both codecs until it is dialled,
+// and refuses the one it does not send after one DESCRIBE.
 func (c *cameras) Watch(
 	ctx context.Context, principal string, name string, offer string,
 ) (httpapi.CameraAnswer, error) {
@@ -418,16 +424,26 @@ func (c *cameras) Watch(
 		return httpapi.CameraAnswer{}, err
 	}
 
-	if c.relay == nil || !slices.Contains(camera.Formats(), cameraapi.FormatH264AnnexB) {
+	streams := videoStreams(camera.Formats())
+	if c.relay == nil || len(streams) == 0 {
 		return httpapi.CameraAnswer{}, httpapi.CameraNotFound(name)
 	}
 
-	view, err := camera.Open(ctx, cameraapi.FormatH264AnnexB)
+	playable, err := c.relay.Codecs(offer)
 	if err != nil {
-		if errors.Is(err, cameraapi.ErrFormatNotSupported) {
-			return httpapi.CameraAnswer{}, httpapi.CameraNotFound(name)
-		}
+		return httpapi.CameraAnswer{}, offerRefusal(err)
+	}
 
+	view, codec, err := openPlayable(ctx, camera, streams, playable)
+
+	var notPlayable codecNotPlayableError
+
+	switch {
+	case errors.As(err, &notPlayable):
+		return httpapi.CameraAnswer{}, httpapi.CameraCodecNotPlayable(name, notPlayable.codec.String())
+	case errors.Is(err, cameraapi.ErrFormatNotSupported):
+		return httpapi.CameraAnswer{}, httpapi.CameraNotFound(name)
+	case err != nil:
 		c.log.WarnContext(ctx, "a camera could not be opened",
 			"resource", camera.Ref().String(), "error", err.Error())
 
@@ -436,12 +452,98 @@ func (c *cameras) Watch(
 
 	// The relay owns the stream from here, on every path out of Offer,
 	// including the ones that fail.
-	answer, err := c.relay.Offer(ctx, offer, view.Body)
+	answer, err := c.relay.Offer(ctx, offer, codec, view.Body)
 	if err != nil {
+		if errors.Is(err, webrtc.ErrCodecNotOffered) {
+			return httpapi.CameraAnswer{}, httpapi.CameraCodecNotPlayable(name, codec.String())
+		}
+
 		return httpapi.CameraAnswer{}, offerRefusal(err)
 	}
 
 	return httpapi.CameraAnswer{SDP: answer}, nil
+}
+
+// streamOpener is the part of a camera openPlayable needs.
+type streamOpener interface {
+	Open(ctx context.Context, format cameraapi.Format) (cameraapi.Stream, error)
+}
+
+// codecNotPlayableError is openPlayable's refusal when the camera's stream is in a
+// codec the offer cannot receive.
+type codecNotPlayableError struct{ codec webrtc.Codec }
+
+func (e codecNotPlayableError) Error() string {
+	return "the offer cannot receive " + e.codec.String()
+}
+
+// openPlayable opens the first of streams, in the driver's order, whose codec
+// is in playable, and returns it with that codec.
+//
+// A format the camera refuses with ErrFormatNotSupported is passed over: an
+// RTSP camera declares both codecs and refuses the one its device does not
+// send. When nothing opens, a stream that was passed over because the offer
+// cannot receive it is the reason, as codecNotPlayableError. Otherwise the error is
+// ErrFormatNotSupported, or the first other error an Open returned.
+func openPlayable(
+	ctx context.Context, camera streamOpener, streams []cameraapi.Format, playable []webrtc.Codec,
+) (cameraapi.Stream, webrtc.Codec, error) {
+	unplayable := webrtc.CodecNone
+
+	for _, format := range streams {
+		codec := relayCodec(format)
+		if !slices.Contains(playable, codec) {
+			if unplayable == webrtc.CodecNone {
+				unplayable = codec
+			}
+
+			continue
+		}
+
+		view, err := camera.Open(ctx, format)
+		if errors.Is(err, cameraapi.ErrFormatNotSupported) {
+			continue
+		}
+
+		if err != nil {
+			return cameraapi.Stream{}, webrtc.CodecNone, err
+		}
+
+		return view, codec, nil
+	}
+
+	if unplayable != webrtc.CodecNone {
+		return cameraapi.Stream{}, webrtc.CodecNone, codecNotPlayableError{codec: unplayable}
+	}
+
+	return cameraapi.Stream{}, webrtc.CodecNone, cameraapi.ErrFormatNotSupported
+}
+
+// videoStreams is the formats of a declared set that the WebRTC relay carries,
+// in the driver's order of preference.
+func videoStreams(declared []cameraapi.Format) []cameraapi.Format {
+	streams := make([]cameraapi.Format, 0, len(declared))
+
+	for _, format := range declared {
+		if relayCodec(format) != webrtc.CodecNone {
+			streams = append(streams, format)
+		}
+	}
+
+	return streams
+}
+
+// relayCodec is the relay's codec for an elementary stream format, and
+// CodecNone for a format the relay does not carry.
+func relayCodec(format cameraapi.Format) webrtc.Codec {
+	switch format { //nolint:exhaustive // every other format is not a stream the relay carries.
+	case cameraapi.FormatH264AnnexB:
+		return webrtc.CodecH264
+	case cameraapi.FormatH265AnnexB:
+		return webrtc.CodecH265
+	default:
+		return webrtc.CodecNone
+	}
 }
 
 // offerRefusal renders a negotiation failure. An offer this server cannot
@@ -604,7 +706,7 @@ func describe(instance ref.Ref, printer, typeName string, camera *supervised.Cam
 		Serving:       camera.Instance().Status().Serving(),
 		Snapshot:      slices.Contains(declared, cameraapi.FormatJPEG),
 		Stream:        slices.Contains(declared, cameraapi.FormatMJPEG),
-		Watch:         slices.Contains(declared, cameraapi.FormatH264AnnexB),
+		Watch:         len(videoStreams(declared)) > 0,
 		MinIntervalMS: intervalMS(camera.MinInterval()),
 	}
 }
