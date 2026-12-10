@@ -156,11 +156,12 @@ func TestAnOfferWithoutH265IsRefusedForAnH265Camera(t *testing.T) {
 	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
 }
 
-// A browser can name H.265 and still not take the profile this relay sends. An
-// offer of H.265 Main 10 alone names the codec, and the media engine, which
-// sends Main, cannot answer it. Reading it as H.265 would open the camera for
-// a negotiation that then fails, so it reads as not offered, and the refusal
-// comes before the camera is touched.
+// A browser can name H.265 and the media engine still leave it out. An H.265
+// entry of the Main 10 profile matches the engine's Main entry only by name,
+// and the engine drops such an entry when another one, here H.264, matches
+// exactly. Reading the offer as H.265 would open the camera for a negotiation
+// that then fails, so it reads as not offered, before the camera is touched.
+// Main 10 offered alone is answered: a Main 10 decoder plays Main.
 func TestAnOfferOfAnotherH265ProfileDoesNotCountAsH265(t *testing.T) {
 	t.Parallel()
 
@@ -191,6 +192,22 @@ func TestAnOfferOfAnotherH265ProfileDoesNotCountAsH265(t *testing.T) {
 	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
 }
 
+// Main 10 offered alone is answered in H.265. The media engine keeps an entry
+// it matches only by name when nothing matches exactly, and a decoder of Main
+// 10 plays the Main profile a camera sends.
+func TestAnOfferOfMain10AloneIsAnsweredInH265(t *testing.T) {
+	t.Parallel()
+
+	_, offer := newViewerOfferingCodecs(t, false, []pion.RTPCodecCapability{{
+		MimeType: pion.MimeTypeH265, ClockRate: 90000,
+		SDPFmtpLine: "level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST",
+	}})
+
+	codecs, err := newEngine(t).Codecs(offer)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH265}, codecs)
+}
+
 // A browser that only sends video receives none, whatever codecs it names.
 func TestASendOnlyOfferCannotReceiveACamera(t *testing.T) {
 	t.Parallel()
@@ -203,6 +220,55 @@ func TestASendOnlyOfferCannotReceiveACamera(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, codecs, turned)
 	}
+}
+
+// The camera's one track goes on the first video section the browser receives
+// on. A codec named only on a later section is not one the browser receives
+// the camera in, so an H.265 camera is refused for this offer and not opened
+// for an answer that would put H.265 on a section that never offered it.
+func TestOnlyTheFirstVideoSectionNamesTheCodecs(t *testing.T) {
+	t.Parallel()
+
+	offer := newViewerOfferingSections(t, false,
+		[]pion.RTPCodecCapability{{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: browserH264}},
+		[]pion.RTPCodecCapability{{MimeType: pion.MimeTypeH265, ClockRate: 90000}},
+	)
+	require.Equal(t, 2, strings.Count(offer, "m=video"), "the case needs two video sections")
+
+	engine := newEngine(t)
+
+	codecs, err := engine.Codecs(offer)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH264}, codecs)
+
+	frames := newH265Camera(t, time.Hour)
+	_, err = engine.Offer(t.Context(), offer, CodecH265, frames)
+	require.ErrorIs(t, err, ErrCodecNotOffered)
+	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
+}
+
+// A bundle-only section is offered with a port of zero on purpose, RFC 9143
+// section 7.2, and takes its transport from the bundle. It is a section the
+// browser receives on, not one it turned off.
+func TestABundleOnlyVideoSectionIsOneTheBrowserReceivesOn(t *testing.T) {
+	t.Parallel()
+
+	offer := newViewerOfferingSections(t, true,
+		[]pion.RTPCodecCapability{{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: browserH264}})
+
+	video := strings.Index(offer, "m=video 9 ")
+	require.Positive(t, video, "the case needs a video section after the audio one")
+
+	line := strings.Index(offer[video:], "\r\n") + video + len("\r\n")
+	bundled := strings.Replace(offer[:line], "m=video 9 ", "m=video 0 ", 1) + "a=bundle-only\r\n" + offer[line:]
+
+	codecs, err := newEngine(t).Codecs(bundled)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH264}, codecs)
+
+	codecs, err = newEngine(t).Codecs(strings.Replace(bundled, "a=bundle-only\r\n", "", 1))
+	require.NoError(t, err)
+	require.Empty(t, codecs, "a section with a port of zero and no bundle-only is turned off")
 }
 
 // An offer whose video names neither codec reads as no codec rather than as an
@@ -502,6 +568,61 @@ func newViewerOfferingCodecs(
 	}
 
 	return peer, peer.LocalDescription().SDP
+}
+
+// newViewerOfferingSections offers one receive-only video section per entry,
+// each naming only its own codecs, behind an audio section when audioFirst is
+// set. It does not gather, because the cases that use it read the offer and
+// never connect.
+func newViewerOfferingSections(
+	t *testing.T, audioFirst bool, sections ...[]pion.RTPCodecCapability,
+) string {
+	t.Helper()
+
+	media := &pion.MediaEngine{}
+
+	if audioFirst {
+		require.NoError(t, media.RegisterCodec(pion.RTPCodecParameters{
+			RTPCodecCapability: pion.RTPCodecCapability{MimeType: pion.MimeTypeOpus, ClockRate: 48000, Channels: 2},
+			PayloadType:        111,
+		}, pion.RTPCodecTypeAudio))
+	}
+
+	payload := 96
+	preferences := make([][]pion.RTPCodecParameters, len(sections))
+
+	for at, codecs := range sections {
+		for _, codec := range codecs {
+			parameters := pion.RTPCodecParameters{RTPCodecCapability: codec, PayloadType: pion.PayloadType(payload)}
+			require.NoError(t, media.RegisterCodec(parameters, pion.RTPCodecTypeVideo))
+
+			preferences[at] = append(preferences[at], parameters)
+			payload++
+		}
+	}
+
+	peer, err := pion.NewAPI(pion.WithMediaEngine(media)).NewPeerConnection(pion.Configuration{})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = peer.Close() })
+
+	if audioFirst {
+		_, err = peer.AddTransceiverFromKind(pion.RTPCodecTypeAudio,
+			pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionRecvonly})
+		require.NoError(t, err)
+	}
+
+	for _, preferred := range preferences {
+		transceiver, added := peer.AddTransceiverFromKind(pion.RTPCodecTypeVideo,
+			pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionRecvonly})
+		require.NoError(t, added)
+		require.NoError(t, transceiver.SetCodecPreferences(preferred))
+	}
+
+	offer, err := peer.CreateOffer(nil)
+	require.NoError(t, err)
+
+	return offer.SDP
 }
 
 // camera is a device producing one keyframe and then pictures for ever, at the
