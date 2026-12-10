@@ -129,7 +129,9 @@
   asChild
   play={async ({ canvasElement }) => {
     await userEvent.click(
-      within(canvasElement).getByRole('button', { name: 'Play shelf-cam live' }),
+      within(canvasElement).getByRole('button', {
+        name: 'Play shelf-cam live',
+      }),
     );
   }}
 >
