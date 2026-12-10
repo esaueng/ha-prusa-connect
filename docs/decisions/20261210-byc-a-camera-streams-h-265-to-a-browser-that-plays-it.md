@@ -48,9 +48,10 @@ H.264 or H.265 stream, such as a slice of a picture or a parameter set.
    `ErrEncrypted`, and an H.265 track whose `sprop-max-don-diff` is above
    zero with `ErrNoVideo`. It reads plain RTP in decoding order only.
 5. The host opens a live view in the first declared stream format whose
-   codec the browser can receive. The offer names that codec on the first
-   video section the browser receives on, and the media engine negotiates
-   it. The relay sends that codec unchanged.
+   codec the browser can receive. The offer names that codec on its one
+   video section, the browser receives on it, and the media engine
+   negotiates it. The relay sends that codec unchanged. An offer of more
+   than one video section is refused with 400, because a camera is one track.
 6. When no declared stream opens and one was passed over because the browser
    cannot receive its codec, the host answers 406
    `core.validation/CAMERA_CODEC_NOT_PLAYABLE` with the codec as a param. The

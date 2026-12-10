@@ -222,11 +222,11 @@ func TestASendOnlyOfferCannotReceiveACamera(t *testing.T) {
 	}
 }
 
-// The camera's one track goes on the first video section the browser receives
-// on. A codec named only on a later section is not one the browser receives
-// the camera in, so an H.265 camera is refused for this offer and not opened
-// for an answer that would put H.265 on a section that never offered it.
-func TestOnlyTheFirstVideoSectionNamesTheCodecs(t *testing.T) {
+// A camera is one track, and an offer of two video sections is not one this
+// engine answers. The media engine pools the codecs of every section, so the
+// track could go out on one section with another's payload type, or on a
+// section the browser turned off. The refusal comes before the camera opens.
+func TestAnOfferOfTwoVideoSectionsIsNotAnOfferForACamera(t *testing.T) {
 	t.Parallel()
 
 	offer := newViewerOfferingSections(t, false,
@@ -237,13 +237,12 @@ func TestOnlyTheFirstVideoSectionNamesTheCodecs(t *testing.T) {
 
 	engine := newEngine(t)
 
-	codecs, err := engine.Codecs(offer)
-	require.NoError(t, err)
-	require.Equal(t, []Codec{CodecH264}, codecs)
+	_, err := engine.Codecs(offer)
+	require.ErrorIs(t, err, ErrNotAnOffer)
 
 	frames := newH265Camera(t, time.Hour)
 	_, err = engine.Offer(t.Context(), offer, CodecH265, frames)
-	require.ErrorIs(t, err, ErrCodecNotOffered)
+	require.ErrorIs(t, err, ErrNotAnOffer)
 	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
 }
 
@@ -269,6 +268,14 @@ func TestABundleOnlyVideoSectionIsOneTheBrowserReceivesOn(t *testing.T) {
 	codecs, err = newEngine(t).Codecs(strings.Replace(bundled, "a=bundle-only\r\n", "", 1))
 	require.NoError(t, err)
 	require.Empty(t, codecs, "a section with a port of zero and no bundle-only is turned off")
+
+	// RFC 9143 section 6: bundle-only on a section outside every BUNDLE group
+	// is discarded, and the port of zero then turns the section off.
+	require.Contains(t, bundled, "a=group:BUNDLE 0 1\r\n", "the case needs the video in the group")
+
+	codecs, err = newEngine(t).Codecs(strings.Replace(bundled, "a=group:BUNDLE 0 1\r\n", "a=group:BUNDLE 0\r\n", 1))
+	require.NoError(t, err)
+	require.Empty(t, codecs, "a bundle-only section outside the BUNDLE group is turned off")
 }
 
 // An offer whose video names neither codec reads as no codec rather than as an
