@@ -23,22 +23,24 @@ const accessUnitCeiling = unitCeiling
 // than on the last packet of a NAL unit, which is how a decoder knows a picture
 // is complete.
 //
-// Nothing before the first IDR is emitted. A viewer who joins in the middle of
+// Nothing before the first keyframe is emitted: an IDR picture in H.264, an IRAP
+// picture in H.265. A viewer who joins in the middle of
 // a group of pictures has no reference frame, so the alternative to waiting is
 // a browser rendering artefacts until the next keyframe arrives.
 type pictures struct {
-	source *units
+	source  *units
+	grammar grammar
 
-	// parameters is the most recent SPS and PPS, replayed in front of the
-	// first emitted access unit. A camera that sends them once at the top of
+	// parameters is the most recent parameter set of each kind, replayed in
+	// front of the first emitted access unit: the SPS and PPS of H.264, the
+	// VPS, SPS and PPS of H.265. A camera that sends them once at the top of
 	// the stream would otherwise give a viewer who joined later a keyframe no
 	// decoder can configure itself from.
-	sps []byte
-	pps []byte
+	parameters [parameterSlots][]byte
 
 	pending  []byte
 	hasSlice bool
-	seenIDR  bool
+	seenKey  bool
 	opened   bool
 
 	// dropping is set when an access unit passed the ceiling. Every unit after
@@ -60,15 +62,19 @@ type pictures struct {
 	ceiling int
 }
 
-func newPictures(source io.Reader) *pictures {
-	return newPicturesWithCeiling(source, accessUnitCeiling)
+func newPictures(source io.Reader, codec Codec) *pictures {
+	return newPicturesWithCeiling(source, codec, accessUnitCeiling)
 }
 
 // newPicturesWithCeiling is newPictures with the bound stated. The unit reader
 // underneath takes the same number, because a bound on the picture that a
 // single unit could pass on its own is not a bound.
-func newPicturesWithCeiling(source io.Reader, ceiling int) *pictures {
-	return &pictures{source: newUnitsWithLimit(source, ceiling), ceiling: ceiling}
+func newPicturesWithCeiling(source io.Reader, codec Codec, ceiling int) *pictures {
+	return &pictures{
+		source:  newUnitsWithLimit(source, ceiling),
+		grammar: grammar{codec: codec},
+		ceiling: ceiling,
+	}
 }
 
 // withLog gives the assembler somewhere to report a device that overran the
@@ -95,14 +101,14 @@ func (p *pictures) next() ([]byte, error) {
 			return nil, err
 		}
 
-		kind := unitType(unit)
+		kind := p.grammar.unitType(unit)
 		p.remember(kind, unit)
 
 		if p.dropping {
 			// The parameter sets above are still worth keeping, because they
 			// are what configures the decoder for the picture this stream
 			// resynchronises on.
-			if !opensAccessUnit(kind, unit) {
+			if !p.grammar.opensAccessUnit(kind, unit) {
 				continue
 			}
 
@@ -125,60 +131,25 @@ func (p *pictures) next() ([]byte, error) {
 }
 
 // starts reports whether this unit begins a new access unit. H.264 section
-// 7.4.1.2.4: a picture ends at the next parameter set, delimiter, or the first
-// slice of the picture that follows.
+// 7.4.1.2.4 and H.265 section 7.4.2.4.4: a picture ends at the next parameter
+// set, delimiter, prefix SEI, or the first slice of the picture that follows.
 //
 // A picture is not one slice. x264 at its faster presets emits seven slices per
-// picture, so a rule that started a new access unit at every slice would mark
-// the end of a picture seven times for one frame and advance the RTP clock
-// seven times as fast. first_mb_in_slice is what separates the two: it is zero
-// on the first slice of a picture and nowhere else.
+// picture, and a UniFi camera sends three per H.265 picture. A rule that
+// started a new access unit at every slice would mark the end of a picture
+// several times for one frame and advance the RTP clock as many times as fast.
+// The first field of the slice header separates the two: first_mb_in_slice is
+// zero, and first_slice_segment_in_pic_flag is set, on the first slice of a
+// picture and nowhere else.
 func (p *pictures) starts(kind uint8, unit []byte) bool {
-	return p.hasSlice && opensAccessUnit(kind, unit)
-}
-
-// opensAccessUnit reports whether this unit can only be the beginning of an
-// access unit, whatever stands in front of it.
-//
-// It is the boundary rule of starts without the "a picture is already being
-// assembled" guard, so a stream that was dropped mid-picture rejoins at exactly
-// the points the assembler would have cut at anyway. One rule and not two.
-func opensAccessUnit(kind uint8, unit []byte) bool {
-	switch kind {
-	case unitSPS, unitPPS, unitSEI, unitAUD:
-		return true
-	default:
-		return isPicture(kind) && firstSliceOfAPicture(unit)
-	}
-}
-
-// firstSliceOfAPicture reads first_mb_in_slice, the leading ue(v) of every
-// slice header, and reports whether it is zero.
-//
-// A unit too short to hold one is treated as a boundary. The alternative is
-// gluing a malformed slice onto the picture in front of it, and a decoder reads
-// that as one picture with a syntax error rather than as one bad slice.
-func firstSliceOfAPicture(unit []byte) bool {
-	const headerAndFirstBit = 2
-
-	if len(unit) < headerAndFirstBit {
-		return true
-	}
-
-	// The slice header starts at the bit after the one-byte NAL header, and
-	// ue(v) is a run of zero bits, a one bit, then that many value bits. Zero
-	// is the single bit 1, so the first bit decides it.
-	return unit[1]&0x80 != 0
+	return p.hasSlice && p.grammar.opensAccessUnit(kind, unit)
 }
 
 // remember keeps the parameter sets, which are replayed for a viewer who joined
 // after they went by.
 func (p *pictures) remember(kind uint8, unit []byte) {
-	switch kind {
-	case unitSPS:
-		p.sps = append(p.sps[:0], unit...)
-	case unitPPS:
-		p.pps = append(p.pps[:0], unit...)
+	if slot := p.grammar.parameterSlot(kind); slot >= 0 {
+		p.parameters[slot] = append(p.parameters[slot][:0], unit...)
 	}
 }
 
@@ -195,14 +166,14 @@ func (p *pictures) append(unit []byte) {
 		return
 	}
 
-	kind := unitType(unit)
+	kind := p.grammar.unitType(unit)
 
-	if isPicture(kind) {
+	if p.grammar.isPicture(kind) {
 		p.hasSlice = true
 	}
 
-	if kind == unitIDR {
-		p.seenIDR = true
+	if p.grammar.isKeyframe(kind) {
+		p.seenKey = true
 	}
 
 	p.pending = appendUnit(p.pending, unit)
@@ -221,7 +192,7 @@ func (p *pictures) append(unit []byte) {
 //
 // Nothing partial is emitted. The bytes held are the front of a picture whose
 // end never came, and half a picture handed to a decoder as a whole one is a
-// picture with a syntax error. seenIDR goes with them, so nothing is emitted at
+// picture with a syntax error. seenKey goes with them, so nothing is emitted at
 // all until the next keyframe: the pictures after a dropped one reference a
 // picture this viewer never received.
 func (p *pictures) discard(refused int) {
@@ -233,7 +204,7 @@ func (p *pictures) discard(refused int) {
 
 	p.pending = nil
 	p.hasSlice = false
-	p.seenIDR = false
+	p.seenKey = false
 	p.dropping = true
 }
 
@@ -246,7 +217,7 @@ func (p *pictures) flush() []byte {
 	p.pending = nil
 	p.hasSlice = false
 
-	if !held || !p.seenIDR {
+	if !held || !p.seenKey {
 		return nil
 	}
 
@@ -261,22 +232,23 @@ func (p *pictures) flush() []byte {
 // lead puts the parameter sets in front of the first access unit a viewer sees,
 // unless it already carries them.
 func (p *pictures) lead(assembled []byte) []byte {
-	if len(p.sps) == 0 && len(p.pps) == 0 {
+	size := 0
+	for _, set := range p.parameters {
+		if len(set) > 0 {
+			size += longStartCode + len(set)
+		}
+	}
+
+	if size == 0 || p.carries(assembled, p.grammar.sps()) {
 		return assembled
 	}
 
-	if carries(assembled, unitSPS) {
-		return assembled
-	}
+	lead := make([]byte, 0, size+len(assembled))
 
-	lead := make([]byte, 0, len(p.sps)+len(p.pps)+len(assembled)+2*longStartCode)
-
-	if len(p.sps) > 0 {
-		lead = appendUnit(lead, p.sps)
-	}
-
-	if len(p.pps) > 0 {
-		lead = appendUnit(lead, p.pps)
+	for _, set := range p.parameters {
+		if len(set) > 0 {
+			lead = appendUnit(lead, set)
+		}
 	}
 
 	return append(lead, assembled...)
@@ -284,7 +256,7 @@ func (p *pictures) lead(assembled []byte) []byte {
 
 // carries reports whether an assembled access unit already holds a unit of this
 // kind.
-func carries(assembled []byte, kind uint8) bool {
+func (p *pictures) carries(assembled []byte, kind uint8) bool {
 	for at := 0; at < len(assembled); {
 		found, width, ok := startCode(assembled, at)
 		if !ok {
@@ -292,7 +264,7 @@ func carries(assembled []byte, kind uint8) bool {
 		}
 
 		body := found + width
-		if body < len(assembled) && unitType(assembled[body:]) == kind {
+		if body < len(assembled) && p.grammar.unitType(assembled[body:]) == kind {
 			return true
 		}
 

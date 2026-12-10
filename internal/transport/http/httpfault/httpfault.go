@@ -29,6 +29,7 @@ const (
 	paramNameVersion     = "version"
 	paramNameField       = "field"
 	paramNameSource      = "source"
+	paramNameCodec       = "codec"
 	paramNameFile        = "file"
 	paramNameStreamLimit = "limit_streams"
 	paramNameCoarsest    = "coarsest_step"
@@ -338,6 +339,24 @@ var (
 			paramNameResource,
 		))
 
+	// 406 and core.validation. The offer is the browser's half of a content
+	// negotiation, and it names no codec the camera sends. Nothing here
+	// converts one codec to another, so no wait changes the answer. The
+	// caller can: another browser, or the camera set to H.264. A 502 here
+	// would send an operator looking for a network fault on a camera that
+	// answered (ADR-20261210-byc).
+	cameraCodecNotPlayable = fault.Register(
+		fault.DomainValidation(), "CAMERA_CODEC_NOT_PLAYABLE", http.StatusNotAcceptable, fault.Document(
+			"The camera sends video in a codec this browser does not play over WebRTC",
+			"Watch the camera in a browser that plays the named codec over WebRTC, or set the camera "+
+				"to send H.264, which every browser plays. Nothing on this server converts one codec "+
+				"to another.",
+			fault.RetryNever,
+			fault.ShowDetail,
+			paramNameResource,
+			paramNameCodec,
+		))
+
 	// 415 and core.validation, beside BODY_TOO_LARGE. The body is the caller's
 	// own and no permission and no wait changes it: what arrived is not a
 	// picture this server can serve back.
@@ -454,6 +473,20 @@ func CameraUnreachable(resource string) *fault.Fault {
 
 // CodeCameraUnreachable names a camera whose device did not answer.
 func CodeCameraUnreachable() fault.Code { return cameraUnreachable.Code() }
+
+// CameraCodecNotPlayable reports a camera whose stream is in a codec the
+// browser's offer cannot receive, naming the camera and the codec. Build the
+// reference with Reference.
+func CameraCodecNotPlayable(resource, codec string) *fault.Fault {
+	return cameraCodecNotPlayable.New("the browser's offer cannot receive "+codec).With(
+		fault.StringParam(paramNameResource, resource),
+		fault.StringParam(paramNameCodec, codec),
+	)
+}
+
+// CodeCameraCodecNotPlayable names a camera whose codec the browser does not
+// play.
+func CodeCameraCodecNotPlayable() fault.Code { return cameraCodecNotPlayable.Code() }
 
 // FrameNotAnImage reports a pushed camera frame this server will not store,
 // naming the camera it was sent to. Build the reference with Reference.

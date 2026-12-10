@@ -94,7 +94,7 @@ func TestNoAccessUnitGrowsPastTheUnitCeiling(t *testing.T) {
 		budget: sent,
 	}
 
-	assembler := newPictures(device)
+	assembler := newPictures(device, CodecH264)
 
 	_, err := assembler.next()
 	require.ErrorIs(t, err, errStreamCut, "the reader stopped for a reason this test did not arrange")
@@ -132,7 +132,7 @@ func TestNoAccessUnitGrowsPastTheUnitCeilingOnSlicesThatNeverStartOne(t *testing
 		budget: sent,
 	}
 
-	assembler := newPictures(device)
+	assembler := newPictures(device, CodecH264)
 
 	for {
 		_, err := assembler.next()

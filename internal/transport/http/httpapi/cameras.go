@@ -383,15 +383,18 @@ func registerCameraWatch(api huma.API, fleet CameraFleet) {
 		Summary:     "One camera's live view over WebRTC",
 		Description: "Takes an SDP offer as application/sdp and answers with an SDP answer that " +
 			"already carries every ICE candidate, so one request completes the negotiation. It is " +
-			"how an H.264 camera is watched in a browser: the elementary stream is repacketised into " +
-			"RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, " +
+			"how an H.264 or H.265 camera is watched in a browser: the elementary stream is " +
+			"repacketised into RTP and nothing is decoded or re-encoded, so the answer is in the " +
+			"camera's codec. A camera whose codec the offer does not name answers 406 " +
+			"CAMERA_CODEC_NOT_PLAYABLE, naming the codec. The server offers no ICE server of its own, " +
 			"because host candidates are enough on the network the camera is on. A camera that emits " +
-			"no H.264 answers 404, the same refusal as one the caller may not see.",
+			"no video stream answers 404, the same refusal as one the caller may not see.",
 		Tags: []string{"cameras"},
 		Errors: []int{
 			http.StatusBadRequest,
 			http.StatusUnauthorized,
 			http.StatusNotFound,
+			http.StatusNotAcceptable,
 			http.StatusTooManyRequests,
 			http.StatusBadGateway,
 		},
@@ -752,6 +755,13 @@ func CameraNotFound(name string) error {
 // blame this server instead of the device.
 func CameraUnreachable(name string) error {
 	return httpfault.CameraUnreachable(httpfault.Reference(cameraObject, name))
+}
+
+// CameraCodecNotPlayable is a camera that answered in a codec the browser's
+// offer cannot receive. It is reached only by a caller who may watch the
+// camera, so naming the codec tells them nothing the camera's listing hides.
+func CameraCodecNotPlayable(name, codec string) error {
+	return httpfault.CameraCodecNotPlayable(httpfault.Reference(cameraObject, name), codec)
 }
 
 // CameraFrameRefused is a frame this server will not store: bytes no camera

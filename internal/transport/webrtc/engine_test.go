@@ -42,7 +42,7 @@ func TestABrowserReceivesTheCamerasPicturesAsRTP(t *testing.T) {
 		}
 	})
 
-	answer, err := engine.Offer(t.Context(), offer, frames)
+	answer, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err)
 	require.Contains(t, answer, "m=video", "the answer carries no video, so there is nothing to play")
 
@@ -73,6 +73,93 @@ func TestABrowserReceivesTheCamerasPicturesAsRTP(t *testing.T) {
 	}
 
 	require.Positive(t, payload, "eight packets arrived carrying no payload at all")
+}
+
+// An H.265 camera arrives as H.265 RTP on a viewer that offered H.265, which
+// Chrome 136 and later and Safari do. Nothing is converted on the way.
+func TestAnH265CameraArrivesAsH265RTP(t *testing.T) {
+	t.Parallel()
+
+	engine := newEngine(t)
+	frames := newH265Camera(t, 40*time.Millisecond)
+
+	viewer, offer := newViewer(t)
+
+	codecs, err := engine.Codecs(offer)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH264, CodecH265}, codecs)
+
+	tracks := make(chan *pion.TrackRemote, 1)
+	viewer.OnTrack(func(track *pion.TrackRemote, _ *pion.RTPReceiver) {
+		select {
+		case tracks <- track:
+		default:
+		}
+	})
+
+	answer, err := engine.Offer(t.Context(), offer, CodecH265, frames)
+	require.NoError(t, err)
+	require.NoError(t, viewer.SetRemoteDescription(
+		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
+
+	var track *pion.TrackRemote
+
+	select {
+	case track = <-tracks:
+	case <-time.After(settle):
+		t.Fatal("no track ever arrived on the viewer")
+	}
+
+	require.Equal(t, pion.MimeTypeH265, track.Codec().MimeType)
+
+	// The keyframe's three slices are one access unit, so the marker bit is
+	// set once for them, on the last packet of the third slice.
+	marks := 0
+
+	for range 12 {
+		require.NoError(t, track.SetReadDeadline(time.Now().Add(settle)))
+
+		packet, _, readErr := track.ReadRTP()
+		require.NoError(t, readErr)
+
+		if packet.Marker {
+			marks++
+		}
+	}
+
+	require.Positive(t, marks, "twelve packets and no picture was ever marked complete")
+}
+
+// A browser that does not offer H.265 is refused for an H.265 camera before a
+// peer connection is built, and the camera stream is given back. Firefox is
+// that browser.
+func TestAnOfferWithoutH265IsRefusedForAnH265Camera(t *testing.T) {
+	t.Parallel()
+
+	engine := newEngine(t)
+	frames := newH265Camera(t, time.Hour)
+
+	_, offer := newViewerOffering(t, []string{pion.MimeTypeH264, pion.MimeTypeVP8})
+
+	codecs, err := engine.Codecs(offer)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH264}, codecs)
+
+	_, err = engine.Offer(t.Context(), offer, CodecH265, frames)
+	require.ErrorIs(t, err, ErrCodecNotOffered)
+	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
+}
+
+// An offer whose video names neither codec reads as no codec rather than as an
+// error, so the caller can say the browser cannot play the camera.
+func TestAnOfferOfNeitherCodecReadsAsNone(t *testing.T) {
+	t.Parallel()
+
+	_, offer := newViewerOffering(t, []string{pion.MimeTypeVP8})
+
+	codecs, err := newEngine(t).Codecs(offer)
+	require.NoError(t, err)
+	require.Empty(t, codecs)
 }
 
 // A viewer who stops watching gives the camera back. The stream is what holds
@@ -112,7 +199,7 @@ func watching(t *testing.T, engine *Engine, frames io.ReadCloser) (*pion.PeerCon
 		}
 	})
 
-	answer, err := engine.Offer(t.Context(), offer, frames)
+	answer, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err)
 	require.NoError(t, viewer.SetRemoteDescription(
 		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
@@ -138,7 +225,7 @@ func TestAViewerThatNeverDialsGivesTheCameraBackAtTheDeadline(t *testing.T) {
 
 	_, offer := newViewer(t)
 
-	_, err := engine.Offer(t.Context(), offer, frames)
+	_, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err)
 
 	require.Eventually(t, frames.isClosed, settle, 20*time.Millisecond,
@@ -160,7 +247,7 @@ func TestADeadlineShorterThanTheNegotiationStillAnswers(t *testing.T) {
 
 	_, offer := newViewer(t)
 
-	answer, err := engine.Offer(t.Context(), offer, frames)
+	answer, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err,
 		"the connect deadline closed the connection it was still negotiating")
 	require.Contains(t, answer, "m=video")
@@ -182,7 +269,7 @@ func TestEveryCandidateTheseTestsGatherIsOnTheLoopback(t *testing.T) {
 
 	viewer, offer := newViewer(t)
 
-	answer, err := engine.Offer(t.Context(), offer, frames)
+	answer, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err)
 	require.NoError(t, viewer.SetRemoteDescription(
 		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
@@ -236,7 +323,7 @@ func TestABodyThatIsNotAnOfferIsRefusedAndTheCameraGoesBack(t *testing.T) {
 
 			frames := newCamera(t, time.Hour)
 
-			_, err := newEngine(t).Offer(t.Context(), body.offer, frames)
+			_, err := newEngine(t).Offer(t.Context(), body.offer, CodecH264, frames)
 			require.ErrorIs(t, err, body.want,
 				"a body this server cannot answer was reported as something else")
 			require.True(t, frames.isClosed(),
@@ -256,7 +343,7 @@ func TestAStreamThatIsNotH264EndsTheViewRatherThanReachingTheBrowser(t *testing.
 
 	_, offer := newViewer(t)
 
-	_, err := engine.Offer(t.Context(), offer, frames)
+	_, err := engine.Offer(t.Context(), offer, CodecH264, frames)
 	require.NoError(t, err, "the negotiation is answered; it is the relay that then finds the bytes wrong")
 
 	require.Eventually(t, frames.isClosed, settle, 20*time.Millisecond,
@@ -287,8 +374,17 @@ func newEngineWithTimeout(t *testing.T, timeout time.Duration) *Engine {
 }
 
 // newViewer is the browser's half: one recvonly video transceiver, offered with
-// its candidates already gathered.
+// pion's default codecs, which include H.264 and H.265. It returns the offer
+// with its candidates already gathered.
 func newViewer(t *testing.T) (*pion.PeerConnection, string) {
+	t.Helper()
+
+	return newViewerOffering(t, nil)
+}
+
+// newViewerOffering is newViewer for a browser that receives only the codecs
+// named, the way Firefox offers no H.265. Nil offers pion's defaults.
+func newViewerOffering(t *testing.T, mimeTypes []string) (*pion.PeerConnection, string) {
 	t.Helper()
 
 	settings := pion.SettingEngine{}
@@ -298,7 +394,20 @@ func newViewer(t *testing.T) (*pion.PeerConnection, string) {
 	// opens a socket on port 5353 of every address, whatever the filters say.
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 
-	peer, err := pion.NewAPI(pion.WithSettingEngine(settings)).NewPeerConnection(pion.Configuration{})
+	media := &pion.MediaEngine{}
+	if mimeTypes == nil {
+		require.NoError(t, media.RegisterDefaultCodecs())
+	}
+
+	for at, mimeType := range mimeTypes {
+		require.NoError(t, media.RegisterCodec(pion.RTPCodecParameters{
+			RTPCodecCapability: pion.RTPCodecCapability{MimeType: mimeType, ClockRate: 90000},
+			PayloadType:        pion.PayloadType(96 + at),
+		}, pion.RTPCodecTypeVideo))
+	}
+
+	peer, err := pion.NewAPI(pion.WithSettingEngine(settings), pion.WithMediaEngine(media)).
+		NewPeerConnection(pion.Configuration{})
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = peer.Close() })
@@ -336,6 +445,26 @@ type camera struct {
 func newCamera(t *testing.T, cadence time.Duration) *camera {
 	t.Helper()
 
+	return newCameraOf(t, cadence,
+		annexB(unit(headerSPS, 6), unit(headerPPS, 4), unit(headerIDR, 900)),
+		annexB(unit(headerNonIDR, 400)))
+}
+
+// newH265Camera is the same endless stream in H.265: the three parameter sets
+// and a keyframe of three slices, then pictures of three slices.
+func newH265Camera(t *testing.T, cadence time.Duration) *camera {
+	t.Helper()
+
+	return newCameraOf(t, cadence,
+		annexB(unit265(type265VPS, 6), unit265(type265SPS, 6), unit265(type265PPS, 4),
+			unit265(type265IDR, 900), laterSlice265(type265IDR, 900), laterSlice265(type265IDR, 900)),
+		annexB(unit265(type265Trail, 400), laterSlice265(type265Trail, 400), laterSlice265(type265Trail, 400)))
+}
+
+// newCameraOf writes opening once and then picture at every cadence.
+func newCameraOf(t *testing.T, cadence time.Duration, opening, picture []byte) *camera {
+	t.Helper()
+
 	reader, writer := io.Pipe()
 	stop := make(chan struct{})
 
@@ -345,7 +474,6 @@ func newCamera(t *testing.T, cadence time.Duration) *camera {
 	})
 
 	go func() {
-		opening := annexB(unit(headerSPS, 6), unit(headerPPS, 4), unit(headerIDR, 900))
 		if _, err := writer.Write(opening); err != nil {
 			return
 		}
@@ -357,7 +485,7 @@ func newCamera(t *testing.T, cadence time.Duration) *camera {
 			case <-time.After(cadence):
 			}
 
-			if _, err := writer.Write(annexB(unit(headerNonIDR, 400))); err != nil {
+			if _, err := writer.Write(picture); err != nil {
 				return
 			}
 		}

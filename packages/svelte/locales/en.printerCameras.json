@@ -22,7 +22,7 @@
   "printerCameras.type.generic": "Generic",
   "printerCameras.type.rtsp": "RTSP",
   "printerCameras.form.snapshotUrlNote": "Leave it empty for a camera that sends its own pictures to this server.",
-  "printerCameras.form.streamUrlNote": "An rtsp:// address of an H.264 stream, or an http:// address of an MJPEG stream. Leave it empty for a camera that only takes pictures.",
+  "printerCameras.form.streamUrlNote": "An rtsp:// or rtsps:// address of an H.264 or H.265 stream, or an http:// address of an MJPEG stream. Leave it empty for a camera that only takes pictures.",
   "printerCameras.tabSettings": "Settings",
   "printerCameras.tabInfo": "Information",
   "printerCameras.info.still": "Still picture",

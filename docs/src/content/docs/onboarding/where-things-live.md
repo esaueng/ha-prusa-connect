@@ -151,7 +151,7 @@ Inside it the files split by concern.
 | `internal/transport/stream` | the event hub: channels, queues, replay windows, subscriptions, encodings |
 | `internal/transport/devtools` | the one-page developer view at `/dev` |
 | `internal/transport/http/loginguard` | holds a caller in front of a credential check for as long as their past failures say |
-| `internal/transport/webrtc` | remuxes a camera's H.264 stream into a WebRTC track a browser plays |
+| `internal/transport/webrtc` | remuxes a camera's H.264 or H.265 stream into a WebRTC track a browser plays |
 
 Inside `internal/transport/http/httpapi`, one file per surface.
 

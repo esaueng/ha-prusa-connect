@@ -5,13 +5,34 @@
   printer's Now tab, the dashboard's camera tile and the printer list's camera
   view all draw a camera this way.
 -->
+<script lang="ts" module>
+  /** The code the server answers a browser that cannot play the camera's codec. */
+  const CODEC_NOT_PLAYABLE = 'core.validation/CAMERA_CODEC_NOT_PLAYABLE';
+
+  /** The codec a refusal named, when it is the codec refusal. */
+  const codecNotPlayable = (reason: unknown): string | undefined => {
+    if (describeFault(reason).code !== CODEC_NOT_PLAYABLE) return undefined;
+
+    const params: unknown =
+      typeof reason === 'object' && reason !== null && 'params' in reason
+        ? reason.params
+        : undefined;
+    const codec: unknown =
+      typeof params === 'object' && params !== null && 'codec' in params
+        ? params.codec
+        : undefined;
+
+    return typeof codec === 'string' && codec !== '' ? codec : undefined;
+  };
+</script>
+
 <script lang="ts">
   import PlayIcon from '@lucide/svelte/icons/play';
   import SquareIcon from '@lucide/svelte/icons/square';
   import type { Snippet } from 'svelte';
 
   import type { Camera } from '../../data';
-  import { t } from '../../i18n';
+  import { describeFault, t } from '../../i18n';
   import { AspectRatio, Button } from '../../primitives';
   import type { CameraPictures, CameraWatch } from './types';
   import WebrtcView from './webrtc-view.svelte';
@@ -81,13 +102,19 @@
   // Whether the last live view did not start, which the picture says until
   // it is played again.
   let stalled = $state(false);
-  const fail = (): void => {
+  // The codec the server named when the browser cannot play the camera's
+  // video. Nothing converts one codec to another, so pressing play again
+  // cannot help, and the picture says what can.
+  let unplayable = $state<string | undefined>(undefined);
+  const fail = (reason?: unknown): void => {
     playing = false;
     stalled = true;
+    unplayable = codecNotPlayable(reason);
   };
 
   const toggle = (): void => {
     stalled = false;
+    unplayable = undefined;
     playing = !playing;
   };
 </script>
@@ -163,7 +190,11 @@
     <p
       class="absolute inset-x-0 bottom-0 bg-background/80 px-3 py-2 text-sm text-destructive"
     >
-      {t('printerDetailCameras.liveFailed')}
+      {#if unplayable === undefined}
+        {t('printerDetailCameras.liveFailed')}
+      {:else}
+        {t('printerDetailCameras.codecNotPlayable', { codec: unplayable })}
+      {/if}
     </p>
   {/if}
   {@render children?.()}

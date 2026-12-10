@@ -21,20 +21,35 @@ func FuzzNoAccessUnitGrowsPastTheCeiling(f *testing.F) {
 
 	// A well-formed picture, so the corpus starts on the emitting path.
 	f.Add(annexB(unit(headerSPS, 4), unit(headerPPS, 3), unit(headerIDR, 16),
-		unit(headerNonIDR, 8)))
+		unit(headerNonIDR, 8)), false)
 
 	// The two shapes that hold the buffer open: a stream with no slice in it at
 	// all, and slices that never carry first_mb_in_slice zero.
-	f.Add(bytes.Repeat(annexB(unit(headerSEI, 24)), 64))
+	f.Add(bytes.Repeat(annexB(unit(headerSEI, 24)), 64), false)
 	f.Add(append(annexB(unit(headerIDR, 8)),
-		bytes.Repeat(annexB(laterSlice(headerNonIDR, 24)), 64)...))
+		bytes.Repeat(annexB(laterSlice(headerNonIDR, 24)), 64)...), false)
 
 	// A stream that is not Annex-B at all, and one truncated mid-unit.
-	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE0})
-	f.Add([]byte{0, 0, 0, 1, headerIDR, 0x88, 0, 0})
+	f.Add([]byte{0xFF, 0xD8, 0xFF, 0xE0}, false)
+	f.Add([]byte{0, 0, 0, 1, headerIDR, 0x88, 0, 0}, false)
 
-	f.Fuzz(func(t *testing.T, stream []byte) {
-		read := newPicturesWithCeiling(bytes.NewReader(stream), ceiling)
+	// The same shapes in H.265: a keyframe of three slices with its three
+	// parameter sets, a run of suffix SEI, and slices that never set
+	// first_slice_segment_in_pic_flag.
+	f.Add(annexB(unit265(type265VPS, 4), unit265(type265SPS, 4), unit265(type265PPS, 3),
+		unit265(type265IDR, 16), laterSlice265(type265IDR, 8), unit265(type265Trail, 8)), true)
+	f.Add(bytes.Repeat(annexB(unit265(type265SuffixSEI, 24)), 64), true)
+	f.Add(append(annexB(unit265(type265IDR, 8)),
+		bytes.Repeat(annexB(laterSlice265(type265Trail, 24)), 64)...), true)
+	f.Add([]byte{0, 0, 0, 1, 19 << 1}, true)
+
+	f.Fuzz(func(t *testing.T, stream []byte, h265 bool) {
+		codec := CodecH264
+		if h265 {
+			codec = CodecH265
+		}
+
+		read := newPicturesWithCeiling(bytes.NewReader(stream), codec, ceiling)
 
 		for {
 			done, err := read.next()

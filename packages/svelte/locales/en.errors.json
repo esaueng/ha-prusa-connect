@@ -311,6 +311,8 @@
   "error.core.validation/ARGUMENT_UNKNOWN.action": "Send only the arguments the capability declares. An argument that used to exist is not silently ignored, because a command carried out with a dropped argument is not the command that was asked for.",
   "error.core.validation/BODY_TOO_LARGE": "The request body is larger than this endpoint accepts",
   "error.core.validation/BODY_TOO_LARGE.action": "Send at most limit_bytes, or use the upload endpoint, which streams instead of buffering.",
+  "error.core.validation/CAMERA_CODEC_NOT_PLAYABLE": "The camera sends video in a codec this browser does not play over WebRTC",
+  "error.core.validation/CAMERA_CODEC_NOT_PLAYABLE.action": "Watch the camera in a browser that plays the named codec over WebRTC, or set the camera to send H.264, which every browser plays. Nothing on this server converts one codec to another.",
   "error.core.validation/DASHBOARD_INVALID": "The dashboard breaks one of the rules a dashboard is held to",
   "error.core.validation/DASHBOARD_INVALID.action": "Correct the member named by location as the reason says, and send the dashboard again.",
   "error.core.validation/DIAGNOSTICS_BUSY": "Another diagnostics bundle is being built",

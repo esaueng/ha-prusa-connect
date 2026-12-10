@@ -28,7 +28,7 @@ The machine-readable copy of this page is `docs/errors/error-codes.json`.
 
 Every key a `params` object can carry is in this set, and a code that declares a key outside it fails the build. A key names one fact: the instance a refusal is about is `resource`, carrying the kind, a colon and the name. A key holding a bound names its unit or its subject, so a byte count is `limit_bytes` and a count of streams is `limit_streams`.
 
-`action`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
+`action`, `allowed_characters`, `argument`, `attempts`, `coarsest_step`, `codec`, `command_id`, `conflicts`, `credential`, `cycle`, `declared`, `device_id`, `event`, `expected_size`, `expires_at`, `extension`, `field`, `file`, `firmware`, `found`, `gcode`, `header`, `held_by`, `id`, `instances`, `job_id`, `kind`, `limit_bytes`, `limit_characters`, `limit_dashboards`, `limit_streams`, `limit_tags`, `location`, `machine_reason`, `max`, `method`, `min`, `mount`, `name`, `object`, `op`, `path`, `preset_models`, `previous_firmware`, `printer_model`, `provider`, `read_only`, `reason`, `relation`, `requires`, `resource`, `retry_after_seconds`, `serves`, `size`, `source`, `state`, `storage_id`, `subject`, `suggested_verb`, `supported`, `tag`, `timeout_ms`, `transfer_id`, `type`, `verb`, `verb_count`, `verbs`, `version`, `word`
 
 ## core.auth
 
@@ -1601,6 +1601,16 @@ The request body is larger than this endpoint accepts.
 - **occurrence detail** shown
 - **parameters** `limit_bytes`
 - **what to do** Send at most limit_bytes, or use the upload endpoint, which streams instead of buffering.
+
+### `core.validation/CAMERA_CODEC_NOT_PLAYABLE` {#core-validation-camera-codec-not-playable}
+
+The camera sends video in a codec this browser does not play over WebRTC.
+
+- **status** `406`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `resource`, `codec`
+- **what to do** Watch the camera in a browser that plays the named codec over WebRTC, or set the camera to send H.264, which every browser plays. Nothing on this server converts one codec to another.
 
 ### `core.validation/DASHBOARD_INVALID` {#core-validation-dashboard-invalid}
 

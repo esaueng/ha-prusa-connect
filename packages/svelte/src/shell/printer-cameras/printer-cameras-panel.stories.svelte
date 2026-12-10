@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
+  import { userEvent, within } from 'storybook/test';
 
   import {
     fakeSettings,
@@ -12,6 +13,16 @@
     pushUrlOf,
   } from './cameras.fixtures';
   import PrinterCamerasPanel from './printer-cameras-panel.svelte';
+
+  // The server's answer to a browser whose offer names no codec the camera
+  // sends: an H.265 camera watched in Firefox.
+  const codecNotPlayable = (): Promise<string> =>
+    Promise.reject(
+      Object.assign(new Error('the offer cannot receive H.265'), {
+        code: 'core.validation/CAMERA_CODEC_NOT_PLAYABLE',
+        params: { resource: 'camera:shelf-cam', codec: 'H.265' },
+      }),
+    );
 
   const { Story } = defineMeta({
     title: 'Screens/Printer Detail/Cameras',
@@ -107,5 +118,30 @@
     })}
     printers={PRINTERS}
     {pushUrlOf}
+  />
+</Story>
+
+<!-- Play on an H.265 camera in a browser that does not play H.265 over
+     WebRTC. The picture names the codec and what the person can do, because
+     pressing play again cannot help. -->
+<Story
+  name="A Camera Whose Codec This Browser Does Not Play"
+  asChild
+  play={async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole('button', { name: 'Play shelf-cam live' }),
+    );
+  }}
+>
+  <PrinterCamerasPanel
+    deviceId={PRINTER}
+    printerName={PRINTER_NAME}
+    cameras={listingOf()}
+    loaded
+    {picturesOf}
+    settings={fakeSettings()}
+    printers={PRINTERS}
+    {pushUrlOf}
+    watch={codecNotPlayable}
   />
 </Story>

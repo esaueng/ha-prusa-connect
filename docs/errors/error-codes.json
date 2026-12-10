@@ -6,6 +6,7 @@
     "argument",
     "attempts",
     "coarsest_step",
+    "codec",
     "command_id",
     "conflicts",
     "credential",
@@ -1831,6 +1832,18 @@
       "redacted": false,
       "params": [
         "limit_bytes"
+      ]
+    },
+    {
+      "code": "core.validation/CAMERA_CODEC_NOT_PLAYABLE",
+      "status": 406,
+      "summary": "The camera sends video in a codec this browser does not play over WebRTC",
+      "action": "Watch the camera in a browser that plays the named codec over WebRTC, or set the camera to send H.264, which every browser plays. Nothing on this server converts one codec to another.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "resource",
+        "codec"
       ]
     },
     {

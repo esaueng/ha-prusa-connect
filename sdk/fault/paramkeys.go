@@ -27,6 +27,7 @@ var paramKeys = []string{
 	"argument",
 	"attempts",
 	"coarsest_step",
+	"codec",
 	"command_id",
 	"conflicts",
 	"credential",

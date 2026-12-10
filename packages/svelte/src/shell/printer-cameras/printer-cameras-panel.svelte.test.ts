@@ -299,6 +299,32 @@ describe('PrinterCamerasPanel', () => {
       .toBeVisible();
   });
 
+  it('names the codec when the browser cannot play the camera, rather than asking to try again', async () => {
+    await draw(fakeSettings(), {
+      watch: () =>
+        Promise.reject(
+          Object.assign(new Error('the offer cannot receive H.265'), {
+            code: 'core.validation/CAMERA_CODEC_NOT_PLAYABLE',
+            params: { resource: 'camera:shelf-cam', codec: 'H.265' },
+          }),
+        ),
+    });
+
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+
+    await expect
+      .element(
+        page.getByText(
+          'This camera sends H.265 video, and this browser does not play it.',
+          { exact: false },
+        ),
+      )
+      .toBeVisible();
+    expect(
+      page.getByText('Press play to try again.', { exact: false }).query(),
+    ).toBe(null);
+  });
+
   it('offers no play button for an H.264 camera when nothing can answer the offer', async () => {
     await draw();
 
