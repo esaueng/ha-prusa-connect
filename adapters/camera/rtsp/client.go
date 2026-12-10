@@ -74,8 +74,13 @@ var (
 	// ErrUnauthorized reports a device that asked for credentials this camera
 	// was not configured with, or refused the ones it was.
 	ErrUnauthorized = errors.New("rtsp: the camera refused the credentials")
-	// ErrNoH264 reports a session that describes no H.264 video track.
-	ErrNoH264 = errors.New("rtsp: the camera describes no H.264 video track")
+	// ErrNoVideo reports a session that describes no H.264 or H.265 video
+	// track this driver can read.
+	ErrNoVideo = errors.New("rtsp: the camera describes no H.264 or H.265 video track")
+	// ErrEncrypted reports a session whose media is SRTP, with the keys in
+	// the SDP. This driver reads RTP only. A UniFi Protect address does this
+	// when it ends in ?enableSrtp, and the same address without it is plain.
+	ErrEncrypted = errors.New("rtsp: the camera encrypts its media with SRTP")
 )
 
 // credential answers a device's challenge. It is a closure so that printing a
@@ -96,21 +101,20 @@ type session struct {
 	auth    credential
 	control string
 
-	// parameters is the SPS and PPS the SDP declared. Some cameras send them
-	// only there.
+	// codec is the video codec the SDP described.
+	codec codec
+
+	// parameters is the parameter sets the SDP declared: the SPS and PPS of
+	// H.264, or the VPS, SPS and PPS of H.265. Some cameras send them only
+	// there.
 	parameters [][]byte
 }
 
-// describe is what the SDP says about the video track.
-type describe struct {
-	control    string
-	payload    uint8
-	parameters [][]byte
-}
-
-// dial opens a connection, negotiates one H.264 video track and starts it
-// playing. Media is interleaved on the same TCP connection. UDP transport is
-// not offered.
+// dial opens a connection and reads the description of its video track. It
+// does not start the media: the caller compares the codec first and then calls
+// play, so a camera that sends another codec costs one DESCRIBE and no SETUP.
+// Media is interleaved on the same TCP connection. UDP transport is not
+// offered.
 func dial(
 	ctx context.Context, target string, auth credential, timeout time.Duration, secure bool,
 ) (*session, error) {
@@ -132,7 +136,7 @@ func dial(
 		auth:    auth,
 	}
 
-	if err = live.play(); err != nil {
+	if err = live.describe(); err != nil {
 		_ = conn.Close()
 
 		return nil, err
@@ -179,8 +183,8 @@ func connect(
 	return tlsConn, nil
 }
 
-// play runs OPTIONS, DESCRIBE, SETUP and PLAY.
-func (s *session) play() error {
+// describe runs OPTIONS and DESCRIBE and reads the video track.
+func (s *session) describe() error {
 	if _, _, err := s.request(methodOptions, s.base, nil); err != nil {
 		return err
 	}
@@ -201,8 +205,14 @@ func (s *session) play() error {
 	}
 
 	s.control = absolute(s.base, track.control)
+	s.codec = track.codec
 	s.parameters = track.parameters
 
+	return nil
+}
+
+// play runs SETUP and PLAY on the track describe read.
+func (s *session) play() error {
 	setup, _, err := s.request(methodSetup, s.control, map[string]string{
 		"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1",
 	})

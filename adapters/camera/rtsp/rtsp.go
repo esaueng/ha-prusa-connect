@@ -1,12 +1,13 @@
-// Package rtsp reads a camera that speaks RTSP and emits H.264, such as the
-// Prusa Buddy3D camera
+// Package rtsp reads a camera that speaks RTSP and emits H.264 or H.265, such
+// as the Prusa Buddy3D camera
 // ([Buddy3D Camera](https://help.prusa3d.com/article/buddy3d-camera_821264)).
 //
-// No browser plays RTSP. This driver gives the host the H.264 elementary
-// stream, and the host repacketises it into WebRTC. Nothing is decoded: the
-// driver reads RTP payloads and writes the NAL units out with start codes.
+// No browser plays RTSP. This driver gives the host the elementary stream, and
+// the host repacketises it into WebRTC. Nothing is decoded: the driver reads
+// RTP payloads and writes the NAL units out with start codes.
 //
-// A session that describes anything but H.264 is refused with ErrNoH264.
+// A session that describes neither codec is refused with ErrNoVideo, and one
+// whose media is SRTP with ErrEncrypted. ADR-20261210-byc has the rules.
 package rtsp
 
 import (
@@ -18,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/cameraapi"
@@ -36,8 +38,9 @@ const (
 	defaultMaxUnitBytes = 4 << 20
 
 	// emittableFormats is how many formats this driver can declare: an H.264
-	// stream, and a still image when a snapshot URL is configured.
-	emittableFormats = 2
+	// stream, an H.265 stream, and a still image when a snapshot URL is
+	// configured.
+	emittableFormats = 3
 
 	// frameBuffer is the starting size of the buffer a stream reuses for
 	// every packet.
@@ -57,13 +60,14 @@ func init() { cameraapi.Register(Type, doc(), New) }
 // doc is this driver's entry in the published extension reference.
 func doc() extension.Doc {
 	return extension.Doc{
-		Summary: "Reads an H.264 camera over RTSP, which is what the Prusa Buddy3D camera speaks.",
+		Summary: "Reads an H.264 or H.265 camera over RTSP, such as the Prusa Buddy3D camera.",
 		Description: "Opens one RTSP session per viewer, interleaved over the one TCP connection, and " +
-			"hands the host the H.264 elementary stream. The host repacketises that into WebRTC, so a " +
+			"hands the host the elementary stream. The host repacketises that into WebRTC, so a " +
 			"browser plays a camera whose own answer is otherwise VLC. Nothing is decoded or " +
-			"re-encoded. A camera that describes H.265 is refused with a reason, because no browser " +
-			"matrix covers it and nothing here can convert it. The session is opened when a viewer " +
-			"arrives and closed when they leave, so an idle camera holds no device socket.",
+			"re-encoded, so an H.265 camera plays only in a browser that plays H.265 over WebRTC, " +
+			"and another browser is told why. A camera that encrypts its media with SRTP is " +
+			"refused with a reason. The session is opened when a viewer arrives and closed when " +
+			"they leave, so an idle camera holds no device socket.",
 		Version:   "1.0.0",
 		Contract:  cameraapi.Contract,
 		Stability: extension.StabilityExperimental,
@@ -99,7 +103,7 @@ func doc() extension.Doc {
 				Key:     "max_unit_bytes",
 				Type:    extension.OptionInt,
 				Default: "4194304",
-				Summary: "The ceiling on one H.264 NAL unit. A device that fragments without ever ending a unit is cut off here.",
+				Summary: "The ceiling on one H.264 or H.265 NAL unit. A device that fragments without ever ending a unit is cut off here.",
 			},
 			{
 				Key:     "verify_certificate",
@@ -127,8 +131,11 @@ type Config struct {
 type Camera struct {
 	cfg       Config
 	authorize credential
-	formats   []cameraapi.Format
 	still     *stills
+
+	// described is the codec the device described last, or codecNone before
+	// the first session. Formats puts it first, so the host asks for it first.
+	described atomic.Uint32
 
 	closeOnce sync.Once
 	closed    chan struct{}
@@ -143,29 +150,40 @@ func New(spec cameraapi.ProviderSpec) (cameraapi.Camera, error) {
 		return nil, err
 	}
 
-	formats := make([]cameraapi.Format, 0, emittableFormats)
-	formats = append(formats, cameraapi.FormatH264AnnexB)
-
 	camera := &Camera{
 		cfg:       cfg,
 		authorize: authorize,
-		formats:   formats,
 		closed:    make(chan struct{}),
 	}
 
 	if cfg.SnapshotURL != "" {
-		camera.formats = append(camera.formats, cameraapi.FormatJPEG)
 		camera.still = newStills(cfg, authorize)
 	}
 
 	return camera, nil
 }
 
-// Formats is what this camera can emit: an H.264 stream always, and a still
-// image when a snapshot URL is configured.
+// Formats is what this camera can emit: an H.264 and an H.265 stream always,
+// and a still image when a snapshot URL is configured.
+//
+// The codec is not known until the device answers DESCRIBE, and an operator can
+// change it on the device at any time. So both are declared, and the one the
+// device described last comes first. A host that asks for the other one is
+// refused after one DESCRIBE.
 func (c *Camera) Formats() []cameraapi.Format {
-	// A copy, because the host may sort it.
-	return append([]cameraapi.Format(nil), c.formats...)
+	formats := make([]cameraapi.Format, 0, emittableFormats)
+
+	if codec(c.described.Load()) == codecH265 {
+		formats = append(formats, cameraapi.FormatH265AnnexB, cameraapi.FormatH264AnnexB)
+	} else {
+		formats = append(formats, cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB)
+	}
+
+	if c.still != nil {
+		formats = append(formats, cameraapi.FormatJPEG)
+	}
+
+	return formats
 }
 
 // Snapshot returns the still image from the configured HTTP endpoint. It does
@@ -185,12 +203,17 @@ func (c *Camera) Snapshot(ctx context.Context) (cameraapi.Snapshot, error) {
 	return c.still.get(ctx)
 }
 
-// Open starts one RTSP session and returns its H.264 elementary stream. Each
-// viewer gets its own session, released when the stream is closed.
+// Open starts one RTSP session and returns its elementary stream. Each viewer
+// gets its own session, released when the stream is closed.
+//
+// A device that describes the other codec is refused with
+// ErrFormatNotSupported before SETUP, and the codec it described is remembered
+// for Formats.
 func (c *Camera) Open(ctx context.Context, format cameraapi.Format) (cameraapi.Stream, error) {
-	if format != cameraapi.FormatH264AnnexB {
+	want := codecOf(format)
+	if want == codecNone {
 		return cameraapi.Stream{}, fmt.Errorf("%w: this camera emits %v",
-			cameraapi.ErrFormatNotSupported, c.formats)
+			cameraapi.ErrFormatNotSupported, c.Formats())
 	}
 
 	select {
@@ -204,11 +227,26 @@ func (c *Camera) Open(ctx context.Context, format cameraapi.Format) (cameraapi.S
 		return cameraapi.Stream{}, err
 	}
 
+	c.described.Store(uint32(live.codec))
+
+	if live.codec != want {
+		_ = live.close()
+
+		return cameraapi.Stream{}, fmt.Errorf("%w: the camera sends %s and %s was asked for",
+			cameraapi.ErrFormatNotSupported, live.codec, want)
+	}
+
+	if err = live.play(); err != nil {
+		_ = live.close()
+
+		return cameraapi.Stream{}, err
+	}
+
 	stream := newStream(live, c.cfg.MaxUnitBytes, c.closed)
 
 	// The media type of an elementary stream is the empty string. The host
 	// repacketises it.
-	return cameraapi.Stream{Body: stream, MediaType: cameraapi.FormatH264AnnexB.MediaType()}, nil
+	return cameraapi.Stream{Body: stream, MediaType: format.MediaType()}, nil
 }
 
 // Close releases the device and ends every session this camera opened. It is
@@ -300,11 +338,11 @@ func (s *stream) refresh() {
 }
 
 // pump reads RTP packets and writes their NAL units. The parameter sets from
-// the SDP go first, so a viewer has an SPS and a PPS before the first picture.
+// the SDP go first, so a viewer has them before the first picture.
 func (s *stream) pump() {
 	defer func() { _ = s.writer.CloseWithError(io.EOF) }()
 
-	units := newDepacketizer(s.limit)
+	units := newUnpacker(s.live.codec, s.limit)
 
 	frame := make([]byte, 0, frameBuffer)
 	for _, set := range s.live.sprop() {

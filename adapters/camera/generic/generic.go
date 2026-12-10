@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/adapters/camera/mjpeg"
@@ -33,7 +34,8 @@ func doc() extension.Doc {
 		Summary: "One camera that takes still images, pushed or polled, and may also stream over RTSP or MJPEG.",
 		Description: "The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, " +
 			"or, when snapshot_url is set, the image this server fetches from it. The stream is optional: " +
-			"an rtsp:// address is read as H.264 and served to a browser through the WebRTC relay, and an " +
+			"an rtsp:// or rtsps:// address is read as H.264 or H.265 and served to a browser through the " +
+			"WebRTC relay, and an " +
 			"http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and " +
 			"password go in the address, and are kept out of every log.",
 		Version:   "1.0.0",
@@ -48,7 +50,7 @@ func doc() extension.Doc {
 			{
 				Key:     "stream_url",
 				Type:    extension.OptionURL,
-				Summary: "An rtsp:// address of an H.264 stream, or an http:// address of an MJPEG stream. Empty is no stream.",
+				Summary: "An rtsp:// or rtsps:// address of an H.264 or H.265 stream, or an http:// address of an MJPEG stream. Empty is no stream.",
 			},
 			{
 				Key:     "stale",
@@ -69,8 +71,10 @@ type Camera struct {
 	// this server polls them.
 	pushed cameraapi.Receiver
 	// stream answers Open, and is nil for a camera with no stream.
-	stream       cameraapi.Camera
-	streamFormat cameraapi.Format
+	stream cameraapi.Camera
+	// streamFormats is what stream may emit for this driver: H.264 and
+	// H.265 for RTSP, MJPEG for HTTP. The stream driver orders them.
+	streamFormats []cameraapi.Format
 }
 
 var (
@@ -135,10 +139,10 @@ func (c *Camera) buildStream(spec cameraapi.ProviderSpec) error {
 	switch parsed.Scheme {
 	case "rtsp", "rtsps":
 		c.stream, err = rtsp.New(subSpec(spec, map[string]any{"url": address}))
-		c.streamFormat = cameraapi.FormatH264AnnexB
+		c.streamFormats = []cameraapi.Format{cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB}
 	case "http", "https":
 		c.stream, err = mjpeg.New(subSpec(spec, map[string]any{"stream_url": address}))
-		c.streamFormat = cameraapi.FormatMJPEG
+		c.streamFormats = []cameraapi.Format{cameraapi.FormatMJPEG}
 	default:
 		return fmt.Errorf("%w: it is %q", ErrStreamScheme, parsed.Scheme)
 	}
@@ -165,13 +169,21 @@ func subSpec(spec cameraapi.ProviderSpec, config map[string]any) cameraapi.Provi
 	return inner
 }
 
-// Formats is a still image always, and the stream's format when there is one.
-// A camera that sends its own images declares no MJPEG made of them: at one
-// image every half minute it would be a stream that shows nothing new.
+// Formats is a still image always, and the stream's formats when there is one,
+// in the stream driver's order. An RTSP stream declares H.264 and H.265 and puts
+// first the codec the device described last. A camera that sends its own images
+// declares no MJPEG made of them: at one image every half minute it would be a
+// stream that shows nothing new.
 func (c *Camera) Formats() []cameraapi.Format {
 	formats := []cameraapi.Format{cameraapi.FormatJPEG}
-	if c.stream != nil {
-		formats = append(formats, c.streamFormat)
+	if c.stream == nil {
+		return formats
+	}
+
+	for _, format := range c.stream.Formats() {
+		if slices.Contains(c.streamFormats, format) {
+			formats = append(formats, format)
+		}
 	}
 
 	return formats
@@ -209,9 +221,9 @@ func (c *Camera) Accept(ctx context.Context, shot cameraapi.Snapshot) error {
 	return c.pushed.Accept(ctx, shot)
 }
 
-// Open starts the stream, the one format besides the still image.
+// Open starts the stream, in one of the formats besides the still image.
 func (c *Camera) Open(ctx context.Context, format cameraapi.Format) (cameraapi.Stream, error) {
-	if c.stream == nil || format != c.streamFormat {
+	if c.stream == nil || !slices.Contains(c.streamFormats, format) {
 		return cameraapi.Stream{}, fmt.Errorf("%w: this camera emits %v",
 			cameraapi.ErrFormatNotSupported, c.Formats())
 	}

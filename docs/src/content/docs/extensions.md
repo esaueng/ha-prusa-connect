@@ -415,15 +415,15 @@ One camera that takes still images, pushed or polled, and may also stream over R
 - **qualified name** `core/generic`
 - **module** `github.com/prusa3d/prusa-connect`
 - **version** 1.0.0
-- **contract** 1.0.0
+- **contract** 1.1.0
 - **stability** stable
 
-The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, or, when snapshot_url is set, the image this server fetches from it. The stream is optional: an rtsp:// address is read as H.264 and served to a browser through the WebRTC relay, and an http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and password go in the address, and are kept out of every log.
+The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, or, when snapshot_url is set, the image this server fetches from it. The stream is optional: an rtsp:// or rtsps:// address is read as H.264 or H.265 and served to a browser through the WebRTC relay, and an http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and password go in the address, and are kept out of every log.
 
 #### Configuration
 
 - **`snapshot_url`** url, optional, default none. An address this server fetches a still image from. Empty takes the images the camera sends.
-- **`stream_url`** url, optional, default none. An rtsp:// address of an H.264 stream, or an http:// address of an MJPEG stream. Empty is no stream.
+- **`stream_url`** url, optional, default none. An rtsp:// or rtsps:// address of an H.264 or H.265 stream, or an http:// address of an MJPEG stream. Empty is no stream.
 - **`stale`** duration, optional, default `5m`. How long a sent image is shown after it arrived. Past it this camera answers as one that has produced nothing.
 
 ### `core/mjpeg` {#core-mjpeg}
@@ -434,7 +434,7 @@ Reads a camera that answers a JPEG on one URL and a multipart MJPEG stream on an
 - **qualified name** `core/mjpeg`
 - **module** `github.com/prusa3d/prusa-connect`
 - **version** 1.0.0
-- **contract** 1.0.0
+- **contract** 1.1.0
 - **stability** stable
 
 The simplest camera there is, and the one most devices already are: an HTTP snapshot endpoint and an HTTP multipart stream endpoint. Nothing is decoded or re-encoded, so the cost is the transfer and nothing else. Frames from the device are bounded and are refused unless they are JPEG, because a camera is an untrusted device on somebody's network and its answer is served to a browser.
@@ -458,7 +458,7 @@ Holds the frames a camera pushes to this server, for a camera nothing here can d
 - **qualified name** `core/push`
 - **module** `github.com/prusa3d/prusa-connect`
 - **version** 1.0.0
-- **contract** 1.0.0
+- **contract** 1.1.0
 - **stability** stable
 
 A camera behind a router or on a network this server has no route to cannot be read, so it sends its own frame to PUT /api/v1/cameras/{camera}/snapshot and this driver holds the last one. The snapshot and the stream paths then serve it exactly as they serve a frame the host fetched. Nothing is decoded or re-encoded. A camera that stops sending is reported as one that has produced no frame, rather than showing its last picture forever.
@@ -469,16 +469,16 @@ A camera behind a router or on a network this server has no route to cannot be r
 
 ### `core/rtsp` {#core-rtsp}
 
-Reads an H.264 camera over RTSP, which is what the Prusa Buddy3D camera speaks.
+Reads an H.264 or H.265 camera over RTSP, such as the Prusa Buddy3D camera.
 
 - **config name** `rtsp`
 - **qualified name** `core/rtsp`
 - **module** `github.com/prusa3d/prusa-connect`
 - **version** 1.0.0
-- **contract** 1.0.0
+- **contract** 1.1.0
 - **stability** experimental
 
-Opens one RTSP session per viewer, interleaved over the one TCP connection, and hands the host the H.264 elementary stream. The host repacketises that into WebRTC, so a browser plays a camera whose own answer is otherwise VLC. Nothing is decoded or re-encoded. A camera that describes H.265 is refused with a reason, because no browser matrix covers it and nothing here can convert it. The session is opened when a viewer arrives and closed when they leave, so an idle camera holds no device socket.
+Opens one RTSP session per viewer, interleaved over the one TCP connection, and hands the host the elementary stream. The host repacketises that into WebRTC, so a browser plays a camera whose own answer is otherwise VLC. Nothing is decoded or re-encoded, so an H.265 camera plays only in a browser that plays H.265 over WebRTC, and another browser is told why. A camera that encrypts its media with SRTP is refused with a reason. The session is opened when a viewer arrives and closed when they leave, so an idle camera holds no device socket.
 
 #### Configuration
 
@@ -487,5 +487,5 @@ Opens one RTSP session per viewer, interleaved over the one TCP connection, and 
 - **`username`** string, optional, default none. The user the camera challenges for. It is never logged, reported or echoed back.
 - **`password`** secret, optional, default none. The password the camera challenges for. Digest is answered where the camera offers it. It is never logged, reported or echoed back.
 - **`timeout`** duration, optional, default `5s`. How long one handshake message waits before the session is abandoned.
-- **`max_unit_bytes`** int, optional, default `4194304`. The ceiling on one H.264 NAL unit. A device that fragments without ever ending a unit is cut off here.
+- **`max_unit_bytes`** int, optional, default `4194304`. The ceiling on one H.264 or H.265 NAL unit. A device that fragments without ever ending a unit is cut off here.
 - **`verify_certificate`** bool, optional, default `false`. Require an rtsps camera's certificate to verify. A camera on a LAN rarely has one that does, so it is off unless the operator says so.

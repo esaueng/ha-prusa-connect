@@ -63,3 +63,48 @@ func FuzzDepacketizerTakesAnyPacket(f *testing.F) {
 		}
 	})
 }
+
+// FuzzH265DepacketizerTakesAnyPacket is the same property for the RFC 7798
+// depacketiser, whose aggregation, fragmentation and PACI paths read every
+// length out of the packet.
+func FuzzH265DepacketizerTakesAnyPacket(f *testing.F) {
+	const limit = 4 << 10
+
+	// A single unit, an aggregation packet, and the two ends of a fragmented
+	// unit.
+	f.Add(
+		[]byte{0x80, 0x61, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0x01, 0xAA, 0xBB},
+		[]byte{0x80, 0x61, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0x60, 0x01, 0, 2, 0x40, 0x01, 0, 2, 0x42, 0x01},
+		[]byte{0x80, 0x61, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0x62, 0x01, 0x93, 0x11, 0x22},
+		[]byte{0x80, 0xE1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0x62, 0x01, 0x53, 0x33, 0x44},
+	)
+
+	// A PACI with a header extension, a PACI in a PACI, an unassigned type,
+	// and a fragment with no start.
+	f.Add(
+		[]byte{0x80, 0x61, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x64, 0x01, 0x02, 0x20, 0xEE, 0xEE, 0xAA},
+		[]byte{0x80, 0x61, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0x64, 0x01, 0x64, 0x00, 0xAA},
+		[]byte{0x80, 0x61, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0x6E, 0x01, 0xAA},
+		[]byte{0x80, 0x61, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0x62, 0x01, 0x13, 0x55},
+	)
+
+	f.Fuzz(func(t *testing.T, a, b, c, d []byte) {
+		units := newH265Depacketizer(limit)
+
+		out := make([]byte, 0, limit)
+
+		for _, packet := range [][]byte{a, b, c, d} {
+			var err error
+
+			out, err = units.append(out[:0], packet)
+			if err != nil {
+				continue
+			}
+		}
+
+		if len(units.unit) > limit {
+			t.Fatalf("a reassembled unit reached %d bytes against a %d byte limit",
+				len(units.unit), limit)
+		}
+	})
+}
