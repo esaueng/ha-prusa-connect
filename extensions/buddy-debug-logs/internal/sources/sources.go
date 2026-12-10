@@ -117,6 +117,12 @@ type Table struct {
 	fleet Fleet
 	now   func() time.Time
 
+	// reading is held for the whole of one Refresh, read and apply both, so
+	// two reads of the fleet never overlap. Without it a read that started
+	// first could finish last and put back a fleet older than the one the
+	// other read applied.
+	reading sync.Mutex
+
 	mu        sync.Mutex
 	sources   map[string]*Source
 	byMAC     map[string]string
@@ -203,7 +209,13 @@ func (t *Table) Run(ctx context.Context, failed func(error)) {
 // Refresh reads every device the module may see and matches the sources
 // again. A source a person assigned keeps its device. It writes the pairs
 // when one changed, or when a pair matched by address waits to be written.
+//
+// It may be called while Run runs. Reads take turns, so the fleet applied last
+// is the one read last, and a call returns with a fleet read after it began.
 func (t *Table) Refresh(ctx context.Context) error {
+	t.reading.Lock()
+	defer t.reading.Unlock()
+
 	seen, err := t.read(ctx)
 	if err != nil {
 		return err

@@ -1,13 +1,17 @@
 package sources_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/prusa3d/prusa-connect/sdk/deviceapi"
 
 	"github.com/prusa3d/buddy-debug-logs/internal/hostfake"
 	"github.com/prusa3d/buddy-debug-logs/internal/sources"
@@ -420,5 +424,78 @@ func TestAnEmptyFleetIsCoveredByNobody(t *testing.T) {
 
 	if table.Covers(map[string]bool{}) {
 		t.Error("an empty fleet is covered by a person who sees no printer")
+	}
+}
+
+// heldFleet answers its first list with the fleet as it is when asked, and
+// holds that answer until released. It is a slow read of the fleet that a
+// change overtakes.
+type heldFleet struct {
+	*hostfake.Devices
+
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (f *heldFleet) List(ctx context.Context, params deviceapi.ListParams) (deviceapi.Page, error) {
+	page, err := f.Devices.List(ctx, params)
+
+	f.once.Do(func() {
+		close(f.entered)
+		<-f.release
+	})
+
+	return page, err
+}
+
+// A read of the fleet that started before a printer was added must not finish
+// after a later read and put the older fleet back. The printer would go
+// missing, and a person who may see every other printer would then read as
+// one who may see the whole fleet, records matched to no printer included.
+func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
+	t.Parallel()
+
+	devices := &hostfake.Devices{}
+	devices.Add("mk4", "MK4 left", "10:9c:70:2a:bb:cd", "192.168.1.20", "")
+
+	held := &heldFleet{Devices: devices, entered: make(chan struct{}), release: make(chan struct{})}
+
+	table, err := sources.Open("", held, now)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	slow := make(chan error, 1)
+
+	go func() { slow <- table.Refresh(t.Context()) }()
+
+	<-held.entered
+
+	devices.Add("xl", "XL", "", "", "192.168.1.30")
+
+	later := make(chan error, 1)
+
+	go func() { later <- table.Refresh(t.Context()) }()
+
+	// The later read may finish before the slow one is released, which is
+	// the order that lost the printer, or wait for its turn. Either is
+	// waited out here before the slow read goes.
+	select {
+	case err = <-later:
+		later <- err
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(held.release)
+
+	for _, done := range []chan error{slow, later} {
+		if err = <-done; err != nil {
+			t.Fatalf("refresh: %v", err)
+		}
+	}
+
+	if table.Covers(map[string]bool{"mk4": true}) {
+		t.Fatal("the slow read put back a fleet without the XL, so seeing the MK4 reads as seeing every printer")
 	}
 }

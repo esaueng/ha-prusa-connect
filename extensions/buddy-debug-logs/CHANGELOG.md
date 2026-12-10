@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.11 - 2026-12-10
+
+### Fixed
+
+- A person who may see only some printers no longer reads the records of the others, or of a printer matched to none, while the module reads the fleet. Two reads of the fleet could overlap, and the older one could put back a fleet without a newly added printer.
+
 ## 0.1.10 - 2026-11-17
 
 ### Changed
