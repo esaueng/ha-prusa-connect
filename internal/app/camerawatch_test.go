@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,21 @@ type codecCamera struct {
 	sends  cameraapi.Format
 	broken error
 	opened []cameraapi.Format
+	// live is the streams opened and not yet closed.
+	live atomic.Int32
+}
+
+// countedBody is a stream body that tells its camera when it is closed.
+type countedBody struct {
+	io.Reader
+
+	camera *codecCamera
+}
+
+func (b countedBody) Close() error {
+	b.camera.live.Add(-1)
+
+	return nil
 }
 
 func (c *codecCamera) Open(_ context.Context, format cameraapi.Format) (cameraapi.Stream, error) {
@@ -33,7 +49,9 @@ func (c *codecCamera) Open(_ context.Context, format cameraapi.Format) (cameraap
 		return cameraapi.Stream{}, cameraapi.ErrFormatNotSupported
 	}
 
-	return cameraapi.Stream{Body: io.NopCloser(strings.NewReader("")), MediaType: ""}, nil
+	c.live.Add(1)
+
+	return cameraapi.Stream{Body: countedBody{Reader: strings.NewReader(""), camera: c}, MediaType: ""}, nil
 }
 
 // The stream is opened in the camera's codec when the browser plays it, and a
@@ -80,9 +98,25 @@ func TestTheLiveViewIsOpenedInACodecTheBrowserPlays(t *testing.T) {
 			sends: cameraapi.FormatH264AnnexB, declared: h265First, playable: firefox,
 			codec: webrtc.CodecH264, openCount: 1,
 		},
-		"an offer of neither codec": {
+		// An offer of neither codec cannot be answered whatever the camera
+		// sends, and the refusal still has to name what it sends. The
+		// declaration does not say: an RTSP camera declares both until it is
+		// dialled, and the one it lists first can be stale.
+		"an H.264 camera and an offer of neither codec": {
 			sends: cameraapi.FormatH264AnnexB, declared: both, playable: nil,
-			refusal: webrtc.CodecH264, openCount: 0,
+			refusal: webrtc.CodecH264, openCount: 1,
+		},
+		"an H.265 camera and an offer of neither codec, before its codec is known": {
+			sends: cameraapi.FormatH265AnnexB, declared: both, playable: nil,
+			refusal: webrtc.CodecH265, openCount: 1,
+		},
+		"an H.264 camera and an offer of neither codec, after it was H.265": {
+			sends: cameraapi.FormatH264AnnexB, declared: h265First, playable: nil,
+			refusal: webrtc.CodecH264, openCount: 1,
+		},
+		"an H.265 camera that declares only H.265, and an offer of neither": {
+			sends: cameraapi.FormatH265AnnexB, declared: both[1:], playable: nil,
+			refusal: webrtc.CodecH265, openCount: 0,
 		},
 		"a module camera that declares H.264 and sends nothing": {
 			sends: cameraapi.FormatMJPEG, declared: both[:1], playable: chrome,
@@ -106,6 +140,7 @@ func TestTheLiveViewIsOpenedInACodecTheBrowserPlays(t *testing.T) {
 			case tc.refusal != webrtc.CodecNone:
 				require.ErrorAs(t, err, &refused)
 				require.Equal(t, tc.refusal, refused.codec)
+				require.Zero(t, camera.live.Load(), "a stream opened to learn the codec was left open")
 			case tc.notFound:
 				require.ErrorIs(t, err, cameraapi.ErrFormatNotSupported)
 				require.NotErrorAs(t, err, &refused)
