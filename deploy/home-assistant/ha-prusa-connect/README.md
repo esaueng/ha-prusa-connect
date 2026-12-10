@@ -12,8 +12,10 @@ after both archives pass their tests. Each commit can have one release.
 GitHub can disable the schedule after 60 days without repository activity.
 An archive's app version is the major and minor version from `VERSION`
 followed by the commit's time in UTC, such as `0.1.20261210082007` for
-08:20:07 on 10 December 2026. A later commit has a higher version, so Home
-Assistant offers its archive as an update.
+08:20:07 on 10 December 2026. A commit made later has a higher version, so
+Home Assistant offers its archive as an update. Commits made in the same
+second share a version, such as the commits of one merged pull request. Each
+release's commit has its own.
 To build an archive from a git checkout, run the following from the
 repository root with Docker Buildx. Use `amd64` for an Intel or AMD system.
 
@@ -126,9 +128,13 @@ store, and Home Assistant offers **Update** for an archive with a higher
 version than the installed one. With **Auto update** on, Home Assistant
 applies it at a periodic check, which runs every 16 hours, once the copied
 `config.yaml` is a day old by its modification time. A copy can keep the
-archive's time or set the current one. An archive built again from
-the same commit has the same version, so use **Rebuild** from the app's menu
-instead. Keep the same folder and app slug so Home Assistant uses the
-existing app data. To go back to an older archive, put its folder back in
-`local_apps` and restore the app's backup from before the update. Home
-Assistant neither updates nor rebuilds the app to a lower version.
+archive's time or set the current one. For an archive with the installed
+version, such as one built again from the same commit, use **Rebuild** from
+the app's menu instead. Keep the same folder and app slug so Home Assistant
+uses the existing app data.
+
+To go back to an older archive, turn off **Auto update** first, because
+Home Assistant can apply a lower version as an automatic update. Then put
+the older folder back in `local_apps` and restore the app's backup from
+before the update. The app's menu offers neither **Update** nor **Rebuild**
+for a lower version.
