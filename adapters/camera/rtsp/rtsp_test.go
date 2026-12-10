@@ -30,6 +30,17 @@ var (
 	deviceSPS = []byte{0x67, 0x42, 0xC0, 0x1E}
 	//nolint:gochecknoglobals // fixture bytes.
 	devicePPS = []byte{0x68, 0xCE, 0x3C, 0x80}
+
+	// The H.265 parameter sets, carried in sprop-vps, sprop-sps and
+	// sprop-pps. The first two bytes of each are the two-byte NAL header of
+	// types 32, 33 and 34.
+	//
+	//nolint:gochecknoglobals // fixture bytes.
+	deviceVPS265 = []byte{0x40, 0x01, 0x0C, 0x01}
+	//nolint:gochecknoglobals // fixture bytes.
+	deviceSPS265 = []byte{0x42, 0x01, 0x01, 0x01}
+	//nolint:gochecknoglobals // fixture bytes.
+	devicePPS265 = []byte{0x44, 0x01, 0xC1, 0x72}
 )
 
 // A camera that challenges is answered, and the pictures it sends come back as
@@ -93,13 +104,79 @@ func TestPacketsBeforeThePlayAnswerAreSkipped(t *testing.T) {
 	require.Equal(t, want(), read(t, stream.Body, len(want())))
 }
 
-// A device that describes H.265 is refused with a reason. Nothing here can
-// convert it and Firefox does not play it, so a driver that accepted the
-// session would produce a black player and no explanation.
-func TestACameraThatDescribesH265IsRefusedWithAReason(t *testing.T) {
+// An H.265 camera comes back as an H.265 Annex-B stream, whatever RTP shape it
+// packed the units in. RFC 7798 has the same three shapes as RFC 6184 with a
+// two-byte header.
+func TestAnH265CameraIsAnAnnexBStream(t *testing.T) {
 	t.Parallel()
 
 	device := serve(t, &fake{codec: "H265"})
+
+	camera := build(t, device)
+
+	stream, err := camera.Open(t.Context(), cameraapi.FormatH265AnnexB)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = stream.Body.Close() })
+
+	require.Empty(t, stream.MediaType)
+	require.Equal(t, want265(), read(t, stream.Body, len(want265())))
+}
+
+// The codec is known only once the device answers DESCRIBE, so both are
+// declared. A host that asks for the other one is refused before SETUP, and
+// the camera then puts the codec it saw first.
+func TestAskingForTheOtherCodecIsRefusedBeforeSetup(t *testing.T) {
+	t.Parallel()
+
+	device := serve(t, &fake{codec: "H265"})
+
+	camera := build(t, device)
+
+	require.Equal(t,
+		[]cameraapi.Format{cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB},
+		camera.Formats(), "before any session H.264 comes first, as it did before H.265 was read")
+
+	_, err := camera.Open(t.Context(), cameraapi.FormatH264AnnexB)
+	require.ErrorIs(t, err, cameraapi.ErrFormatNotSupported)
+	require.Contains(t, err.Error(), "H.265", "the refusal does not say what the camera does emit")
+	require.Zero(t, device.setups.Load(), "a session was set up for a codec nobody asked for")
+	require.Eventually(t, func() bool { return device.closed.Load() > 0 }, 5*time.Second, 20*time.Millisecond,
+		"the refused connection is still open")
+
+	require.Equal(t,
+		[]cameraapi.Format{cameraapi.FormatH265AnnexB, cameraapi.FormatH264AnnexB},
+		camera.Formats(), "the codec the device described is not put first")
+}
+
+// A track whose media is SRTP, with the keys in the SDP, is refused with a
+// reason. This driver reads RTP, and encrypted payloads would reach a browser as
+// a black picture.
+func TestAnEncryptedTrackIsRefusedWithAReason(t *testing.T) {
+	t.Parallel()
+
+	device := serve(t, &fake{codec: "H265", encrypted: true})
+
+	_, err := build(t, device).Open(t.Context(), cameraapi.FormatH265AnnexB)
+	require.ErrorIs(t, err, rtsp.ErrEncrypted)
+	require.Zero(t, device.setups.Load())
+}
+
+// A camera whose only video is a codec this driver does not read is refused
+// with the codec named.
+func TestACameraWithNoH264OrH265IsRefusedWithAReason(t *testing.T) {
+	t.Parallel()
+
+	device := serve(t, &fake{codec: "VP8"})
+
+	_, err := build(t, device).Open(t.Context(), cameraapi.FormatH264AnnexB)
+	require.ErrorIs(t, err, rtsp.ErrNoVideo)
+	require.Contains(t, err.Error(), "VP8")
+}
+
+// build makes a camera that dials the fake device with no credential.
+func build(t *testing.T, device *fake) cameraapi.Camera {
+	t.Helper()
 
 	camera, err := rtsp.New(cameraapi.ProviderSpec{
 		ID: "watch", Type: rtsp.Type, Printer: "p1",
@@ -109,9 +186,7 @@ func TestACameraThatDescribesH265IsRefusedWithAReason(t *testing.T) {
 
 	t.Cleanup(func() { require.NoError(t, camera.Close()) })
 
-	_, err = camera.Open(t.Context(), cameraapi.FormatH264AnnexB)
-	require.ErrorIs(t, err, rtsp.ErrNoH264)
-	require.Contains(t, err.Error(), "H265", "the refusal does not say what the camera does emit")
+	return camera
 }
 
 // A camera that challenges and is given nothing is refused, rather than left
@@ -265,6 +340,31 @@ func want() []byte {
 	return out
 }
 
+// want265 is the same three packets for an H.265 device.
+func want265() []byte {
+	var out []byte
+	for _, unit := range [][]byte{
+		deviceVPS265, deviceSPS265, devicePPS265, // replayed from the SDP
+		deviceVPS265, deviceSPS265, devicePPS265, // the aggregation packet
+		keyframe265(), picture265(),
+	} {
+		out = append(out, 0, 0, 0, 1)
+		out = append(out, unit...)
+	}
+
+	return out
+}
+
+// keyframe265 is an IDR_W_RADL unit, type 19, which the fake device fragments.
+func keyframe265() []byte {
+	return append([]byte{19 << 1, 0x01}, bytes.Repeat([]byte{0xA1}, 300)...)
+}
+
+// picture265 is a TRAIL_R unit, type 1, which the fake device sends whole.
+func picture265() []byte {
+	return append([]byte{1 << 1, 0x01}, bytes.Repeat([]byte{0xB2}, 40)...)
+}
+
 // keyframe is the unit the fake device fragments across three packets.
 func keyframe() []byte {
 	return append([]byte{0x65}, bytes.Repeat([]byte{0xA1}, 300)...)
@@ -312,11 +412,15 @@ type fake struct {
 	// early makes the device send an RTCP report and an RTP packet before it
 	// answers PLAY, as a Buddy3D's LIVE555 server does.
 	early bool
+	// encrypted makes the device describe SRTP keys, as a UniFi Protect
+	// address ending in ?enableSrtp does.
+	encrypted bool
 
 	url        string
 	authorized atomic.Bool
 	closed     atomic.Int32
 	keepalives atomic.Int32
+	setups     atomic.Int32
 }
 
 // serve starts the fake device and returns it with the URL to dial.
@@ -381,6 +485,7 @@ func (f *fake) talk(conn net.Conn) {
 			write(conn, "200 OK", seq,
 				map[string]string{"Content-Type": "application/sdp"}, []byte(f.sdp()))
 		case "SETUP":
+			f.setups.Add(1)
 			write(conn, "200 OK", seq, map[string]string{
 				"Session":   "12345678;timeout=" + f.sessionTimeout(),
 				"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1",
@@ -450,56 +555,41 @@ func (f *fake) checked(authorization string) bool {
 	return true
 }
 
-// sdp is what this device describes.
+// sdp is what this device describes. An audio track comes first, as a UniFi
+// camera's does, so the driver has to find the video track rather than take
+// the first one.
 func (f *fake) sdp() string {
-	sets := base64.StdEncoding.EncodeToString(deviceSPS) + "," +
-		base64.StdEncoding.EncodeToString(devicePPS)
-
-	return "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=camera\r\nt=0 0\r\n" +
+	out := "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=camera\r\nt=0 0\r\n" +
+		"m=audio 0 RTP/AVP 97\r\na=rtpmap:97 opus/48000/2\r\na=control:track0\r\n" +
 		"m=video 0 RTP/AVP 96\r\n" +
-		"a=rtpmap:96 " + f.codec + "/90000\r\n" +
-		"a=fmtp:96 packetization-mode=1;sprop-parameter-sets=" + sets + "\r\n" +
-		"a=control:track1\r\n"
+		"a=rtpmap:96 " + f.codec + "/90000\r\n"
+
+	if f.codec == "H265" {
+		out += "a=fmtp:96 sprop-vps=" + base64.StdEncoding.EncodeToString(deviceVPS265) +
+			"; sprop-sps=" + base64.StdEncoding.EncodeToString(deviceSPS265) +
+			"; sprop-pps=" + base64.StdEncoding.EncodeToString(devicePPS265) + "\r\n"
+	} else {
+		out += "a=fmtp:96 packetization-mode=1;sprop-parameter-sets=" +
+			base64.StdEncoding.EncodeToString(deviceSPS) + "," +
+			base64.StdEncoding.EncodeToString(devicePPS) + "\r\n"
+	}
+
+	if f.encrypted {
+		out += "a=crypto:1 AES_CM_128_HMAC_SHA1_80 inline:zfnIKp//hGyeD99A1VV+ZNl0tys12T06hv7JM5r7\r\n"
+	}
+
+	return out + "a=control:track1\r\n"
 }
 
 // play writes the three payload shapes and then either stops or repeats.
 func (f *fake) play(conn net.Conn) {
-	frame := keyframe()
+	shapes := f.shapes264
+	if f.codec == "H265" {
+		shapes = f.shapes265
+	}
 
 	for {
-		// One aggregated packet carrying both parameter sets.
-		aggregate := []byte{0x18}
-		for _, set := range [][]byte{deviceSPS, devicePPS} {
-			aggregate = binary.BigEndian.AppendUint16(aggregate, uint16(len(set)))
-			aggregate = append(aggregate, set...)
-		}
-
-		if !interleave(conn, aggregate) {
-			return
-		}
-
-		// The keyframe over three fragments, which is what a camera does with
-		// a unit larger than the path MTU.
-		for at, chunk := 1, 100; at < len(frame); at += chunk {
-			end := min(at+chunk, len(frame))
-
-			header := byte(0)
-			if at == 1 {
-				header |= 0x80
-			}
-
-			if end == len(frame) {
-				header |= 0x40
-			}
-
-			fragment := append([]byte{0x7C, header | (frame[0] & 0x1F)}, frame[at:end]...)
-			if !interleave(conn, fragment) {
-				return
-			}
-		}
-
-		// One picture on its own, which is the common shape.
-		if !interleave(conn, picture()) {
+		if !shapes(conn) {
 			return
 		}
 
@@ -509,6 +599,81 @@ func (f *fake) play(conn net.Conn) {
 
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// shapes264 writes the three payload shapes of RFC 6184.
+func (f *fake) shapes264(conn net.Conn) bool {
+	frame := keyframe()
+
+	// One aggregated packet carrying both parameter sets.
+	aggregate := []byte{0x18}
+	for _, set := range [][]byte{deviceSPS, devicePPS} {
+		aggregate = binary.BigEndian.AppendUint16(aggregate, uint16(len(set)))
+		aggregate = append(aggregate, set...)
+	}
+
+	if !interleave(conn, aggregate) {
+		return false
+	}
+
+	// The keyframe over three fragments, which is what a camera does with a
+	// unit larger than the path MTU.
+	for at, chunk := 1, 100; at < len(frame); at += chunk {
+		end := min(at+chunk, len(frame))
+
+		header := byte(0)
+		if at == 1 {
+			header |= 0x80
+		}
+
+		if end == len(frame) {
+			header |= 0x40
+		}
+
+		fragment := append([]byte{0x7C, header | (frame[0] & 0x1F)}, frame[at:end]...)
+		if !interleave(conn, fragment) {
+			return false
+		}
+	}
+
+	// One picture on its own, which is the common shape.
+	return interleave(conn, picture())
+}
+
+// shapes265 writes the three payload shapes of RFC 7798: an aggregation
+// packet, type 48, a fragmented unit, type 49, and a unit on its own.
+func (f *fake) shapes265(conn net.Conn) bool {
+	frame := keyframe265()
+
+	aggregate := []byte{48 << 1, 0x01}
+	for _, set := range [][]byte{deviceVPS265, deviceSPS265, devicePPS265} {
+		aggregate = binary.BigEndian.AppendUint16(aggregate, uint16(len(set)))
+		aggregate = append(aggregate, set...)
+	}
+
+	if !interleave(conn, aggregate) {
+		return false
+	}
+
+	for at, chunk := 2, 100; at < len(frame); at += chunk {
+		end := min(at+chunk, len(frame))
+
+		header := frame[0] >> 1 & 0x3F
+		if at == 2 {
+			header |= 0x80
+		}
+
+		if end == len(frame) {
+			header |= 0x40
+		}
+
+		fragment := append([]byte{frame[0]&0x81 | 49<<1, frame[1], header}, frame[at:end]...)
+		if !interleave(conn, fragment) {
+			return false
+		}
+	}
+
+	return interleave(conn, picture265())
 }
 
 // interleave writes one RTP packet inside the RTSP connection.

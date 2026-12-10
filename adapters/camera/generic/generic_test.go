@@ -95,19 +95,21 @@ func TestASnapshotAddressIsFetchedAndTakesNoSentImage(t *testing.T) {
 	}
 }
 
-// The stream's address decides its format: RTSP is H.264 and HTTP is MJPEG.
-// Neither is dialled until somebody opens it.
+// The stream's address decides its formats: RTSP is H.264 or H.265, which the
+// device says only once it is dialled, and HTTP is MJPEG. Neither is dialled
+// until somebody opens it.
 func TestTheStreamAddressDecidesTheFormat(t *testing.T) {
 	t.Parallel()
 
-	for address, want := range map[string]cameraapi.Format{
-		"rtsp://user:secret@192.0.2.1/live": cameraapi.FormatH264AnnexB,
-		"http://192.0.2.1/stream":           cameraapi.FormatMJPEG,
+	for address, want := range map[string][]cameraapi.Format{
+		"rtsp://user:secret@192.0.2.1/live": {cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB},
+		"rtsps://192.0.2.1:7441/live":       {cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB},
+		"http://192.0.2.1/stream":           {cameraapi.FormatMJPEG},
 	} {
 		camera := build(t, map[string]any{"stream_url": address})
 
 		got := camera.Formats()
-		if !slices.Equal(got, []cameraapi.Format{cameraapi.FormatJPEG, want}) {
+		if !slices.Equal(got, append([]cameraapi.Format{cameraapi.FormatJPEG}, want...)) {
 			t.Errorf("%s: formats %v", address, got)
 		}
 	}
