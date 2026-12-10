@@ -276,6 +276,12 @@ func TestABundleOnlyVideoSectionIsOneTheBrowserReceivesOn(t *testing.T) {
 	codecs, err = newEngine(t).Codecs(strings.Replace(bundled, "a=group:BUNDLE 0 1\r\n", "a=group:BUNDLE 0\r\n", 1))
 	require.NoError(t, err)
 	require.Empty(t, codecs, "a bundle-only section outside the BUNDLE group is turned off")
+
+	// The group's semantics is its whole first token, RFC 5888 section 5.
+	codecs, err = newEngine(t).Codecs(strings.Replace(bundled,
+		"a=group:BUNDLE 0 1\r\n", "a=group:BUNDLE 0\r\na=group:BUNDLEX 1\r\n", 1))
+	require.NoError(t, err)
+	require.Empty(t, codecs, "a bundle-only section in a group that is not BUNDLE is turned off")
 }
 
 // An offer whose video names neither codec reads as no codec rather than as an

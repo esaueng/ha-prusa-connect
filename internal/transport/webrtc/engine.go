@@ -535,11 +535,20 @@ func readOffer(offer string) ([]string, error) {
 
 	bundled := map[string]bool{}
 
+	// a=group:<semantics> <mid>..., RFC 5888 section 5. The semantics is the
+	// whole first token, so a group named BUNDLEX is not a bundle.
 	for _, attribute := range parsed.Attributes {
-		if group, found := strings.CutPrefix(attribute.Value, "BUNDLE"); attribute.Key == "group" && found {
-			for mid := range strings.FieldsSeq(group) {
-				bundled[mid] = true
-			}
+		if attribute.Key != "group" {
+			continue
+		}
+
+		tokens := strings.Fields(attribute.Value)
+		if len(tokens) == 0 || tokens[0] != "BUNDLE" {
+			continue
+		}
+
+		for _, mid := range tokens[1:] {
+			bundled[mid] = true
 		}
 	}
 
