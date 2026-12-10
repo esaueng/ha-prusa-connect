@@ -62,7 +62,7 @@ func TestTheFormatVocabularyIsClosed(t *testing.T) {
 		}
 	}
 
-	for _, outside := range []cameraapi.Format{"", "avif", "JPEG", "h265", "jpeg "} {
+	for _, outside := range []cameraapi.Format{"", "avif", "JPEG", "h265", "H265/annexb", "jpeg "} {
 		if outside.Known() {
 			t.Errorf("Known() accepts %q, which is outside the vocabulary", outside)
 		}
@@ -81,6 +81,7 @@ func TestAServableFormatCarriesItsMediaType(t *testing.T) {
 		cameraapi.FormatMJPEG:      "multipart/x-mixed-replace; boundary=" + cameraapi.MJPEGBoundary,
 		cameraapi.FormatH264AnnexB: "",
 		cameraapi.FormatH264AVCC:   "",
+		cameraapi.FormatH265AnnexB: "",
 		cameraapi.FormatYUYV:       "",
 	}
 

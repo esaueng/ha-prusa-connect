@@ -24,7 +24,7 @@ import (
 // Contract is the version of the camera contract this build serves. A driver
 // declares the version it compiled against and is refused at registration when
 // the two are incompatible.
-const Contract = extension.Version("1.0.0")
+const Contract = extension.Version("1.1.0")
 
 // Format is a format a camera can emit. The set is closed, and a driver
 // cannot add to it.
@@ -43,6 +43,9 @@ const (
 	// FormatH264AVCC is an H.264 elementary stream with length-prefixed NAL
 	// units, as in an MP4 sample entry.
 	FormatH264AVCC Format = "h264/avcc"
+	// FormatH265AnnexB is an H.265 (HEVC) elementary stream with start-code
+	// delimiters, as from an RTSP source. Contract 1.1.0 added it.
+	FormatH265AnnexB Format = "h265/annexb"
 	// FormatYUYV is raw 4:2:2 pixels. A driver may declare it. A host that
 	// cannot encode does not serve it.
 	FormatYUYV Format = "yuyv"
@@ -50,7 +53,7 @@ const (
 
 // Formats returns the closed set, in declaration order.
 func Formats() []Format {
-	return []Format{FormatJPEG, FormatMJPEG, FormatH264AnnexB, FormatH264AVCC, FormatYUYV}
+	return []Format{FormatJPEG, FormatMJPEG, FormatH264AnnexB, FormatH264AVCC, FormatH265AnnexB, FormatYUYV}
 }
 
 // Known reports whether f is in the closed set.
@@ -67,7 +70,7 @@ func (f Format) MediaType() string {
 		return "image/jpeg"
 	case FormatMJPEG:
 		return "multipart/x-mixed-replace; boundary=" + MJPEGBoundary
-	case FormatH264AnnexB, FormatH264AVCC, FormatYUYV:
+	case FormatH264AnnexB, FormatH264AVCC, FormatH265AnnexB, FormatYUYV:
 		return ""
 	}
 

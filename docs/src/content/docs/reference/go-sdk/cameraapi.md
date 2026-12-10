@@ -162,7 +162,7 @@ CodeShortFrame is ErrShortFrame.
 ### `Contract` {#cameraapi-contract}
 
 ```go
-const Contract = extension.Version("1.0.0")
+const Contract = extension.Version("1.1.0")
 ```
 
 Contract is the version of the camera contract this build serves. A driver declares the version it compiled against and is refused at registration when the two are incompatible.
@@ -526,6 +526,14 @@ const FormatH264AVCC Format = "h264/avcc"
 ```
 
 FormatH264AVCC is an H.264 elementary stream with length-prefixed NAL units, as in an MP4 sample entry.
+
+#### `FormatH265AnnexB` {#cameraapi-formath265annexb}
+
+```go
+const FormatH265AnnexB Format = "h265/annexb"
+```
+
+FormatH265AnnexB is an H.265 (HEVC) elementary stream with start-code delimiters, as from an RTSP source. Contract 1.1.0 added it.
 
 #### `FormatYUYV` {#cameraapi-formatyuyv}
 
