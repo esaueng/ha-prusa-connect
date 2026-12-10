@@ -1,3 +1,3 @@
 ### Changed
 
-- Each Home Assistant app archive carries its own version, such as `0.1.3941-10edb7b73666`, so Home Assistant offers it as an update and **Auto update** can apply it. The packaging script needs a git checkout with its full history.
+- Each Home Assistant app archive carries a version from its commit time, such as `0.1.20261210082007`, so Home Assistant offers a newer archive as an update. To go back to an older archive, restore the app's backup from before the update.

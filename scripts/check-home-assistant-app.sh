@@ -19,15 +19,16 @@ cleanup() {
 trap cleanup EXIT
 
 tar -xzf "$archive" -C "$work"
-# Two commits with the same number of commits behind them must not share a
-# version, or Home Assistant offers no update between them.
+# Home Assistant offers only a newer version as an update, so the version is
+# digits and dots that order by commit time.
 checkout=$(cd "$(dirname "$0")/.." && pwd -P)
 base=$(tr -d '[:space:]' < "$checkout/VERSION")
-expected=${base%.*}.$(git -C "$checkout" rev-list --count HEAD)-$(git -C "$checkout" rev-parse --short=12 HEAD)
+expected=${base%.*}.$(TZ=UTC git -C "$checkout" log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)
 if ! ruby -ryaml -e '
-  exit(YAML.safe_load(File.read(ARGV.fetch(0)))["version"] == ARGV.fetch(1))
+  version = YAML.safe_load(File.read(ARGV.fetch(0)))["version"]
+  exit(version == ARGV.fetch(1) && version.match?(/\A\d+\.\d+\.\d{14}\z/))
 ' "$work/ha-prusa-connect/config.yaml" "$expected"; then
-  echo "The Home Assistant app archive must carry version $expected, the commit count and commit of this checkout." >&2
+  echo "The Home Assistant app archive must carry version $expected, the major and minor version and commit time of this checkout." >&2
   exit 1
 fi
 if ! ruby -ryaml -e '
