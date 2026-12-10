@@ -3,8 +3,7 @@
 # fragment in docs/changes/ is read in the order of its name, which is the order
 # it was written in. Its entries go under a new `## <version> - <date>` heading
 # in docs/CHANGELOG.md, grouped by category, and the fragment is deleted. It is
-# the step scripts/check-release-changelog.sh asks for before a tag, done by a
-# machine when a release is cut from .github/workflows/cut-release.yml.
+# the step scripts/check-release-changelog.sh asks for before a tag.
 #
 # It refuses a release with nothing pending: a version with no entry would
 # give the reader nothing to open. Bullets are counted the way the gate counts

@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// scripts/release.sh bumped the version, committed and tagged without reading
-// docs/CHANGELOG.md at all. `make changelog-check` held every commit and
-// nothing held the release, so a tag could ship with its own news still
-// pending.
+// A release that does not read docs/CHANGELOG.md can ship a tag with its own
+// news still pending. `make changelog-check` holds every commit, and
+// scripts/check-release-changelog.sh holds a release.
 //
 // Earlier research names the two checks and calls each free. They live
 // in scripts/check-release-changelog.sh, and this runs that script rather than
@@ -158,29 +157,9 @@ func TestTheReleaseGateReadsTheChangelogItIsGiven(t *testing.T) {
 	}
 }
 
-// TestTheReleaseScriptRunsTheGate is the wiring. A gate nothing calls is the
-// way this class of check dies, and release.sh is its only caller.
-func TestTheReleaseScriptRunsTheGate(t *testing.T) {
-	t.Parallel()
-
-	const releaseScript = "scripts/release.sh"
-
-	body, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(releaseScript)))
-	if err != nil {
-		t.Fatalf("reading %s: %v", releaseScript, err)
-	}
-
-	if !strings.Contains(withoutComments(normaliseNewlines(string(body))), "check-release-changelog.sh") {
-		t.Errorf("%s does not run %s.\n"+
-			"It is the only caller, so a release cut without it reads no changelog at all.",
-			releaseScript, releaseGate)
-	}
-}
-
-// scripts/cut-release-changelog.sh does the filing the gate above asks for, so
-// that .github/workflows/cut-release.yml can cut a release with no person at
-// the keyboard. Its output is judged by the gate itself: a cut the gate
-// refuses is a cut that did nothing useful.
+// scripts/cut-release-changelog.sh does the filing the gate above asks for,
+// and `make changelog-preview` runs it without writing. Its output is judged
+// by the gate itself: a cut the gate refuses is a cut that did nothing useful.
 const changelogCut = "scripts/cut-release-changelog.sh"
 
 // TestTheChangelogCutFilesEveryFragment runs the cut over two fragments, then
@@ -448,32 +427,6 @@ func TestTheChangesGateRefusesWhatAReleaseCannotFile(t *testing.T) {
 				t.Errorf("%s did not say %q over %q.\nIt said: %s", changesGate, testCase.says, testCase.name, output)
 			}
 		})
-	}
-}
-
-// TestTheReleaseWorkflowCommitsTheDeletedFragments is the wiring of the cut in
-// CI. The cut deletes the fragments it filed, and a commit that names the
-// changelog alone would leave them in the tree for the next release to file a
-// second time.
-func TestTheReleaseWorkflowCommitsTheDeletedFragments(t *testing.T) {
-	t.Parallel()
-
-	const workflow = ".github/workflows/cut-release.yml"
-
-	body, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(workflow)))
-	if err != nil {
-		t.Fatalf("reading %s: %v", workflow, err)
-	}
-
-	text := withoutComments(normaliseNewlines(string(body)))
-
-	if !strings.Contains(text, changelogCut) {
-		t.Fatalf("%s does not run %s, so no release files its news", workflow, changelogCut)
-	}
-
-	if !strings.Contains(text, "git add -A docs/CHANGELOG.md docs/changes") {
-		t.Errorf("%s does not stage docs/changes after the cut, so the fragments it deleted stay in the "+
-			"tree and the next release files them again", workflow)
 	}
 }
 

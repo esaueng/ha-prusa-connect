@@ -1,6 +1,6 @@
 #!/bin/sh
-# Checks docs/CHANGELOG.md before a release is tagged. scripts/release.sh runs
-# it before it writes anything.
+# Checks docs/CHANGELOG.md before a release is tagged. Run it before a release
+# writes anything.
 #
 #   1. docs/changes/ holds no fragment. scripts/cut-release-changelog.sh files
 #      every one under `## X.Y.Z - DATE` and deletes it before the tag is cut

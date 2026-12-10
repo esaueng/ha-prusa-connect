@@ -26,8 +26,8 @@ import (
 const freezeFloor = "1.0.0"
 
 // defaultVersion is the file that carries the release this build is, relative
-// to the repository root. scripts/release.sh writes it and it is the only copy
-// this gate reads.
+// to the repository root. A release writes it, and it is the only copy this
+// gate reads.
 const defaultVersion = "VERSION"
 
 // release is a version read from VERSION: the three numbers, and whether a

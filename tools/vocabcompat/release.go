@@ -22,7 +22,7 @@ const freezeFloor = "1.0.0"
 const deprecationWindow = vocab.Window
 
 // defaultVersion is the file carrying the release this build is, relative to
-// the repository root. scripts/release.sh writes it.
+// the repository root. A release writes it.
 const defaultVersion = "VERSION"
 
 // version is MAJOR.MINOR.PATCH with an optional prerelease label. It is the
