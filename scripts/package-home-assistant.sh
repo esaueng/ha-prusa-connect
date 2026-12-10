@@ -24,9 +24,12 @@ package=$staging/$app
 mkdir "$package"
 cp "$app_source/Dockerfile" "$app_source/README.md" "$app_source/run.sh" "$app_source/server.yaml" LICENSE "$package/"
 # Home Assistant offers an update when the app's version differs from the
-# installed one, so each build of a new commit carries its own version: the
-# major and minor parts of VERSION, then the number of commits in the history.
-# A shallow clone would count only the commits it fetched.
+# installed one, so each commit gets its own version: the major and minor parts
+# of VERSION, the number of commits in the history, then the commit. Two
+# branches can hold the same number of commits, and the commit tells them
+# apart. Supervisor tags the app's image with the version, and a Docker tag
+# cannot hold a plus sign, so a hyphen joins the commit. A shallow clone would
+# count only the commits it fetched.
 toplevel=$(git rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "$toplevel" ] || [ "$(cd "$toplevel" && pwd -P)" != "$(pwd -P)" ]; then
     echo 'The app version counts commits, so package the app from a git checkout of this repository.' >&2
@@ -37,7 +40,7 @@ if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
     exit 1
 fi
 base=$(tr -d '[:space:]' < VERSION)
-app_version=${base%.*}.$(git rev-list --count HEAD)
+app_version=${base%.*}.$(git rev-list --count HEAD)-$(git rev-parse --short=12 HEAD)
 sed -e "s/^arch: .*/arch: [$1]/" -e "s/^version: .*/version: \"$app_version\"/" \
     "$app_source/config.yaml" > "$package/config.yaml"
 grep -qx "version: \"$app_version\"" "$package/config.yaml"

@@ -10,9 +10,10 @@ The [Home Assistant app workflow](https://github.com/esaueng/ha-prusa-connect/ac
 builds and tests `main` daily at 08:43 UTC. It publishes the current commit
 after both archives pass their tests. Each commit can have one release.
 GitHub can disable the schedule after 60 days without repository activity.
-An archive's app version is the major and minor version from `VERSION`
-followed by the number of commits in the history, such as `0.1.3941`. Each
-new commit raises it, so Home Assistant offers the archive as an update.
+An archive's app version is the major and minor version from `VERSION`,
+the number of commits in the history, and the commit, such as
+`0.1.3941-10edb7b73666`. Each commit has its own version, so Home Assistant
+offers an archive from another commit as an update.
 To build an archive from a git checkout with its full history, run the
 following from the repository root with Docker Buildx. Use `amd64` for an
 Intel or AMD system.
@@ -124,7 +125,9 @@ if it differs from `8443`.
 Back up the app before replacing its files in `local_apps`. Reload the app
 store, and Home Assistant offers **Update** for an archive whose version
 differs from the installed one. With **Auto update** on, Home Assistant
-applies it once the new version is a day old. An archive built again from
+applies it at a periodic check, which runs every 16 hours, once the copied
+`config.yaml` is a day old by its modification time. A copy can keep the
+archive's time or set the current one. An archive built again from
 the same commit has the same version, so use **Rebuild** from the app's menu
 instead. Keep the same folder and app slug so Home Assistant uses the
 existing app data.
