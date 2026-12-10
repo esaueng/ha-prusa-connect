@@ -48,11 +48,15 @@ H.264 or H.265 stream, such as a slice of a picture or a parameter set.
    `ErrEncrypted`, and an H.265 track whose `sprop-max-don-diff` is above
    zero with `ErrNoVideo`. It reads plain RTP in decoding order only.
 5. The host opens a live view in the first declared stream format whose
-   codec the browser's SDP offer names. The relay sends that codec unchanged.
-6. When no declared stream opens and one was passed over because the offer
-   does not name its codec, the host answers 406
+   codec the browser can receive. The offer names that codec on a section
+   the browser receives on, and the media engine negotiates it. The relay
+   sends that codec unchanged.
+6. When no declared stream opens and one was passed over because the browser
+   cannot receive its codec, the host answers 406
    `core.validation/CAMERA_CODEC_NOT_PLAYABLE` with the codec as a param. The
-   camera's picture shows that codec and what the person can do.
+   codec is the one the camera sends, settled by opening the candidates and
+   not read off the declaration. The camera's picture shows that codec and
+   what the person can do.
 7. `generic` with an `rtsp://` or `rtsps://` stream address declares both
    codecs, in the order the `rtsp` driver gives. This amends
    ADR-20261106-ypn rule 2, where such an address was an H.264 stream.
@@ -68,6 +72,7 @@ The tests named here are in the package the rule is about.
 | 3 | `TestAskingForTheOtherCodecIsRefusedBeforeSetup` in `rtsp` |
 | 4 | `TestTheVideoTrackIsChosenOrRefusedWithAReason` in `rtsp` |
 | 5 | `TestTheLiveViewIsOpenedInACodecTheBrowserPlays` in `internal/app` |
+| 5 | `TestAnOfferOfAnotherH265ProfileDoesNotCountAsH265` in `webrtc` |
 | 6 | `TestAnOfferWithoutH265IsRefusedForAnH265Camera`, and the Cameras tab's test |
 | 7 | `TestTheStreamAddressDecidesTheFormat` in `generic` |
 

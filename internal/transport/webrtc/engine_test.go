@@ -139,7 +139,13 @@ func TestAnOfferWithoutH265IsRefusedForAnH265Camera(t *testing.T) {
 	engine := newEngine(t)
 	frames := newH265Camera(t, time.Hour)
 
-	_, offer := newViewerOffering(t, []string{pion.MimeTypeH264, pion.MimeTypeVP8})
+	// A browser states its H.264 format parameters. Without them the media
+	// engine matches the entry only by name, and an exact VP8 match beside it
+	// then leaves H.264 out of the negotiation altogether.
+	_, offer := newViewerOfferingCodecs(t, false, []pion.RTPCodecCapability{
+		{MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: browserH264},
+		{MimeType: pion.MimeTypeVP8, ClockRate: 90000},
+	})
 
 	codecs, err := engine.Codecs(offer)
 	require.NoError(t, err)
@@ -148,6 +154,55 @@ func TestAnOfferWithoutH265IsRefusedForAnH265Camera(t *testing.T) {
 	_, err = engine.Offer(t.Context(), offer, CodecH265, frames)
 	require.ErrorIs(t, err, ErrCodecNotOffered)
 	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
+}
+
+// A browser can name H.265 and still not take the profile this relay sends. An
+// offer of H.265 Main 10 alone names the codec, and the media engine, which
+// sends Main, cannot answer it. Reading it as H.265 would open the camera for
+// a negotiation that then fails, so it reads as not offered, and the refusal
+// comes before the camera is touched.
+func TestAnOfferOfAnotherH265ProfileDoesNotCountAsH265(t *testing.T) {
+	t.Parallel()
+
+	engine := newEngine(t)
+	frames := newH265Camera(t, time.Hour)
+
+	// The format parameters are a browser's. An H.264 entry the media engine
+	// matches exactly is what makes it drop an H.265 entry it only half
+	// matches. The check has to see that, or the camera opens for a negotiation
+	// that then fails.
+	_, offer := newViewerOfferingCodecs(t, false, []pion.RTPCodecCapability{
+		{
+			MimeType: pion.MimeTypeH264, ClockRate: 90000, SDPFmtpLine: browserH264,
+		},
+		{
+			MimeType: pion.MimeTypeH265, ClockRate: 90000,
+			SDPFmtpLine: "level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST",
+		},
+	})
+	require.Contains(t, offer, "H265/90000", "the case needs an offer that names H.265")
+
+	codecs, err := engine.Codecs(offer)
+	require.NoError(t, err)
+	require.Equal(t, []Codec{CodecH264}, codecs)
+
+	_, err = engine.Offer(t.Context(), offer, CodecH265, frames)
+	require.ErrorIs(t, err, ErrCodecNotOffered)
+	require.True(t, frames.isClosed(), "a refused offer kept the camera stream open")
+}
+
+// A browser that only sends video receives none, whatever codecs it names.
+func TestASendOnlyOfferCannotReceiveACamera(t *testing.T) {
+	t.Parallel()
+
+	_, offer := newViewerOffering(t, []string{pion.MimeTypeH264, pion.MimeTypeH265})
+	require.Contains(t, offer, "a=recvonly")
+
+	for _, turned := range []string{"a=sendonly", "a=inactive"} {
+		codecs, err := newEngine(t).Codecs(strings.Replace(offer, "a=recvonly", turned, 1))
+		require.NoError(t, err)
+		require.Empty(t, codecs, turned)
+	}
 }
 
 // An offer whose video names neither codec reads as no codec rather than as an
@@ -387,6 +442,24 @@ func newViewer(t *testing.T) (*pion.PeerConnection, string) {
 func newViewerOffering(t *testing.T, mimeTypes []string) (*pion.PeerConnection, string) {
 	t.Helper()
 
+	var codecs []pion.RTPCodecCapability
+	for _, mimeType := range mimeTypes {
+		codecs = append(codecs, pion.RTPCodecCapability{MimeType: mimeType, ClockRate: 90000})
+	}
+
+	return newViewerOfferingCodecs(t, mimeTypes == nil, codecs)
+}
+
+// browserH264 is the H.264 format a browser offers first.
+const browserH264 = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"
+
+// newViewerOfferingCodecs is newViewerOffering with each codec stated in full,
+// format parameters included, or the defaults when defaults is set.
+func newViewerOfferingCodecs(
+	t *testing.T, defaults bool, codecs []pion.RTPCodecCapability,
+) (*pion.PeerConnection, string) {
+	t.Helper()
+
 	settings := pion.SettingEngine{}
 	settings.SetIncludeLoopbackCandidate(true)
 	keepLoopbackOnly(&settings)
@@ -395,13 +468,13 @@ func newViewerOffering(t *testing.T, mimeTypes []string) (*pion.PeerConnection, 
 	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 
 	media := &pion.MediaEngine{}
-	if mimeTypes == nil {
+	if defaults {
 		require.NoError(t, media.RegisterDefaultCodecs())
 	}
 
-	for at, mimeType := range mimeTypes {
+	for at, codec := range codecs {
 		require.NoError(t, media.RegisterCodec(pion.RTPCodecParameters{
-			RTPCodecCapability: pion.RTPCodecCapability{MimeType: mimeType, ClockRate: 90000},
+			RTPCodecCapability: codec,
 			PayloadType:        pion.PayloadType(96 + at),
 		}, pion.RTPCodecTypeVideo))
 	}
