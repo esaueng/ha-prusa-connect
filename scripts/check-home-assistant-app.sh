@@ -19,6 +19,15 @@ cleanup() {
 trap cleanup EXIT
 
 tar -xzf "$archive" -C "$work"
+source_manifest="$(dirname "$0")/../deploy/home-assistant/ha-prusa-connect/config.yaml"
+if ! ruby -ryaml -e '
+  version = YAML.safe_load(File.read(ARGV.fetch(0)))["version"]
+  source = YAML.safe_load(File.read(ARGV.fetch(1)))["version"]
+  exit(version.is_a?(String) && version.match?(/\A\d+\.\d+\.[1-9]\d*\z/) && version != source)
+' "$work/ha-prusa-connect/config.yaml" "$source_manifest"; then
+  echo 'The Home Assistant app archive must carry its own version, or Home Assistant offers no update.' >&2
+  exit 1
+fi
 if ! ruby -ryaml -e '
   manifest = YAML.safe_load(File.read(ARGV.fetch(0)))
   exit(manifest.is_a?(Hash) && manifest["host_network"] == true)

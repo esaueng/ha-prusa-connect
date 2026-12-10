@@ -1,5 +1,6 @@
 name: ha-prusa-connect
 description: Self-hosted printer management built on Prusa Connect by Prusa Research.
+# scripts/package-home-assistant.sh gives each archive its own version.
 version: "0.1.0"
 slug: ha-prusa-connect
 url: https://github.com/esaueng/ha-prusa-connect
