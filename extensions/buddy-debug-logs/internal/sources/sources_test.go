@@ -442,17 +442,22 @@ type heldFleet struct {
 }
 
 func (f *heldFleet) List(ctx context.Context, params deviceapi.ListParams) (deviceapi.Page, error) {
+	call := f.calls.Add(1)
+
+	// The overlap is noted as the second list begins, before it reads
+	// anything, so a second list that answers slowly is still caught.
+	if call == 2 {
+		f.overlapped.Store(f.holding.Load())
+		close(f.secondBegan)
+	}
+
 	page, err := f.Devices.List(ctx, params)
 
-	switch f.calls.Add(1) {
-	case 1:
+	if call == 1 {
 		f.holding.Store(true)
 		close(f.entered)
 		<-f.release
 		f.holding.Store(false)
-	case 2:
-		f.overlapped.Store(f.holding.Load())
-		close(f.secondBegan)
 	}
 
 	return page, err
