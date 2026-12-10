@@ -428,22 +428,31 @@ func TestAnEmptyFleetIsCoveredByNobody(t *testing.T) {
 }
 
 // heldFleet answers its first list with the fleet as it is when asked, and
-// holds that answer until released. Every later list answers at once. It is a
-// slow read of the fleet that a change overtakes.
+// holds that answer until released. It notes whether a second list began while
+// the first was held, which is two reads of the fleet overlapping.
 type heldFleet struct {
 	*hostfake.Devices
 
-	calls   atomic.Int32
-	entered chan struct{}
-	release chan struct{}
+	calls       atomic.Int32
+	holding     atomic.Bool
+	overlapped  atomic.Bool
+	entered     chan struct{}
+	secondBegan chan struct{}
+	release     chan struct{}
 }
 
 func (f *heldFleet) List(ctx context.Context, params deviceapi.ListParams) (deviceapi.Page, error) {
 	page, err := f.Devices.List(ctx, params)
 
-	if f.calls.Add(1) == 1 {
+	switch f.calls.Add(1) {
+	case 1:
+		f.holding.Store(true)
 		close(f.entered)
 		<-f.release
+		f.holding.Store(false)
+	case 2:
+		f.overlapped.Store(f.holding.Load())
+		close(f.secondBegan)
 	}
 
 	return page, err
@@ -453,13 +462,17 @@ func (f *heldFleet) List(ctx context.Context, params deviceapi.ListParams) (devi
 // after a later read and put the older fleet back. The printer would go
 // missing, and a person who may see every other printer would then read as
 // one who may see the whole fleet, records matched to no printer included.
+// Reads take turns, so the later one does not begin while the slow one is held.
 func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 	t.Parallel()
 
 	devices := &hostfake.Devices{}
 	devices.Add("mk4", "MK4 left", "10:9c:70:2a:bb:cd", "192.168.1.20", "")
 
-	held := &heldFleet{Devices: devices, entered: make(chan struct{}), release: make(chan struct{})}
+	held := &heldFleet{
+		Devices: devices, entered: make(chan struct{}),
+		secondBegan: make(chan struct{}), release: make(chan struct{}),
+	}
 
 	table, err := sources.Open("", held, now)
 	if err != nil {
@@ -478,12 +491,11 @@ func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 
 	go func() { later <- table.Refresh(t.Context()) }()
 
-	// Unsafe, the later read finishes while the slow one is held, which is the
-	// order that lost the printer. Safe, it waits for its turn, and the wait
-	// is cut short here so the slow read can go.
+	// Reads that do not take turns begin the later list at once, and the case
+	// has its answer. Reads that do never begin it while the slow one is held,
+	// so the wait is cut short and the slow read goes.
 	select {
-	case err = <-later:
-		later <- err
+	case <-held.secondBegan:
 	case <-time.After(time.Second):
 	}
 
@@ -493,6 +505,10 @@ func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 		if err = <-done; err != nil {
 			t.Fatalf("refresh: %v", err)
 		}
+	}
+
+	if held.overlapped.Load() {
+		t.Fatal("a second read of the fleet began while the first was held, so the older one could apply last")
 	}
 
 	if table.Covers(map[string]bool{"mk4": true}) {
