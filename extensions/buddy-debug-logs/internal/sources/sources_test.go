@@ -484,6 +484,9 @@ func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 
+	waited := make(chan struct{})
+	sources.SetWaiting(table, func() { close(waited) })
+
 	slow := make(chan error, 1)
 
 	go func() { slow <- table.Refresh(t.Context()) }()
@@ -496,12 +499,14 @@ func TestASlowReadOfTheFleetDoesNotUndoALaterOne(t *testing.T) {
 
 	go func() { later <- table.Refresh(t.Context()) }()
 
-	// Reads that do not take turns begin the later list at once, and the case
-	// has its answer. Reads that do never begin it while the slow one is held,
-	// so the wait is cut short and the slow read goes.
+	// The later read either begins its list while the slow one is held, which
+	// is the overlap, or waits for its turn. Either way the case has its
+	// answer, and no clock decides which.
 	select {
 	case <-held.secondBegan:
-	case <-time.After(time.Second):
+	case <-waited:
+	case <-time.After(time.Minute):
+		t.Fatal("the later read neither read the fleet nor waited for its turn")
 	}
 
 	close(held.release)

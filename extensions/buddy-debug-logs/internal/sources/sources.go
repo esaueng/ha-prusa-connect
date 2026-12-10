@@ -122,6 +122,10 @@ type Table struct {
 	// first could finish last and put back a fleet older than the one the
 	// other read applied.
 	reading sync.Mutex
+	// waiting, when set, is called by a Refresh that finds another read of the
+	// fleet under way and waits for its turn. A test sets it to see the wait
+	// without guessing at it with a clock.
+	waiting func()
 
 	mu        sync.Mutex
 	sources   map[string]*Source
@@ -213,7 +217,14 @@ func (t *Table) Run(ctx context.Context, failed func(error)) {
 // It may be called while Run runs. Reads take turns, so the fleet applied last
 // is the one read last, and a call returns with a fleet read after it began.
 func (t *Table) Refresh(ctx context.Context) error {
-	t.reading.Lock()
+	if !t.reading.TryLock() {
+		if t.waiting != nil {
+			t.waiting()
+		}
+
+		t.reading.Lock()
+	}
+
 	defer t.reading.Unlock()
 
 	seen, err := t.read(ctx)
