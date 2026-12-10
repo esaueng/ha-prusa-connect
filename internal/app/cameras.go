@@ -484,8 +484,8 @@ func (e codecNotPlayableError) Error() string {
 // RTSP camera declares both codecs and refuses the one its device does not
 // send. When nothing opens and some streams were passed over because the offer
 // cannot receive them, the error is codecNotPlayableError naming the codec the
-// camera sends, which sendingCodec settles. Otherwise the error is
-// ErrFormatNotSupported, or the first other error an Open returned.
+// camera sends, which sendingCodec settles by opening them. Otherwise the error
+// is ErrFormatNotSupported, or the first other error an Open returned.
 func openPlayable(
 	ctx context.Context, camera streamOpener, streams []cameraapi.Format, playable []webrtc.Codec,
 ) (cameraapi.Stream, webrtc.Codec, error) {
@@ -524,37 +524,38 @@ func openPlayable(
 }
 
 // sendingCodec settles which of the candidates the camera sends, for the
-// refusal to name it.
+// refusal to name it, and is ErrFormatNotSupported when it sends none of them.
 //
 // A camera's declaration is not proof. An RTSP camera declares both codecs
 // until it is dialled, and lists the one it last described first, which goes
-// stale when someone changes the camera's settings. Naming the first declared
-// codec would tell the user their H.265 camera sends H.264. So while more than
-// one candidate is left, the first is opened: a refusal crosses it off, and an
-// RTSP camera refuses before SETUP, after one DESCRIBE; a stream that opens is
-// the answer and is closed at once. The last candidate left needs no asking,
-// because every other format the camera declares was refused or crossed off.
+// stale when someone changes the camera's settings. A module camera's formats
+// can change between the declaration and the open. Naming the first declared
+// codec would tell the user their H.265 camera sends H.264. So each candidate
+// is opened in turn: a refusal crosses it off, and an RTSP camera refuses
+// before SETUP, after one DESCRIBE. The first stream that opens is the answer
+// and is closed at once. A camera that refuses them all sends no video this
+// relay carries, and is no codec refusal.
 func sendingCodec(
 	ctx context.Context, camera streamOpener, candidates []cameraapi.Format,
 ) (webrtc.Codec, error) {
-	for len(candidates) > 1 {
-		view, err := camera.Open(ctx, candidates[0])
+	for _, format := range candidates {
+		view, err := camera.Open(ctx, format)
 
 		switch {
 		case errors.Is(err, cameraapi.ErrFormatNotSupported):
-			candidates = candidates[1:]
+			continue
 		case err != nil:
 			return webrtc.CodecNone, err
-		default:
-			if view.Body != nil {
-				_ = view.Body.Close()
-			}
-
-			return relayCodec(candidates[0]), nil
 		}
+
+		if view.Body != nil {
+			_ = view.Body.Close()
+		}
+
+		return relayCodec(format), nil
 	}
 
-	return relayCodec(candidates[0]), nil
+	return webrtc.CodecNone, cameraapi.ErrFormatNotSupported
 }
 
 // videoStreams is the formats of a declared set that the WebRTC relay carries,
