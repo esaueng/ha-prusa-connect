@@ -2,7 +2,7 @@
 
 # Go toolchain version, kept in step with the `go` directive in go.mod.
 # `scripts/check-go-version.sh` enforces it.
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.26.12
 
 # The component library and the client SDK, built once for the two stages
 # below: the core's own application and the buddy3d-camera extension both read them
@@ -79,7 +79,7 @@ RUN cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f d
 # emulator. Only `go build` is pointed at the target. `go run` builds a tool
 # for this machine and runs it here, so GOOS and GOARCH are never set for the
 # whole stage.
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie@sha256:fa340cb59ebeb1d53ac1cccfc334201d938fe5f3458003cccb767096d8e032b8 AS builder
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9 AS builder
 
 # No apt step. The image built with a C toolchain and the SQLite headers while
 # a cgo-only driver was linked. Nothing reaches that driver now, so the build is
