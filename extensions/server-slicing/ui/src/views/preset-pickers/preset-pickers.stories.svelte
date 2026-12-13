@@ -65,6 +65,23 @@
     print: undefined,
     filament: undefined,
     fault: {
+      code: 'server-slicing/INVALID',
+      title: 'The module did not accept that',
+      detail: 'the preset is not in the bundle',
+    },
+  }}
+/>
+<Story
+  name="No PrusaSlicer 2 installed"
+  args={{
+    printers: [],
+    autoPrinter: undefined,
+    actions: none,
+    prints: [],
+    filaments: [],
+    print: undefined,
+    filament: undefined,
+    fault: {
       code: 'server-slicing/NO_SLICER',
       title: 'No installed slicer can slice it',
       detail:

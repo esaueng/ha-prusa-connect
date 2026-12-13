@@ -597,6 +597,8 @@
   "slicer.presets.own": "{name} (vaše)",
   "slicer.presets.loading": "Načítání předvoleb",
   "slicer.presets.none": "K této tiskárně se nehodí žádná předvolba",
+  "slicer.presets.noSlicer": "Není nainstalovaný PrusaSlicer 2",
+  "slicer.presets.noSlicerNote": "Předvolby pocházejí z nainstalovaného PrusaSliceru 2. Správce ho nainstaluje na kartě Slicery.",
   "slicer.presets.actions.print": "Akce předvolby tisku",
   "slicer.presets.actions.filament": "Akce předvolby filamentu",
   "slicer.presets.saveAs": "Uložit jako předvolbu",

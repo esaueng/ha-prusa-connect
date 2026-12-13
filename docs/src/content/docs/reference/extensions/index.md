@@ -26,7 +26,7 @@ Each page below says what the extension adds to the app, what it needs from the 
 
 - **[Fleet stats](./fleet-stats.md)** 0.3.4. Job KPIs, a daily trend, the most printed files, a utilization heatmap and failures for the fleet, with dashboard cards.
 - **[Materials](./materials.md)** 0.2.7. A catalogue of filament materials, and the spools a person has of them.
-- **[Server slicing](./server-slicing.md)** 0.21.2. Slices 3MF projects and STL models into G-code on this server with the PrusaSlicer command line.
+- **[Server slicing](./server-slicing.md)** 0.21.3. Slices 3MF projects and STL models into G-code on this server with the PrusaSlicer command line.
 - **[3MF projects](./threemf.md)** 0.1.16. Shows a 3MF project on the page of its file, with its beds, objects and settings, and reads 3MF files for the server.
 
 <!-- end generated -->

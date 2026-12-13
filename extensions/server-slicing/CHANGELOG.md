@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.21.3 - 2026-12-13
+
+### Fixed
+
+- When no PrusaSlicer 2 is installed, the preset pickers in Print settings now say so and point to the Slicers tab. They used to say that the printer matched no preset.
+
 ## 0.21.2 - 2026-11-30
 
 ### Fixed
