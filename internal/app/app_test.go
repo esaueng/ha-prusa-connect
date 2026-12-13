@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -545,9 +547,8 @@ func (p *process) try(t *testing.T, method, path, body string) *answer {
 	return &answer{status: response.StatusCode, body: string(read), header: response.Header}
 }
 
-// handedOut holds every address freeAddr has returned in this process. The
-// system may offer a closed port again at once, to the same test asking for
-// its second listener or to a test running beside it.
+// handedOut holds every address freeAddr has returned in this process, so two
+// cores, or a core and a listener a test holds on purpose, never share a port.
 //
 //nolint:gochecknoglobals // one set for the whole test binary is the point.
 var handedOut = struct {
@@ -555,29 +556,58 @@ var handedOut = struct {
 	addrs map[string]bool
 }{addrs: map[string]bool{}}
 
-// freeAddr returns an address nothing is listening on and that no other call in
-// this process was given. The window between the close and the bind is
-// unavoidable without handing a listener down through Run, which is a seam the
-// production path has no use for.
+// testPorts is the band freeAddr draws from. It lies below the range a system
+// hands out for a listener that binds port 0: 32768 and up on Linux, 49152 and
+// up on macOS and Windows. Anything else in this binary that binds port 0, a
+// module host or an httptest server, can therefore never be given a port a
+// core has just closed, and a stopped core that still answers is a listener
+// left open. Drawn from the system's range, a port once came back to a
+// parallel test the moment a core released it, and the core was blamed.
+const (
+	testPortLow  = 20000
+	testPortHigh = 32768
+)
+
+// freeAddr returns an address in testPorts that nothing is listening on and
+// that no other call in this process was given. The start is random because
+// every package's test binary is its own process with its own handedOut. The
+// window between the close and the bind is unavoidable without handing a
+// listener down through Run, which is a seam the production path has no use
+// for.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 
 	handedOut.mu.Lock()
 	defer handedOut.mu.Unlock()
 
-	for {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
+	// One pass over the band from a random start, so every port is tried once
+	// and the failure below means none was free.
+	span := testPortHigh - testPortLow
+	first := rand.IntN(span)
 
-		addr := listener.Addr().String()
+	for offset := range span {
+		port := testPortLow + (first+offset)%span
+
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		if handedOut.addrs[addr] {
+			continue
+		}
+
+		listener, err := net.Listen("tcp", addr)
+		if err != nil {
+			continue
+		}
+
 		require.NoError(t, listener.Close())
 
-		if !handedOut.addrs[addr] {
-			handedOut.addrs[addr] = true
+		handedOut.addrs[addr] = true
 
-			return addr
-		}
+		return addr
 	}
+
+	t.Fatalf("no free port between %d and %d", testPortLow, testPortHigh)
+
+	return ""
 }
 
 func write(t *testing.T, path, content string) {
