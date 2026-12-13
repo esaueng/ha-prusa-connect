@@ -70,14 +70,16 @@ const field = async (key: string) => {
   return page.elementLocator(found);
 };
 
+/** A server whose list of the person's own presets cannot be read. */
+class FailingList extends OwnPresetServer {
+  override readonly list = () =>
+    Promise.reject(refusalOf('server-slicing/UNAVAILABLE', 503));
+}
+
 describe('the settings drawer', () => {
   it("says no PrusaSlicer 2 is installed when the person's own presets fail too", async () => {
     const remember = memory();
     remember.write('plate.drawer', 'open');
-    class FailingList extends OwnPresetServer {
-      override readonly list = () =>
-        Promise.reject(refusalOf('server-slicing/UNAVAILABLE', 503));
-    }
     const api = {
       ...recording(new FailingList()),
       presets: () => Promise.reject(refusalOf('server-slicing/NO_SLICER', 409)),
