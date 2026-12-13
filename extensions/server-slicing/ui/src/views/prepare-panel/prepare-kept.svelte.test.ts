@@ -42,6 +42,7 @@ const open = async (
   source?: string,
   read: PrepareApi['read'] = (ref) =>
     Promise.resolve(modelFile(ref.split('/').at(-1))),
+  more: Partial<PrepareApi> = {},
 ) => {
   await page.viewport(1440, 900);
   const api: PrepareApi = {
@@ -49,6 +50,7 @@ const open = async (
     ownPresets: new OwnPresetServer(),
     read,
     plates,
+    ...more,
   };
   return render(PreparePanel, {
     props: {
@@ -304,6 +306,46 @@ describe('the plate kept between visits', () => {
     await expect
       .poll(noticeNow)
       .toContain('This browser could not keep the plate');
+  });
+
+  it('shows the whole not-kept warning on a narrow screen beside a long saved path', async () => {
+    const plates = shelf();
+    let failing = false;
+    const flaky: PlateShelf = {
+      read: () => plates.read(),
+      write: (plate, meshes) =>
+        failing
+          ? Promise.reject(new Error('the disk is full'))
+          : plates.write(plate, meshes),
+    };
+    // The storage answers a path with no place to break it.
+    await open(flaky, 'local:parts/bracket.stl', undefined, {
+      save: () => Promise.resolve(`${'a'.repeat(110)}.stl`),
+    });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await page.viewport(360, 800);
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Save positioned STL' }).click();
+    await expect.poll(noticeNow).toContain('Saved the plate to');
+    failing = true;
+    await selectFirst();
+    await page.getByRole('button', { name: 'Arrange' }).click();
+    await page.getByRole('menuitem', { name: 'Add a copy' }).click();
+    await expect
+      .poll(noticeNow)
+      .toContain('This browser could not keep the plate');
+    for (const notice of document.querySelectorAll(
+      '[data-part="plate-notice"]',
+    )) {
+      const area = notice.closest('.notes')?.getBoundingClientRect();
+      const box = notice.getBoundingClientRect();
+      if (!area) throw new Error('The notice is outside the notes');
+      expect(box.left).toBeGreaterThanOrEqual(area.left - 0.5);
+      expect(box.right).toBeLessThanOrEqual(area.right + 0.5);
+    }
   });
 
   it('writes nothing over the kept plate when the shelf could not be read', async () => {

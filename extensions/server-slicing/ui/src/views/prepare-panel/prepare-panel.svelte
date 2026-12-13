@@ -1691,7 +1691,9 @@
         role="status"
         aria-live="polite"
       >
-        <div class="grid justify-items-center gap-1">
+        <div
+          class="grid max-w-full min-w-0 justify-items-center gap-1 wrap-anywhere"
+        >
           {#each shownNotes as note (note.id)}
             <p
               class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
