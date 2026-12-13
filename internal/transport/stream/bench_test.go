@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -34,10 +35,10 @@ const allocationTolerance = 10.0
 // process and noise from other goroutines only ever adds to it.
 const allocationRounds = 5
 
-// fanOutHub attaches n subscribers to one printer. The coalescing window is far
-// beyond any benchmark's runtime on purpose: the pump is rate-limited to at most
-// ten batches a second by design, so the benchmark drives the drain itself and
-// prices the work rather than the waiting.
+// fanOutHub attaches n subscribers to one printer. It asks for the longest
+// coalescing window, which Subscribe holds at MaxInterval, so the benchmark
+// drives the drain itself and prices the work rather than the waiting. A run
+// that outlasts the window meets the pumps, which drain the queues first.
 func fanOutHub(tb testing.TB, subscribers int) (*Hub, []*Subscription) {
 	tb.Helper()
 
@@ -402,23 +403,32 @@ func TestFanOutSharesOneMarshal(t *testing.T) {
 // measured is publish plus every subscriber's drain, so an encode moved inside
 // the per-subscriber loop shows up here.
 func TestFanOutAllocationsDoNotScaleWithSubscribers(t *testing.T) {
+	// Under the race detector the widest measurement runs past MaxInterval,
+	// and a pump whose window closed would empty a queue before drainAll got
+	// to it. Inside a synctest bubble the clock moves only while every
+	// goroutine in it is blocked, so no window closes while this one measures.
 	measure := func(subscribers int) float64 {
-		hub, subs := fanOutHub(t, subscribers)
-		defer hub.Close()
-
-		pub := telemetryOf(printerA, "nozzle", 215)
-
 		lowest := math.Inf(1)
 
-		for range allocationRounds {
-			lowest = min(lowest, testing.AllocsPerRun(200, func() {
-				if _, err := hub.Publish(pub); err != nil {
-					t.Fatal(err)
-				}
+		synctest.Test(t, func(t *testing.T) {
+			hub, subs := fanOutHub(t, subscribers)
+			defer hub.Close()
 
-				drainAll(t, subs)
-			}))
-		}
+			pub := telemetryOf(printerA, "nozzle", 215)
+
+			// The pumps start parked on their first wake, before any count.
+			synctest.Wait()
+
+			for range allocationRounds {
+				lowest = min(lowest, testing.AllocsPerRun(200, func() {
+					if _, err := hub.Publish(pub); err != nil {
+						t.Fatal(err)
+					}
+
+					drainAll(t, subs)
+				}))
+			}
+		})
 
 		return lowest
 	}
