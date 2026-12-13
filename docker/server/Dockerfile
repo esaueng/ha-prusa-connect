@@ -165,6 +165,11 @@ FROM builder AS buddy3d-camera-release
 ARG TARGETOS TARGETARCH
 COPY --from=buddy3d-camera-source /buddy3d-camera ./extensions/buddy3d-camera
 COPY --from=buddy3d-camera-ui /app/extensions/buddy3d-camera/ui/dist ./extensions/buddy3d-camera/ui/dist
+# The pinned extension replaces its sdk dependency with ../../sdk, this
+# checkout's sdk, so its go directive has to be at least the one sdk/go.mod
+# names, or -mod=readonly stops the build. Only the directive moves, and only
+# in this stage's copy: the dependencies stay the ones the pin locks.
+RUN go -C extensions/buddy3d-camera mod edit -go="$(sed -n 's/^go //p' sdk/go.mod)"
 RUN BINARY="/tmp/buddy3d-camera_${TARGETOS}_${TARGETARCH}" && \
     GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
     go -C extensions/buddy3d-camera build -mod=readonly -o "$BINARY" . && \
