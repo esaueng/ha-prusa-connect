@@ -16,7 +16,7 @@ codeowner: Prusa Research
 # A link is this server's connection to the server above it and to the servers
 # below it. The links page shows every instance of kind link.
 kind: link
-version: 1.0.0
+version: 1.0.1
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # The document of the routes this module serves. The host checks it at the
 # start and publishes it rebased under the mount, so a client reads it beside

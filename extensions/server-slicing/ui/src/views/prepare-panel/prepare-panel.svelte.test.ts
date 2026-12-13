@@ -963,7 +963,7 @@ describe('what the second re-check found', () => {
       });
       const checkPrintQueue = vi.fn(() => Promise.resolve(undefined));
       const enqueueJob = vi.fn(() => Promise.resolve({ waiting: 1 }));
-      const client = {} as ModuleHost['client'];
+      const client = {} as unknown as ModuleHost['client'];
       const api: PrepareApi = {
         ...prepareOn(client, {
           submitJob: () => Promise.resolve(slicedJob),

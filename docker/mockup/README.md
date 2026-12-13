@@ -32,7 +32,7 @@ Each container installs that release at its start with the shipping binary's
 own command:
 
 ```
-prusa-connect module add github.com/prusa3d/fractal-link@1.0.0 \
+prusa-connect module add github.com/prusa3d/fractal-link@1.0.1 \
     -config /etc/prusa-connect/core.yaml -from /release -approve -approve-listen \
     -settings /etc/prusa-connect/<server>.json
 ```

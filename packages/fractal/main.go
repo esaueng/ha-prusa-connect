@@ -65,7 +65,7 @@ import (
 // plugin.info. They repeat module.yaml, and the host compares the two.
 const (
 	name    = "fractal"
-	release = extension.Version("1.0.0")
+	release = extension.Version("1.0.1")
 )
 
 // openAPI describes the routes this module serves, with every path relative to

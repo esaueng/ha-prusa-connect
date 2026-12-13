@@ -18,7 +18,7 @@ SETTINGS=/etc/prusa-connect/$NODE.json
 # The module path is the one the release was built from. The host turns it into
 # the namespace of the module, so nothing here writes a namespace.
 MODULE=github.com/prusa3d/fractal-link
-VERSION=1.0.0
+VERSION=1.0.1
 
 echo "mockup: installing the Fractal module for $NODE"
 

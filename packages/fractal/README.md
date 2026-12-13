@@ -25,7 +25,7 @@ The module does two jobs on your server:
 Write the settings in a JSON file and give that file to the install:
 
 ```
-prusa-connect module add github.com/prusa3d/fractal@1.0.0 -from <release> -settings settings.json
+prusa-connect module add github.com/prusa3d/fractal@1.0.1 -from <release> -settings settings.json
 ```
 
 The first word is the module path and the version of the release, joined by
@@ -57,7 +57,7 @@ the server above and the server above shows an empty list.
 Add `-approve` to the install and your server writes that grant for you:
 
 ```
-prusa-connect module add github.com/prusa3d/fractal@1.0.0 -from <release> -settings settings.json -approve
+prusa-connect module add github.com/prusa3d/fractal@1.0.1 -from <release> -settings settings.json -approve
 ```
 
 `-approve` is you saying yes to what `module.yaml` asks for. The install
@@ -89,7 +89,7 @@ one uses three things the install asks for:
 The install of a server with a `files` block is then:
 
 ```
-prusa-connect module add github.com/prusa3d/fractal@1.0.0 -from <release> \
+prusa-connect module add github.com/prusa3d/fractal@1.0.1 -from <release> \
   -settings settings.json -approve -approve-listen
 ```
 
