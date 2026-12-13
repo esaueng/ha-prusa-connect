@@ -31,6 +31,10 @@ updates:
       - /extensions/fleet-stats/ui
       - /extensions/materials/ui
       - /extensions/materials/client
+      - /extensions/server-slicing/ui
+      - /extensions/server-slicing/client
+      - /extensions/threemf/ui
+      - /extensions/threemf/client
       - /packages/typescript/testdata/consumers/browser-vite
       - /packages/typescript/testdata/consumers/node-esm
       - /packages/typescript/testdata/consumers/svelte
