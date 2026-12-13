@@ -62,6 +62,18 @@ const open = async (
   });
 };
 
+/** Puts a file on the plate through the workspace's file picker. */
+const pick = async (container: HTMLElement, file: File): Promise<void> => {
+  const picker =
+    container.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!picker) throw new Error('The workspace drew no file picker');
+  await page.elementLocator(picker).upload(file);
+};
+
+/** The notice under the plate, as it reads now. */
+const noticeNow = (): string =>
+  document.querySelector('[data-part="plate-notice"]')?.textContent ?? '';
+
 /** Waits until the shelf holds a plate of `count` parts. */
 const kept = async (plates: PlateShelf, count: number): Promise<void> => {
   await expect
@@ -170,9 +182,98 @@ describe('the plate kept between visits', () => {
     await open(broken, 'local:parts/bracket.stl');
     await expect.element(status()).toMatchTextContent('1 part');
     await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(
-      document.querySelector('[data-part="plate-notice"]')?.textContent ?? '',
-    ).toContain('This browser could not keep the plate');
+    expect(noticeNow()).toContain('This browser could not keep the plate');
+  });
+
+  it('reads the model again when its read failed after the person added a file', async () => {
+    const plates = shelf();
+    // The person adds a file while the kept plate is still read, and then
+    // the model fails to arrive.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: PlateShelf = {
+      read: async () => {
+        await held;
+        return plates.read();
+      },
+      write: (plate, meshes) => plates.write(plate, meshes),
+    };
+    const first = await open(slow, 'local:parts/bracket.stl', () =>
+      Promise.reject(new Error('Storage is offline')),
+    );
+    await pick(first.container, modelFile('clip.stl'));
+    await expect.element(status()).toMatchTextContent('1 part');
+    release();
+    await kept(plates, 1);
+    await selectFirst();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(status()).toMatchTextContent('0 parts');
+    await kept(plates, 0);
+    await first.unmount();
+
+    await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    expect(names()).toEqual(['bracket.stl']);
+  });
+
+  it('reads the model again when the kept plate came after the person changed the plate', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await first.unmount();
+
+    // The kept plate is read only once the person added and removed a file.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: PlateShelf = {
+      read: async () => {
+        await held;
+        return plates.read();
+      },
+      write: (plate, meshes) => plates.write(plate, meshes),
+    };
+    const second = await open(slow, 'local:parts/bracket.stl');
+    await pick(second.container, modelFile('clip.stl'));
+    await expect.element(status()).toMatchTextContent('1 part');
+    await selectFirst();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(status()).toMatchTextContent('0 parts');
+    release();
+    await kept(plates, 0);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await second.unmount();
+
+    await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    expect(names()).toEqual(['bracket.stl']);
+  });
+
+  it('says the plate is not kept when a write fails after another notice', async () => {
+    const plates = shelf();
+    let failing = false;
+    const flaky: PlateShelf = {
+      read: () => plates.read(),
+      write: (plate, meshes) =>
+        failing
+          ? Promise.reject(new Error('the disk is full'))
+          : plates.write(plate, meshes),
+    };
+    await open(flaky, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    failing = true;
+    await selectFirst();
+    await page.getByRole('button', { name: 'Arrange' }).click();
+    await page.getByRole('menuitem', { name: 'Add a copy' }).click();
+    await expect.element(status()).toMatchTextContent('2 parts');
+    await expect
+      .poll(noticeNow)
+      .toContain('This browser could not keep the plate');
   });
 
   it('writes nothing over the kept plate when the shelf could not be read', async () => {
@@ -195,11 +296,7 @@ describe('the plate kept between visits', () => {
     const second = await open(flaky);
     await expect.element(status()).toMatchTextContent('0 parts');
     await expect
-      .poll(
-        () =>
-          document.querySelector('[data-part="plate-notice"]')?.textContent ??
-          '',
-      )
+      .poll(noticeNow)
       .toContain('This browser could not keep the plate');
     await new Promise((resolve) => setTimeout(resolve, 600));
     await kept(plates, 1);

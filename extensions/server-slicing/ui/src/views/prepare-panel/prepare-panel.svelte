@@ -197,7 +197,7 @@
   let top = $state(false);
   /** How many batches of files are waiting or being read. */
   let batches = $state(0);
-  let reads: Promise<void> = Promise.resolve();
+  let reads: Promise<unknown> = Promise.resolve();
   const loading = $derived(batches > 0);
   /** One line per file the last batches could not add, shown in one alert. */
   let modelFaults = $state.raw<readonly string[]>([]);
@@ -366,6 +366,7 @@
   const keeper = shelf
     ? new PlateKeeper(shelf, () => {
         unkept = true;
+        notice = { key: 'slicer.plate.notice.notKept', params: {} };
       })
     : undefined;
   /**
@@ -752,12 +753,12 @@
    * Reads files onto the plate as one batch, in the order given. A batch that
    * arrives while another is read waits for it, so every file is added. A
    * file that cannot be read is named in the faults, and the others are still
-   * added.
+   * added. It ends with how many files the batch put on the plate.
    */
   const load = (
     files: readonly (Promise<File> | File)[],
     names: readonly string[] = [],
-  ): Promise<void> => {
+  ): Promise<number> => {
     if (batches === 0) {
       modelFaults = [];
       faultsOpen = false;
@@ -798,16 +799,17 @@
       return;
     }
     if (kept && (from === undefined || kept.source === from)) {
-      plate.reopen(kept.parts);
-      sourceOpened = from !== undefined;
+      // A plate the person already changed refuses the kept one, and the
+      // model is then not on it.
+      sourceOpened = plate.reopen(kept.parts) && from !== undefined;
     } else {
       if (kept) freeParts(kept.parts);
       if (from)
         void load(
           [api.read(from, controller.signal)],
           [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
-        ).then(() => {
-          if (!closed()) sourceOpened = plate.parts.length > 0;
+        ).then((added) => {
+          if (!closed()) sourceOpened = added > 0;
         });
     }
     reopened = readable;
@@ -822,18 +824,19 @@
     names: readonly string[],
     atTolerance: number,
     batch: number,
-  ): Promise<void> => {
+  ): Promise<number> => {
+    let added = 0;
     const faults: string[] = [];
     const notes: { text: string; parts: readonly string[] }[] = [];
     for (const [at, file] of files.entries()) {
       // A batch that waited for another may start after the page closed.
-      if (closed()) return;
+      if (closed()) return added;
       let reading = true;
       let name = names[at] ?? '';
       stepUsed ||= isStep(name);
       try {
         const loaded = await file;
-        if (closed()) return;
+        if (closed()) return added;
         reading = false;
         name = loaded.name;
         stepUsed ||= isStep(loaded.name);
@@ -844,7 +847,7 @@
         });
         if (closed()) {
           for (const part of imported.parts) part.geometry.dispose();
-          return;
+          return added;
         }
         if (plate.add(imported, loaded.name)) {
           faults.push(
@@ -855,6 +858,7 @@
           );
           continue;
         }
+        added += 1;
         // The plate selects exactly the parts it has just added.
         const parts = plate.selected;
         if (loaded.name.toLowerCase().endsWith('.3mf'))
@@ -884,7 +888,7 @@
             parts,
           });
       } catch (error) {
-        if (closed()) return;
+        if (closed()) return added;
         const reason = reasonOf(error, reading, name);
         faults.push(
           name ? t('slicer.plate.fileFault', { file: name, reason }) : reason,
@@ -896,6 +900,7 @@
       ...importNotes.filter((note) => note.batch !== batch),
       ...notes.map((note) => ({ ...note, batch, id: (noteCount += 1) })),
     ];
+    return added;
   };
 
   const isStep = (name: string): boolean => /\.(?:step|stp)$/iu.test(name);
