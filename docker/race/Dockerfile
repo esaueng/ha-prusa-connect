@@ -35,7 +35,7 @@ RUN set -eux; \
 
 ENV HOME=/home/race GOMODCACHE=/go/pkg/mod GOCACHE=/home/race/.cache/go-build GOTELEMETRY=off
 # Two, the shape every race this branch lost a run to was caught at
-# (.github/workflows/nightly.yml). The go command reads the same value for its
+# (the nightly race lane). The go command reads the same value for its
 # own parallelism, so the run compiles two packages at a time and the memory
 # bound in race.yml holds.
 ENV GOMAXPROCS=2

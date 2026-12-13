@@ -98,3 +98,21 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
+
+  # The actions every workflow pins by commit. One weekly pull request moves
+  # the pins together, with the version comment beside each.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        patterns:
+          - '*'

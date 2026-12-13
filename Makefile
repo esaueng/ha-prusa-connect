@@ -962,10 +962,10 @@ workflows-check: ## (go) every workflow under .github/workflows passes actionlin
 
 # gitleaks runs through `go run`, so the network is needed the first time the
 # pinned version is fetched.
-secrets-check: ## (go) no credential in the files git tracks or would add
+secrets-check: ## (go) no credential in the files git tracks or would add, nor in the commits of RANGE=<a>..<b> when given
 	@$(REQUIRE_GO)
 	@echo "Secret gates"
-	@bash scripts/check-secrets.sh
+	@bash scripts/check-secrets.sh $(RANGE)
 
 # A target missing from .PHONY stops working as soon as a file with that name
 # exists, so this check also compares .PHONY with the targets.

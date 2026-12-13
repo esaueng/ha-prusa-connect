@@ -29,7 +29,7 @@ make -C extensions lint                   # golangci-lint over each extension
 make -C extensions shape                  # the shape alone
 ```
 
-The `Extensions` job of `.github/workflows/fork-ci.yml` runs them. On a pull
+The `Extensions` job of `.github/workflows/ci.yml` runs them. On a pull
 request it checks the extensions the change touches, or both when the change
 touches code they build against. A push to `main` checks both.
 
@@ -66,8 +66,8 @@ release adds a new version to both files.
 
 A pull request that changes what an extension ships, anything but Markdown,
 tests and its `scripts/`, has to raise that `version`.
-`scripts/check-version-bump.sh` refuses it otherwise, and Fork CI runs it on
-every pull request.
+`scripts/check-version-bump.sh` refuses it otherwise, and the `Extensions` job
+of CI runs it on every pull request it starts for.
 
 ## Packing a release
 
