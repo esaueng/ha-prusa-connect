@@ -94,21 +94,9 @@ If you enable web HTTPS, open the app's `https://` address directly.
 
 ## Pair a Buddy3D camera
 
-The app includes the Buddy3D camera extension. On a new installation, open
-**Settings > Extensions** in Prusa Connect and install **Buddy3D camera**.
-Approve TCP port `9443` so the camera can reach the app on the local network.
-
-For an existing installation, use a Home Assistant host shell with Docker
-access. Add the following entry under `core` in `/data/prusa-connect/config.yaml`
-inside the app container. If `modules_local` already exists, add the entry
-to that mapping. Keep the file owned by `prusa:prusa` with mode `0600` and
-restart the app.
-
-```yaml
-core:
-  modules_local:
-    github.com/prusa3d/buddy3d-camera: /opt/modules/buddy3d-camera
-```
+The app includes the Buddy3D camera extension. Open **Settings > Extensions**
+in Prusa Connect and install **Buddy3D camera**. Approve TCP port `9443` so
+the camera can reach the app on the local network.
 
 In the extension settings, use the Home Assistant host's LAN address as
 the address the camera dials. Keep `9443` free on that host. In the printer's
@@ -116,6 +104,21 @@ the address the camera dials. Keep `9443` free on that host. In the printer's
 pairing instructions. The camera needs firmware `3.1.7` or later and a
 FAT32 microSD card for the pairing file. The browser must be able to reach
 the camera on the network to play its WebRTC live view.
+
+## Slice on the server
+
+The app includes the Server slicing extension, which adds the **Slicing** page
+and its build plate. Open **Settings > Extensions** and install **Server
+slicing**, or update it there when an installed one is older. The extension
+carries no PrusaSlicer. Its README in `extensions/server-slicing` says how to
+give it one.
+
+## Extensions the app carries
+
+Each extension the app carries is offered from `core.modules_local` in
+`config.yaml`. When the app starts, it adds the entry of each extension it
+carries that the file does not name yet. An older installation then offers a
+new extension too. An entry the file already names keeps its value.
 
 ## Back up and update
 
