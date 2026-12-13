@@ -70,9 +70,11 @@ const pick = async (container: HTMLElement, file: File): Promise<void> => {
   await page.elementLocator(picker).upload(file);
 };
 
-/** The notice under the plate, as it reads now. */
+/** The notices under the plate, as they read now. */
 const noticeNow = (): string =>
-  document.querySelector('[data-part="plate-notice"]')?.textContent ?? '';
+  [...document.querySelectorAll('[data-part="plate-notice"]')]
+    .map((one) => one.textContent)
+    .join('\n');
 
 /** Waits until the shelf holds a plate of `count` parts. */
 const kept = async (plates: PlateShelf, count: number): Promise<void> => {
@@ -266,6 +268,34 @@ describe('the plate kept between visits', () => {
     await open(flaky, 'local:parts/bracket.stl');
     await expect.element(status()).toMatchTextContent('1 part');
     await kept(plates, 1);
+    failing = true;
+    await selectFirst();
+    await page.getByRole('button', { name: 'Arrange' }).click();
+    await page.getByRole('menuitem', { name: 'Add a copy' }).click();
+    await expect.element(status()).toMatchTextContent('2 parts');
+    await expect
+      .poll(noticeNow)
+      .toContain('This browser could not keep the plate');
+  });
+
+  it('says the plate is not kept when a write fails after the plate was saved', async () => {
+    const plates = shelf();
+    let failing = false;
+    const flaky: PlateShelf = {
+      read: () => plates.read(),
+      write: (plate, meshes) =>
+        failing
+          ? Promise.reject(new Error('the disk is full'))
+          : plates.write(plate, meshes),
+    };
+    await open(flaky, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await page
+      .getByRole('button', { name: 'More ways to finish the plate' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Save positioned STL' }).click();
+    await expect.poll(noticeNow).toContain('Saved the plate to');
     failing = true;
     await selectFirst();
     await page.getByRole('button', { name: 'Arrange' }).click();

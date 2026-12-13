@@ -366,12 +366,12 @@
   const keeper = shelf
     ? new PlateKeeper(shelf, () => {
         unkept = true;
-        notice = { key: 'slicer.plate.notice.notKept', params: {} };
       })
     : undefined;
   /**
    * The plate is not kept: the shelf could not be read or written. The page
-   * says so for as long as it is open, under any other notice.
+   * says so for as long as it is open, on a line of its own that no other
+   * notice replaces.
    */
   let unkept = $state(false);
   /**
@@ -1368,10 +1368,7 @@
   });
 
   const noticeText = $derived.by(() => {
-    const shown =
-      flow.notice ??
-      notice ??
-      (unkept ? { key: 'slicer.plate.notice.notKept', params: {} } : undefined);
+    const shown = flow.notice ?? notice;
     return shown ? t(shown.key, shown.params) : undefined;
   });
   const blocked = $derived(
@@ -1725,6 +1722,14 @@
               data-part="plate-notice"
             >
               {noticeText}
+            </p>
+          {/if}
+          {#if unkept}
+            <p
+              class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
+              data-part="plate-notice"
+            >
+              {t('slicer.plate.notice.notKept')}
             </p>
           {/if}
         </div>
