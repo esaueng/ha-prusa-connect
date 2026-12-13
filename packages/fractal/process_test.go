@@ -191,8 +191,8 @@ func TestTheReadingOfThisProcessIsWhatTheManifestSays(t *testing.T) {
 		t.Errorf("the name is %q, want fractal as in module.yaml", name)
 	}
 
-	if release != "1.0.0" {
-		t.Errorf("the version is %q, want 1.0.0 as in module.yaml", release)
+	if release != "1.0.1" {
+		t.Errorf("the version is %q, want 1.0.1 as in module.yaml", release)
 	}
 }
 

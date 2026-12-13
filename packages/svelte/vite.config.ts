@@ -29,7 +29,7 @@ export default defineConfig({
       formats: ['es'],
       fileName: (_format, name) => `${name}.js`,
     },
-    rollupOptions: {
+    rolldownOptions: {
       // The consumer's Svelte runtime, Tailwind and SDK, never a copy of them.
       // Two runtimes on one page fail with `effect_orphan` (earlier research
       // finding 25). The runtime dependencies are external for the same

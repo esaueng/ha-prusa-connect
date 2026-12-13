@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.18 - 2026-12-13
+
+### Changed
+
+- The page is linted with ESLint 10.16.0, which brings the patched cross-spawn and minimatch. What the page does is unchanged.
+
 ## 0.1.17 - 2026-12-13
 
 ### Changed

@@ -341,7 +341,7 @@
   },
   "info": {
     "title": "fractal",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "The routes packages/fractal serves. Every path is relative to the mount the host put this module under, and the host serves this document rebased under that mount. The routes read the copy this server keeps of the state of the servers and printers below it, and send one method call down the tree. The host is the only door: it decides who is calling and takes view_resource on this link before a GET and operate_resource before the POST."
   },
   "openapi": "3.1.0",
