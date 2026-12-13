@@ -1,0 +1,7 @@
+configuration:
+  handover:
+    name: Hand over to the app repository
+    description: >-
+      Copy this app's data to the share folder for ha-prusa-connect from the
+      app repository, and keep the server stopped. The new app takes the copy
+      on its first start and removes it.
