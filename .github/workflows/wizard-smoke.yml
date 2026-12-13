@@ -30,14 +30,14 @@ jobs:
       sha: ${{ steps.tested.outputs.sha }}
     steps:
       - name: Check out the code under test
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           path: src
           persist-credentials: false
 
       - name: Check out the test command
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: harness
           persist-credentials: false
@@ -51,18 +51,18 @@ jobs:
           echo "Testing \`${{ inputs.ref || github.ref_name }}\` at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: src/go.mod
           cache: false
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: src/packages/typescript/package.json
 
       - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: src/.nvmrc
           package-manager-cache: false
@@ -131,7 +131,7 @@ jobs:
           done
 
       - name: Keep the binaries and the test command
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wizard-smoke
           path: binaries
@@ -161,7 +161,7 @@ jobs:
           - { name: macOS amd64, runner: macos-15-intel, binary: prusa_connect_macos_amd64, smoke: wizard-smoke_darwin_amd64 }
     steps:
       - name: Fetch the binaries and the test command
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wizard-smoke
 
@@ -190,7 +190,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Fetch the binaries and the test command
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wizard-smoke
 
