@@ -234,6 +234,13 @@ var unboundGroups = []struct {
 			"stop-device-transfer",
 		},
 	},
+	{
+		reasonNoWire,
+		[]string{
+			"get-device-firmware",
+			"update-device-firmware",
+		},
+	},
 }
 
 // objectBinding is one of the core's schemas served as a GraphQL object type.

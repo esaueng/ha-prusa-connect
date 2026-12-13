@@ -91,6 +91,12 @@ export type ErrorCode =
   | "core.printer/DEVICE_RESIDENT"
   | "core.printer/FILE_CHANGE_REFUSED"
   | "core.printer/FILE_NAME_TAKEN"
+  | "core.printer/FIRMWARE_DOWNLOAD_FAILED"
+  | "core.printer/FIRMWARE_NOT_LANDED"
+  | "core.printer/FIRMWARE_OFFER_CHANGED"
+  | "core.printer/FIRMWARE_UPDATES_OFF"
+  | "core.printer/FIRMWARE_UPDATE_RUNNING"
+  | "core.printer/FIRMWARE_UPDATE_UNAVAILABLE"
   | "core.printer/FLASH_NOT_SENT"
   | "core.printer/GCODE_NOT_ALLOWED"
   | "core.printer/JOB_NOT_FOUND"
@@ -287,6 +293,12 @@ export const errorCodes: Readonly<Record<ErrorCode, ErrorCodeEntry>> = {
   "core.printer/DEVICE_RESIDENT": { status: 409, retryable: false, params: [], summary: "The printer runs this server, so it cannot be removed from it", action: "Keep the printer. Its record says resident: true. To stop using this server, switch it off on the printer." },
   "core.printer/FILE_CHANGE_REFUSED": { status: 409, retryable: false, params: ["path", "machine_reason", "reason"], summary: "The printer refused that change to its storage", action: "Read the machine reason this error carries. A create refused because the name is taken is answered by choosing another; a delete refused because the path names nothing is answered by listing the directory first." },
   "core.printer/FILE_NAME_TAKEN": { status: 409, retryable: false, params: ["device_id", "path", "read_only"], summary: "A file of that name is already on the printer", action: "Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name." },
+  "core.printer/FIRMWARE_DOWNLOAD_FAILED": { status: 502, retryable: true, params: ["device_id", "version"], summary: "The firmware could not be downloaded, or the file did not pass its check", action: "Nothing was installed and nothing was put on the printer. Check that this server can reach github.com and try again. A file whose length or SHA-256 is wrong is deleted." },
+  "core.printer/FIRMWARE_NOT_LANDED": { status: 409, retryable: true, params: ["device_id", "version"], summary: "The printer did not confirm the firmware file, so it was not flashed", action: "The file was sent, but the printer did not report it whole and in place, or another file replaced it before the flash. Nothing was installed. Close the file's preview on the printer's screen and update again, or flash the file from the printer." },
+  "core.printer/FIRMWARE_OFFER_CHANGED": { status: 409, retryable: true, params: ["device_id", "version"], summary: "The firmware build is no longer the one that was offered", action: "Nothing was installed. Read the offer again, check the version it names and confirm that one." },
+  "core.printer/FIRMWARE_UPDATES_OFF": { status: 409, retryable: false, params: [], summary: "Firmware updates are off on this server", action: "Turn core.firmware_updates on, or put the firmware file on the printer from the Files tab and flash it there." },
+  "core.printer/FIRMWARE_UPDATE_RUNNING": { status: 409, retryable: true, params: ["device_id"], summary: "A firmware update for this printer is already running", action: "Wait for the running update to end. The printer restarts when it is flashed." },
+  "core.printer/FIRMWARE_UPDATE_UNAVAILABLE": { status: 409, retryable: false, params: ["device_id", "reason"], summary: "No newer official firmware can be installed on this printer", action: "Read the printer's firmware offer: reason says why there is none. The printer may already run the newest build, or its build is installed by hand." },
   "core.printer/FLASH_NOT_SENT": { status: 409, retryable: true, params: ["verb", "path"], summary: "The printer did not say the firmware file's short name, so the server did not send the flash", action: "Nothing was flashed. Send the flash again once the printer answers. The message says what the printer did instead of answering." },
   "core.printer/GCODE_NOT_ALLOWED": { status: 409, retryable: false, params: ["gcode", "word", "reason", "command_id"], summary: "This server never sends that gcode word", action: "Use the verb that covers what the code does. Files are written and deleted through the file capabilities, which check the path, and firmware is not updated through this API at all. No grant lifts this refusal." },
   "core.printer/JOB_NOT_FOUND": { status: 404, retryable: false, params: ["job_id"], summary: "No print of that id is held", action: "Read the print id from a printer's jobs or its print history. A print on a printer you cannot see reads the same as one that never existed." },

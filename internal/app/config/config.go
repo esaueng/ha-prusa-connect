@@ -298,6 +298,10 @@ type Core struct {
 	// pictures of a listed folder's print files before anybody opens them,
 	// one at a time while the printer is idle.
 	DeviceThumbnailPrefetch *bool `yaml:"device_thumbnail_prefetch"`
+	// FirmwareUpdates is whether the server offers to update a printer to the
+	// newest official firmware. On, it reads the Prusa firmware releases from
+	// GitHub when a person opens a printer's firmware. Off, it contacts nobody.
+	FirmwareUpdates *bool `yaml:"firmware_updates"`
 	// MemoryLimit is the soft memory limit handed to the Go runtime at start,
 	// in bytes. Go collects garbage more often to stay under it. Zero leaves
 	// the runtime with the limit it read from GOMEMLIMIT, or with none.
@@ -712,6 +716,7 @@ func Default() Core {
 		DeviceThumbnailDiskBytes: DefaultDeviceThumbnailDiskBytes,
 		DeviceThumbnailDisk:      new(DefaultDeviceThumbnailDisk),
 		DeviceThumbnailPrefetch:  new(DefaultDeviceThumbnailPrefetch),
+		FirmwareUpdates:          new(DefaultFirmwareUpdates),
 		ShutdownTimeout:          DefaultShutdownTimeout,
 		ModulesSwitchOff: install.SwitchOff{
 			Failures: new(install.DefaultSwitchOffFailures),

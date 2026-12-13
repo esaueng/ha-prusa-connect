@@ -256,6 +256,10 @@ type Config struct {
 	// is what a connector's Arrivals registered, not anything configuration
 	// declared: a device dials in and is admitted.
 	Devices DeviceFleet
+	// Firmware finds and installs official printer firmware. Nil is a server
+	// with core.firmware_updates off: the offer answers status off and the
+	// update core.printer/FIRMWARE_UPDATES_OFF.
+	Firmware FirmwareUpdates
 	// Cameras is the configured cameras the media operations read. Nil
 	// publishes no camera path at all, which is a build with no media plane.
 	Cameras CameraFleet

@@ -22,11 +22,9 @@ var irreversibleVerbs = []string{
 	"core.command.set_hostname",
 }
 
-// The two of the four that other tests name directly.
-const (
-	flashVerb = "core.command.flash"
-	tokenVerb = "core.command.set_token"
-)
+// tokenVerb is one of the four that other tests name directly. flashVerb, the
+// other, is the production constant the firmware update sends.
+const tokenVerb = "core.command.set_token"
 
 // TestFlashingFirmwareIsAboveOperator is the owner's decision of 2026-08-27
 // where the verbs actually leave: the device plane is what every transport

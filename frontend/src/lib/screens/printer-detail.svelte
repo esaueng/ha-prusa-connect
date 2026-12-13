@@ -12,6 +12,7 @@
     DeviceCommandLog,
     DeviceCommands,
     DeviceDetail,
+    DeviceFirmware,
     DeviceHistory,
     EventTypes,
     type HistoryClass,
@@ -131,6 +132,8 @@
       afterWrite: () => fleet.readDevice(deviceId),
     }),
   );
+  // The Firmware card on the Info tab reads it when the card mounts.
+  const firmware = $derived(new DeviceFirmware(client, deviceId));
   const cameras = $derived(new Cameras(client, deviceId));
   // The declared cameras, read by the Cameras tab for each camera's type and
   // controls. After a write the listing is read until it carries every camera
@@ -966,6 +969,7 @@
     {telemetry}
     commands={port}
     material={MaterialsPositions ? materialCell : undefined}
+    {firmware}
   />
 {/snippet}
 

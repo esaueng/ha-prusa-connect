@@ -50,6 +50,17 @@ type stickSession struct {
 	// fail, when set, is the machine reason every command is taken and then
 	// fails with.
 	fail string
+	// warn, when set, is the warning a send finishes with, as a printer that
+	// staged the file reports it.
+	warn string
+	// slow delays every answer about a path, as a printer busy with another
+	// request does.
+	slow time.Duration
+	// timeless makes a file it is sent report no modification time.
+	timeless bool
+	// staged makes a file it is sent stay read-only, as the payload in the
+	// firmware's staging folder does.
+	staged bool
 }
 
 func newStickSession(serial string) *stickSession {
@@ -72,7 +83,19 @@ func newStickSession(serial string) *stickSession {
 	}
 }
 
-func (s *stickSession) List(_ context.Context, path string) (connectorapi.Listing, error) {
+func (s *stickSession) List(ctx context.Context, path string) (connectorapi.Listing, error) {
+	s.mu.Lock()
+	slow := s.slow
+	s.mu.Unlock()
+
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-ctx.Done():
+			return connectorapi.Listing{}, ctx.Err()
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -100,8 +123,15 @@ func (*stickSession) DeleteFolder(context.Context, string) error { return nil }
 
 func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 	s.mu.Lock()
-	hold := s.hold
+	hold, warn := s.hold, s.warn
 	s.mu.Unlock()
+
+	if warn != "" && up.Progress != nil {
+		defer func() {
+			size := up.Content.Size()
+			up.Progress(connectorapi.Progress{Total: size, Sent: size, Warning: warn})
+		}()
+	}
 
 	if hold != nil {
 		select {
@@ -130,9 +160,15 @@ func (s *stickSession) Send(ctx context.Context, up connectorapi.Upload) error {
 
 	s.clock++
 	s.sent = append(s.sent, up.Path)
+
+	modified := s.clock
+	if s.timeless {
+		modified = 0
+	}
+
 	s.files[up.Path] = connectorapi.File{
 		Path: up.Path, Name: filepath.Base(up.Path), DisplayName: filepath.Base(up.Path),
-		Size: up.Content.Size(), Modified: s.clock,
+		Size: up.Content.Size(), Modified: modified, ReadOnly: s.staged,
 	}
 
 	return nil

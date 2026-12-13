@@ -26,6 +26,7 @@
   import DangerZone from './danger-zone.svelte';
   import { mayAdminister, mayRemove } from './permission';
   import PrintHistory from './print-history.svelte';
+  import PrinterFirmware from './printer-firmware.svelte';
   import PrinterRename from './printer-rename.svelte';
   import PrinterTags from './printer-tags.svelte';
   import PrinterTools from './printer-tools.svelte';
@@ -44,6 +45,7 @@
     telemetry,
     commands,
     material,
+    firmware,
   }: PrinterInfoPanelProps = $props();
 
   // A caller the record says may not administer the printer is offered no
@@ -261,6 +263,11 @@
         {/if}
       </CardContent>
     </Card>
+  {/if}
+
+  <!-- The firmware the record names, and the newest official build. -->
+  {#if device !== undefined && firmware !== undefined && device.retired === undefined}
+    <PrinterFirmware {device} {firmware} {commands} />
   {/if}
 
   <!-- What the machine is fitted with, next to what it is. -->

@@ -553,6 +553,52 @@ Serves the thumbnail the printer reads out of a .gcode or .bgcode file on its ow
 
 This operation has no sample: one PNG or JPEG picture, for the same reason the camera's still image is.
 
+### `get-device-firmware` {#get-device-firmware}
+
+`GET /api/v1/devices/{device_id}/firmware`. Which firmware a printer would be updated to.
+
+Reads the official Prusa firmware releases and names the newest stable build for the printer's model, and whether it is newer than the firmware the printer reported. Only a build whose file names exactly this model, and whose SHA-256 GitHub publishes, is named. The release list is read at most once an hour. It takes what core.command.flash takes on the printer. With core.firmware_updates off it answers status off and reads nothing.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
+
+- credential: bearer token. The client method is `getDeviceFirmware`
+- request body: none
+- response `200`: OK, `application/json` (`FirmwareOffer`)
+- errors: `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-get-device-firmware}
+
+```sh
+curl "http://127.0.0.1:8080/api/v1/devices/9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93/firmware" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```ts
+await client.getDeviceFirmware({
+  path: { device_id: "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93" },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "current": "6.4.0-0",
+  "latest": {
+    "name": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+    "published_at": "2025-08-25T09:14:05Z",
+    "release_url": "https://github.com/prusa3d/Prusa-Firmware-Buddy/releases/tag/v8.0.3",
+    "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+    "size": 3647124,
+    "version": "8.0.3"
+  },
+  "model": "CoreOne",
+  "status": "available"
+}
+```
+
 ### `get-device-jobs` {#get-device-jobs}
 
 `GET /api/v1/devices/{device_id}/jobs`. The print on a device and the one before it.
@@ -2396,5 +2442,66 @@ Tells the printer to abandon the transfer and closes the record as cancelled. A 
 - errors: `400`, `401`, `403`, `404`, `409`, `422`, `500`, each a [problem document](../../error-codes.md)
 
 This operation has no sample: 204. Stopping a transfer is the whole answer, and the transfer's own record says how it ended.
+
+### `update-device-firmware` {#update-device-firmware}
+
+`POST /api/v1/devices/{device_id}/firmware`. Update a printer to the newest official firmware.
+
+Installs the build the offer named. The request repeats the version and the SHA-256 the person confirmed, and a build that changed since is refused. The server downloads the build over HTTPS from GitHub, checks its length and SHA-256, puts it at the top of the printer's USB drive and sends core.command.flash. The printer checks Prusa's signature on the file and restarts into the new firmware. Only a newer build is installed. A printer that is printing refuses the flash, and a caller that stops waiting before the file has landed flashes nothing. It takes what core.command.flash takes on the printer.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `device_id` | path | `string` | yes | The device's identity, as the listing reports it. |
+
+- credential: bearer token. The client method is `updateDeviceFirmware`
+- request body: `application/json` (`FirmwareUpdateRequest`), required
+- response `200`: OK, `application/json` (`FirmwareUpdateResult`)
+- errors: `400`, `401`, `403`, `404`, `409`, `422`, `500`, `502`, each a [problem document](../../error-codes.md)
+
+#### Sample {#sample-update-device-firmware}
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/v1/devices/9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93/firmware" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+    "version": "8.0.3"
+  }'
+```
+
+```ts
+await client.updateDeviceFirmware({
+  path: { device_id: "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93" },
+  body: {
+    sha256: "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+    version: "8.0.3",
+  },
+});
+```
+
+The server answers `200`:
+
+```json
+{
+  "flash": {
+    "command_id": "01K4C9YF3T0XN9WQ8CJ4A2M7RD",
+    "ok": true
+  },
+  "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+  "transfer": {
+    "bytes_sent": 3647124,
+    "bytes_total": 3647124,
+    "ended_at": "2025-08-26T09:15:12Z",
+    "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+    "source": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+    "started_at": "2025-08-26T09:14:05Z",
+    "state": "done",
+    "storage": "",
+    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+  },
+  "version": "8.0.3"
+}
+```
 
 <!-- end generated -->

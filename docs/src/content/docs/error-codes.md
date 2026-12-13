@@ -886,6 +886,66 @@ A file of that name is already on the printer.
 - **parameters** `device_id`, `path`, `read_only`
 - **what to do** Ask the person whether to replace the file on the printer. If they agree, send the same request again with replace set to true, which deletes the printer's file first. Otherwise send the file under another name.
 
+### `core.printer/FIRMWARE_DOWNLOAD_FAILED` {#core-printer-firmware-download-failed}
+
+The firmware could not be downloaded, or the file did not pass its check.
+
+- **status** `502`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `device_id`, `version`
+- **what to do** Nothing was installed and nothing was put on the printer. Check that this server can reach github.com and try again. A file whose length or SHA-256 is wrong is deleted.
+
+### `core.printer/FIRMWARE_NOT_LANDED` {#core-printer-firmware-not-landed}
+
+The printer did not confirm the firmware file, so it was not flashed.
+
+- **status** `409`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `device_id`, `version`
+- **what to do** The file was sent, but the printer did not report it whole and in place, or another file replaced it before the flash. Nothing was installed. Close the file's preview on the printer's screen and update again, or flash the file from the printer.
+
+### `core.printer/FIRMWARE_OFFER_CHANGED` {#core-printer-firmware-offer-changed}
+
+The firmware build is no longer the one that was offered.
+
+- **status** `409`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `device_id`, `version`
+- **what to do** Nothing was installed. Read the offer again, check the version it names and confirm that one.
+
+### `core.printer/FIRMWARE_UPDATES_OFF` {#core-printer-firmware-updates-off}
+
+Firmware updates are off on this server.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** none
+- **what to do** Turn core.firmware_updates on, or put the firmware file on the printer from the Files tab and flash it there.
+
+### `core.printer/FIRMWARE_UPDATE_RUNNING` {#core-printer-firmware-update-running}
+
+A firmware update for this printer is already running.
+
+- **status** `409`
+- **retryable** yes
+- **occurrence detail** shown
+- **parameters** `device_id`
+- **what to do** Wait for the running update to end. The printer restarts when it is flashed.
+
+### `core.printer/FIRMWARE_UPDATE_UNAVAILABLE` {#core-printer-firmware-update-unavailable}
+
+No newer official firmware can be installed on this printer.
+
+- **status** `409`
+- **retryable** no
+- **occurrence detail** shown
+- **parameters** `device_id`, `reason`
+- **what to do** Read the printer's firmware offer: reason says why there is none. The printer may already run the newest build, or its build is installed by hand.
+
 ### `core.printer/FLASH_NOT_SENT` {#core-printer-flash-not-sent}
 
 The printer did not say the firmware file's short name, so the server did not send the flash.

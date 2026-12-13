@@ -34,6 +34,12 @@ export {
   type DeviceAdministrationClient,
   type DeviceAdministrationOptions,
 } from './device-administration.svelte';
+export {
+  DeviceFirmware,
+  type DeviceFirmwareClient,
+  type FirmwareOffer,
+  type FirmwareUpdateResult,
+} from './device-firmware.svelte';
 export { DeviceCommandLog } from './device-command-log.svelte';
 export {
   type CommandLogClient,

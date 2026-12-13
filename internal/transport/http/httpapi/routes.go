@@ -183,6 +183,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 
 	registerAccess(api, cfg.Access)
 	registerDevices(api, cfg.Devices)
+	registerDeviceFirmware(api, cfg.Firmware)
 	registerCameras(api, cfg, closing)
 	registerCameraSettings(api, cfg.CameraSettings)
 	registerRegistrations(api, cfg)
