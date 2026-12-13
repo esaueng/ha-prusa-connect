@@ -37,12 +37,17 @@ const shelf = (): PlateShelf =>
   plateShelfIn(`prepare-kept-test-${crypto.randomUUID()}`, 'user:alice');
 
 /** Opens the workspace on `source`, as the page does after a reload. */
-const open = async (plates: PlateShelf, source?: string) => {
+const open = async (
+  plates: PlateShelf,
+  source?: string,
+  read: PrepareApi['read'] = (ref) =>
+    Promise.resolve(modelFile(ref.split('/').at(-1))),
+) => {
   await page.viewport(1440, 900);
   const api: PrepareApi = {
     ...testPrepare,
     ownPresets: new OwnPresetServer(),
-    read: (ref) => Promise.resolve(modelFile(ref.split('/').at(-1))),
+    read,
     plates,
   };
   return render(PreparePanel, {
@@ -133,5 +138,51 @@ describe('the plate kept between visits', () => {
 
     await open(plates);
     await expect.element(status()).toMatchTextContent('0 parts');
+  });
+
+  it('writes nothing over the kept plate when the shelf could not be read', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await first.unmount();
+
+    // The next visit fails to read the shelf once.
+    let failed = false;
+    const flaky: PlateShelf = {
+      read: () => {
+        if (failed) return plates.read();
+        failed = true;
+        return Promise.reject(new Error('the database is busy'));
+      },
+      write: (plate, meshes) => plates.write(plate, meshes),
+    };
+    const second = await open(flaky);
+    await expect.element(status()).toMatchTextContent('0 parts');
+    await expect
+      .poll(
+        () =>
+          document.querySelector('[data-part="plate-notice"]')?.textContent ??
+          '',
+      )
+      .toContain('This browser could not keep the plate');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await kept(plates, 1);
+    await second.unmount();
+  });
+
+  it('reads the model again when the page closed while it was still read', async () => {
+    const plates = shelf();
+    // The model never arrives on the first visit.
+    const first = await open(
+      plates,
+      'local:parts/bracket.stl',
+      () => new Promise<File>(() => undefined),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await first.unmount();
+
+    await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
   });
 });

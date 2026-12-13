@@ -239,11 +239,17 @@ export const readKeptPlate = (value: unknown): KeptPlate | undefined => {
     !value.parts.every(isPart)
   )
     return undefined;
-  const ids = value.parts.flatMap((part) => [
-    part.id,
-    ...part.modifiers.map((modifier) => modifier.id),
-  ]);
-  if (new Set(ids).size !== ids.length) return undefined;
+  // A part's id is its own on the plate. A modifier's is its own within its
+  // part, because a copy of a part keeps the ids of its modifiers.
+  const unique = (ids: readonly string[]): boolean =>
+    new Set(ids).size === ids.length;
+  if (
+    !unique(value.parts.map((part) => part.id)) ||
+    !value.parts.every((part) =>
+      unique(part.modifiers.map((modifier) => modifier.id)),
+    )
+  )
+    return undefined;
   return value as unknown as KeptPlate;
 };
 

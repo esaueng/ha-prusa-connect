@@ -3,7 +3,7 @@
 //
 // A change is written once the plate has been still for a moment, so a drag
 // writes once at its end. Writes run one after another, in the order they
-// were asked for. A mesh is written with the first record that names it.
+// were asked for. The shelf writes a mesh only when it does not hold it.
 import type { BufferGeometry } from 'three';
 
 import {
@@ -34,8 +34,6 @@ export class PlateKeeper {
   readonly #delay: number;
   /** The id of each mesh, the same for as long as the page holds the mesh. */
   readonly #ids = new WeakMap<BufferGeometry, string>();
-  /** The ids of the meshes the shelf holds. */
-  readonly #stored = new Set<string>();
   /** The meshes of the waiting record, by id. */
   #meshes = new Map<string, BufferGeometry>();
   #waiting: KeptPlate | undefined;
@@ -56,14 +54,13 @@ export class PlateKeeper {
     this.#delay = delay;
   }
 
-  /** The plate the shelf holds, or undefined for none or one that cannot be read. */
+  /**
+   * The plate the shelf holds, or undefined for none or for a record that is
+   * not one this page writes. A shelf that cannot be read rejects, so the page
+   * does not write over a plate it could not read.
+   */
   async reopen(): Promise<ReopenedPlate | undefined> {
-    let contents;
-    try {
-      contents = await this.#shelf.read();
-    } catch {
-      return undefined;
-    }
+    const contents = await this.#shelf.read();
     const plate = readKeptPlate(contents?.plate);
     if (!plate || !contents) return undefined;
     const meshes = new Map<string, KeptMesh>();
@@ -74,10 +71,7 @@ export class PlateKeeper {
     }
     const read = partsOfKept(plate, meshes);
     if (!read) return undefined;
-    for (const [geometry, id] of read.ids) {
-      this.#ids.set(geometry, id);
-      this.#stored.add(id);
-    }
+    for (const [geometry, id] of read.ids) this.#ids.set(geometry, id);
     return {
       parts: read.parts,
       ...(plate.source === undefined ? {} : { source: plate.source }),
@@ -123,18 +117,15 @@ export class PlateKeeper {
     plate: KeptPlate,
     meshes: ReadonlyMap<string, BufferGeometry>,
   ): Promise<void> {
-    const added = new Map<string, KeptMesh>();
-    for (const [id, geometry] of meshes)
-      if (!this.#stored.has(id)) added.set(id, keptMeshOf(geometry));
+    // A kept mesh shares the geometry's arrays, so this copies nothing. The
+    // shelf copies only the meshes it does not hold.
+    const kept = new Map<string, KeptMesh>();
+    for (const [id, geometry] of meshes) kept.set(id, keptMeshOf(geometry));
     try {
-      await this.#shelf.write(plate, added);
+      await this.#shelf.write(plate, kept);
     } catch (error) {
       if (!this.#failed) this.#fault(error);
       this.#failed = true;
-      return;
     }
-    // The shelf dropped every mesh the record does not name.
-    this.#stored.clear();
-    for (const id of meshes.keys()) this.#stored.add(id);
   }
 }

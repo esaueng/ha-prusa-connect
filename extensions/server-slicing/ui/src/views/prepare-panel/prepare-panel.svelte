@@ -370,12 +370,17 @@
     : undefined;
   /**
    * The kept plate has been read, or there was none. Until then the plate is
-   * not written, so the empty plate the page opens on never replaces it.
+   * not written, so the empty plate the page opens on never replaces it. A
+   * shelf that could not be read leaves it false, and the plate it holds stays.
    */
   let reopened = $state(false);
   $effect(() => {
     const { parts } = plate;
-    if (keeper && reopened) keeper.keep(parts, source);
+    // The model the page was opened on is named only once a part is on the
+    // plate. An empty plate written while the model is still read would
+    // otherwise say the model was opened, and the next visit would not read it.
+    if (keeper && reopened)
+      keeper.keep(parts, parts.length > 0 ? source : undefined);
   });
   /** What the paint tools are set to; it stays as it is between strokes. */
   const brush = new PaintBrush();
@@ -771,7 +776,15 @@
    * put back as it was left, with the person's changes.
    */
   const openPlate = async (from: string | undefined): Promise<void> => {
-    const kept = await keeper?.reopen();
+    let kept;
+    let readable = true;
+    try {
+      kept = await keeper?.reopen();
+    } catch {
+      readable = false;
+      if (!closed())
+        notice = { key: 'slicer.plate.notice.notKept', params: {} };
+    }
     if (closed()) {
       if (kept) freeParts(kept.parts);
       return;
@@ -786,7 +799,7 @@
           [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
         );
     }
-    reopened = true;
+    reopened = readable;
   };
 
   /**

@@ -18,10 +18,13 @@ export interface PlateShelf {
   /** The plate kept for the person and its meshes, or undefined for none. */
   read(): Promise<ShelfContents | undefined>;
   /**
-   * Writes the record and the meshes in `added`, and drops each mesh the
-   * record does not name, in one transaction.
+   * Writes the record, writes each mesh of `meshes` the shelf does not hold,
+   * and drops each mesh the record does not name, in one transaction.
+   * `meshes` holds every mesh the record names. Another tab may have dropped
+   * one since this tab wrote it, so the shelf, not the tab, decides which
+   * meshes are written.
    */
-  write(plate: KeptPlate, added: ReadonlyMap<string, KeptMesh>): Promise<void>;
+  write(plate: KeptPlate, meshes: ReadonlyMap<string, KeptMesh>): Promise<void>;
 }
 
 const PLATES = 'plates';
@@ -109,22 +112,21 @@ export const plateShelfIn = (database: string, owner: string): PlateShelf => {
       return { plate: record, meshes };
     },
 
-    async write(plate, added) {
+    async write(plate, meshes) {
       const db = await open();
       const transaction = db.transaction([PLATES, MESHES], 'readwrite');
       const ended = finished(transaction);
-      const meshes = transaction.objectStore(MESHES);
-      for (const [id, mesh] of added) meshes.put(mesh, [owner, id]);
-      transaction.objectStore(PLATES).put(plate, owner);
+      const store = transaction.objectStore(MESHES);
       const named = new Set(meshIdsOf(plate));
-      const keys = await done(meshes.getAllKeys(range));
-      for (const key of keys)
-        if (
-          Array.isArray(key) &&
-          typeof key[1] === 'string' &&
-          !named.has(key[1])
-        )
-          meshes.delete(key);
+      const held = new Set<string>();
+      for (const key of await done(store.getAllKeys(range))) {
+        if (!Array.isArray(key) || typeof key[1] !== 'string') continue;
+        if (named.has(key[1])) held.add(key[1]);
+        else store.delete(key);
+      }
+      for (const [id, mesh] of meshes)
+        if (named.has(id) && !held.has(id)) store.put(mesh, [owner, id]);
+      transaction.objectStore(PLATES).put(plate, owner);
       await ended;
     },
   };

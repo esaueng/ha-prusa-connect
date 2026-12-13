@@ -156,13 +156,16 @@ describe('the record a plate is kept as', () => {
 describe('the shelf and the keeper', () => {
   it('reads back the plate it kept, and writes each mesh once', async () => {
     const shelf = plateShelfIn(database(), 'user:alice');
-    const write = vi.spyOn(shelf, 'write');
+    // Every put of a mesh, which the meshes store keys by an array.
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    const meshPuts = () =>
+      put.mock.calls.filter(([, key]) => Array.isArray(key)).length;
     const fault = vi.fn();
     const keeper = new PlateKeeper(shelf, fault, 0);
     const plate = objectsPlate('none');
     keeper.keep(plate.parts, 'local:parts/bracket.stl');
     await keeper.flush();
-    const meshes = write.mock.calls[0]?.[1].size ?? 0;
+    const meshes = meshPuts();
     expect(meshes).toBeGreaterThan(0);
 
     const [first] = plate.parts;
@@ -171,7 +174,8 @@ describe('the shelf and the keeper', () => {
     keeper.keep(plate.parts, 'local:parts/bracket.stl');
     await keeper.flush();
     // A move writes the record and no mesh.
-    expect(write.mock.calls[1]?.[1].size).toBe(0);
+    expect(meshPuts()).toBe(meshes);
+    put.mockRestore();
 
     const again = await new PlateKeeper(shelf, fault).reopen();
     expect(again?.source).toBe('local:parts/bracket.stl');
@@ -230,19 +234,72 @@ describe('the shelf and the keeper', () => {
     expect(plateWritten?.parts[0]?.x).toBe(60);
   });
 
-  it('says once that the plate could not be kept, and reads nothing from a broken shelf', async () => {
+  it('says once that the plate could not be kept, and rejects a read of a broken shelf', async () => {
     const broken: PlateShelf = {
       read: () => Promise.reject(new Error('no IndexedDB')),
       write: () => Promise.reject(new Error('no IndexedDB')),
     };
     const fault = vi.fn();
     const keeper = new PlateKeeper(broken, fault, 0);
-    expect(await keeper.reopen()).toBeUndefined();
+    // A shelf that cannot be read is not taken for an empty one.
+    await expect(keeper.reopen()).rejects.toThrow('no IndexedDB');
     const plate = objectsPlate('none');
     keeper.keep(plate.parts);
     await keeper.flush();
     keeper.keep(plate.parts);
     await keeper.flush();
     expect(fault).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts back a copy of a part with a modifier, which keeps the modifier ids', async () => {
+    const shelf = plateShelfIn(database(), 'user:alice');
+    const keeper = new PlateKeeper(shelf, vi.fn(), 0);
+    const plate = objectsPlate('object');
+    expect(plate.copy()).toBe(1);
+    const [bracket] = plate.parts;
+    const copy = plate.parts.at(-1);
+    expect(copy?.modifiers.map((one) => one.id)).toEqual(
+      bracket?.modifiers.map((one) => one.id),
+    );
+    keeper.keep(plate.parts);
+    await keeper.flush();
+    const again = await new PlateKeeper(shelf, vi.fn()).reopen();
+    expect(again?.parts.map(shapeOf)).toEqual(plate.parts.map(shapeOf));
+  });
+
+  it('writes a mesh again that another tab dropped from the shelf', async () => {
+    const name = database();
+    const plate = objectsPlate('none');
+    const first = new PlateKeeper(plateShelfIn(name, 'user:alice'), vi.fn(), 0);
+    first.keep(plate.parts);
+    await first.flush();
+
+    // A second tab opens the same plate.
+    const second = new PlateKeeper(
+      plateShelfIn(name, 'user:alice'),
+      vi.fn(),
+      0,
+    );
+    const opened = await second.reopen();
+    if (!opened) throw new Error('the second tab read no plate');
+    const there = new Plate(() => bed);
+    there.reopen(opened.parts);
+
+    // The first tab empties the plate, which drops every mesh.
+    first.keep([]);
+    await first.flush();
+
+    // The second tab moves a part and writes its plate after it.
+    const [part] = there.parts;
+    if (!part) throw new Error('no part');
+    there.place(part.id, { x: 80, y: 60, z: 0 });
+    second.keep(there.parts);
+    await second.flush();
+
+    const last = await new PlateKeeper(
+      plateShelfIn(name, 'user:alice'),
+      vi.fn(),
+    ).reopen();
+    expect(last?.parts.map(shapeOf)).toEqual(there.parts.map(shapeOf));
   });
 });

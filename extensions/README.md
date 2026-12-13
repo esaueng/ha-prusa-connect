@@ -10,7 +10,7 @@ reader in threemf. Each one builds against the in-repo `sdk/` and the packages u
 |---|---|---|
 | `fleet-stats/` | job KPIs, a utilization heatmap and a failure breakdown read from history: a browser bundle alone. See [its README](fleet-stats/README.md) | Storybook and the web app's dev server serve its bundle on the module page |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) | the web app's stories type their materials fixtures with its client's generated types |
-| `server-slicing/` | the Slicing page and its build plate, and slicing with PrusaSlicer on the server: a Go half and a browser half. See [its README](server-slicing/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
+| `server-slicing/` | the Slicing page, which slices with PrusaSlicer on the server: a Go half and a browser half. See [its README](server-slicing/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
 | `threemf/` | the 3MF projects module, and the Go reader of 3MF projects. See [its README](threemf/README.md) | the Go half of server-slicing, through a replace in its `go.mod` |
 
 The Home Assistant app ships two extensions. `docker/server/Dockerfile` builds
