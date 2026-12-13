@@ -7,6 +7,12 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.2.8 - 2026-12-13
+
+### Changed
+
+- Built with Go 1.26.12 for GO-2026-7051 and GO-2026-7052.
+
 ## 0.2.7 - 2026-11-19
 
 ### Added
