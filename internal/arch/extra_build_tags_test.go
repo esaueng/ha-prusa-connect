@@ -1,6 +1,7 @@
 package arch_test
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -9,6 +10,14 @@ import (
 // runMake runs one make target at the repository root with one variable set,
 // and returns what it printed and whether it failed.
 func runMake(t *testing.T, target, variable string) (string, error) {
+	t.Helper()
+
+	return runMakeWith(t, nil, target, variable)
+}
+
+// runMakeWith is runMake with extra environment variables for make and the
+// commands it runs.
+func runMakeWith(t *testing.T, env []string, target, variable string) (string, error) {
 	t.Helper()
 
 	makeBinary, err := exec.LookPath("make")
@@ -22,6 +31,10 @@ func runMake(t *testing.T, target, variable string) (string, error) {
 
 	cmd := exec.Command(makeBinary, "-s", "--no-print-directory", target, variable)
 	cmd.Dir = repoRoot(t)
+
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 
 	output, runErr := cmd.CombinedOutput()
 
@@ -54,5 +67,19 @@ func TestTheMakefileAcceptsTheTagsItKnows(t *testing.T) {
 	output, err := runMake(t, "help", "EXTRA_BUILD_TAGS=observability postgres")
 	if err != nil {
 		t.Fatalf("make refused two tags it knows: %v\n%s", err, output)
+	}
+}
+
+// TestTheMakefileGuardIgnoresWhatGoPrintsOnTheWay: go run writes to standard
+// error while it succeeds, "go: downloading" lines from a cold module cache
+// among them. The guard once took any of it for a refusal, and stopped every
+// target with known tags on a runner whose cache missed. GOFLAGS=-x makes go
+// print its commands there and still succeed, which needs no download.
+func TestTheMakefileGuardIgnoresWhatGoPrintsOnTheWay(t *testing.T) {
+	t.Parallel()
+
+	output, err := runMakeWith(t, []string{"GOFLAGS=-x"}, "help", "EXTRA_BUILD_TAGS=observability postgres")
+	if err != nil {
+		t.Fatalf("make refused two tags it knows while go printed on the way: %v\n%s", err, output)
 	}
 }

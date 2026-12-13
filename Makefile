@@ -13,9 +13,11 @@ endif
 # go build accepts any word as a tag, so a misspelt extra tag would build a
 # binary without the part it names. cmd/detect-build-tags refuses such a word,
 # and it is asked here once, so every target stops before it runs. The image
-# build asks the same command.
+# build asks the same command. Its exit status decides: go run also writes to
+# standard error on the way, "go: downloading" from a cold module cache among
+# it, and that is no refusal.
 ifneq ($(strip $(EXTRA_BUILD_TAGS)),)
-EXTRA_BUILD_TAGS_REFUSAL := $(shell go run ./cmd/detect-build-tags --config "$(CONFIG_FILE)" --extra "$(EXTRA_BUILD_TAGS)" 2>&1 >/dev/null)
+EXTRA_BUILD_TAGS_REFUSAL := $(shell said=$$(go run ./cmd/detect-build-tags --config "$(CONFIG_FILE)" --extra "$(EXTRA_BUILD_TAGS)" 2>&1 >/dev/null) || printf '%s' "$${said:-cmd/detect-build-tags failed and said nothing}")
 ifneq ($(EXTRA_BUILD_TAGS_REFUSAL),)
 $(error $(EXTRA_BUILD_TAGS_REFUSAL))
 endif
