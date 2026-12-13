@@ -28,3 +28,5 @@ internal/kernel/sqlstore/postgres.go	RefusePostgres	It is what a store answers i
 internal/transport/http/httpfault/httpfault.go	CodeModuleNotServing	Same accessor convention as CodePluginMissing above. The fault is produced when a declared root mount has no module serving behind it.
 internal/transport/http/httpfault/httpfault.go	CodeCameraUnreachable	Same accessor convention as CodePluginMissing above. The fault is produced when a camera's upstream does not answer a snapshot, a stream or a WebRTC offer.
 internal/transport/http/httpfault/dashboards.go	CodeDashboardsFull	Same accessor convention as CodePluginMissing above. The fault is produced when a server already keeps 200 dashboards, which the store test reaches through dashboard.ErrFull.
+internal/transport/http/httpfault/firmware.go	CodeFirmwareUpdatesOff	Same accessor convention as CodePluginMissing above. The fault is produced when firmware updates are turned off in the config.
+internal/transport/http/httpfault/httpfault.go	CodeCameraCodecNotPlayable	Same accessor convention as CodePluginMissing above. The fault is produced when a camera streams a codec the browser cannot play.

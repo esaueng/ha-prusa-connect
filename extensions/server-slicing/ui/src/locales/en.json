@@ -598,6 +598,8 @@
   "slicer.presets.own": "{name} (yours)",
   "slicer.presets.loading": "Loading the presets",
   "slicer.presets.none": "No preset fits this printer",
+  "slicer.presets.noSlicer": "No PrusaSlicer 2 is installed",
+  "slicer.presets.noSlicerNote": "Presets come from an installed PrusaSlicer 2. An administrator installs one on the Slicers tab.",
   "slicer.presets.actions.print": "Print preset actions",
   "slicer.presets.actions.filament": "Filament preset actions",
   "slicer.presets.saveAs": "Save as preset",

@@ -12,6 +12,7 @@
   import type { PrinterPreset, Translate } from '../../api';
   import type { PresetChoice } from '../../plate/presets';
   import type { SettingSection } from '../../settings/types';
+  import { NO_SLICER } from './no-slicer';
 
   let {
     printers,
@@ -22,6 +23,7 @@
     filaments,
     filament,
     loading,
+    noSlicer,
     fault,
     t,
     actions,
@@ -40,6 +42,8 @@
     filament: string | undefined;
     /** What fits the printer preset is being read. */
     loading: boolean;
+    /** The server has no PrusaSlicer 2 to read the presets from. */
+    noSlicer: boolean;
     fault: FaultText | undefined;
     t: Translate;
     /** The actions of the print or the filament preset. */
@@ -56,11 +60,17 @@
 
   // A printer the page cannot match to one preset for certain waits for the
   // person to choose.
-  const autoText = $derived(
-    autoPrinter === undefined
+  const autoText = $derived.by(() => {
+    if (noSlicer) return t('slicer.presets.noSlicer');
+    return autoPrinter === undefined
       ? t('slicer.presets.choose')
-      : t('slicer.presets.auto', { name: nameOf(autoPrinter) }),
-  );
+      : t('slicer.presets.auto', { name: nameOf(autoPrinter) });
+  });
+
+  const emptyText = $derived.by(() => {
+    if (noSlicer) return t('slicer.presets.noSlicer');
+    return loading ? t('slicer.presets.loading') : t('slicer.presets.none');
+  });
 
   const printerItems = $derived(
     printers.map((one) => ({
@@ -98,7 +108,11 @@
         onPrinter(value);
       }}
     />
-    {#if chosenPrinter === undefined && autoPrinter !== undefined}
+    {#if noSlicer}
+      <p class="text-xs text-muted-foreground" data-part="printer-no-slicer">
+        {t('slicer.presets.noSlicerNote')}
+      </p>
+    {:else if chosenPrinter === undefined && autoPrinter !== undefined}
       <p class="text-xs text-muted-foreground" data-part="printer-auto">
         {t('slicer.presets.autoNote')}
       </p>
@@ -109,7 +123,11 @@
     {/if}
   </div>
 
-  <FaultAlert {fault} />
+  <!-- The note above says what a missing slicer means and what to do, so
+       only another fault, such as one of the person's own presets, shows. -->
+  {#if fault?.code !== NO_SLICER}
+    <FaultAlert {fault} />
+  {/if}
 
   {#each [{ section: 'print' as const, choices: prints, value: print, pick: onPrint }, { section: 'filament' as const, choices: filaments, value: filament, pick: onFilament }] as row (row.section)}
     <div class="grid gap-1">
@@ -123,9 +141,7 @@
             items={itemsOf(row.choices)}
             value={row.value}
             label={t(`slicer.presets.${row.section}`)}
-            placeholder={loading
-              ? t('slicer.presets.loading')
-              : t('slicer.presets.none')}
+            placeholder={emptyText}
             onPick={(value: string | undefined) => {
               if (value !== undefined) row.pick(value);
             }}

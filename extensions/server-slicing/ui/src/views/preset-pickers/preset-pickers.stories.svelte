@@ -29,6 +29,7 @@
       filaments: filamentChoices(fits, fits.default_print, own),
       filament: fits.default_filament,
       loading: false,
+      noSlicer: false,
       fault: undefined,
       t,
       onPrinter: () => undefined,
@@ -59,6 +60,24 @@
 <Story
   name="Failed"
   args={{
+    actions: none,
+    prints: [],
+    filaments: [],
+    print: undefined,
+    filament: undefined,
+    fault: {
+      code: 'server-slicing/INVALID',
+      title: 'The module did not accept that',
+      detail: 'the preset is not in the bundle',
+    },
+  }}
+/>
+<Story
+  name="No PrusaSlicer 2 installed"
+  args={{
+    noSlicer: true,
+    printers: [],
+    autoPrinter: undefined,
     actions: none,
     prints: [],
     filaments: [],

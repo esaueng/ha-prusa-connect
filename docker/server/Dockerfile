@@ -2,7 +2,7 @@
 
 # Go toolchain version, kept in step with the `go` directive in go.mod.
 # `scripts/check-go-version.sh` enforces it.
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.26.12
 
 # The component library and the client SDK, built once for the stages below:
 # the core's own application and the buddy3d-camera and server-slicing
@@ -80,7 +80,7 @@ RUN cd frontend && pnpm install --frozen-lockfile && pnpm run build && test -f d
 # emulator. Only `go build` is pointed at the target. `go run` builds a tool
 # for this machine and runs it here, so GOOS and GOARCH are never set for the
 # whole stage.
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie@sha256:fa340cb59ebeb1d53ac1cccfc334201d938fe5f3458003cccb767096d8e032b8 AS builder
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9 AS builder
 
 # No apt step. The image built with a C toolchain and the SQLite headers while
 # a cgo-only driver was linked. Nothing reaches that driver now, so the build is
@@ -166,6 +166,11 @@ FROM builder AS buddy3d-camera-release
 ARG TARGETOS TARGETARCH
 COPY --from=buddy3d-camera-source /buddy3d-camera ./extensions/buddy3d-camera
 COPY --from=buddy3d-camera-ui /app/extensions/buddy3d-camera/ui/dist ./extensions/buddy3d-camera/ui/dist
+# The pinned extension replaces its sdk dependency with ../../sdk, this
+# checkout's sdk, so its go directive has to be at least the one sdk/go.mod
+# names, or -mod=readonly stops the build. Only the directive moves, and only
+# in this stage's copy: the dependencies stay the ones the pin locks.
+RUN go -C extensions/buddy3d-camera mod edit -go="$(sed -n 's/^go //p' sdk/go.mod)"
 RUN BINARY="/tmp/buddy3d-camera_${TARGETOS}_${TARGETARCH}" && \
     GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
     go -C extensions/buddy3d-camera build -mod=readonly -o "$BINARY" . && \

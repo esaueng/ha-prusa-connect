@@ -56,6 +56,7 @@ of the whole run.
    | `Backend / Client packages through a registry`, `Docker / Hardened image` | `go` or `web` |
    | `Web / Client SDK and library`, `Web / Embedded binary`, `Web / Journey` | `go` or `web` |
    | `Web / Example modules`, `Web / Filament module` | `go` or `web` |
+   | `Extensions`, `Home Assistant app` | `go` or `web` |
    | `Web / Component library lint`, `Web / Component library tests` | `web` |
    | `Web / Application` | `web` |
    | `Documentation (Starlight)` | `go`, `docs`, `changes` or `removed` |

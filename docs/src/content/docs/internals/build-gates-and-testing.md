@@ -252,13 +252,25 @@ These differences stay after a full local run:
 - CI runs `scripts/check-go-version.sh --refresh`, which asks go.dev for new
   releases. The vulnerability database of `govulncheck` also changes without a
   commit. Each can fail CI while the tree is the same
-- the Extensions job of `.github/workflows/fork-ci.yml` runs the gates of
+- the Extensions job of `.github/workflows/ci.yml` runs the gates of
   the extensions under `extensions/`. On a pull request it checks an extension
   only when the change touches it or a path its gate builds, such as
   `internal/`, `cmd/`, `go.mod` and `packages/`. `make ci-local` does not run
   it. Run
   `make -C extensions check` yourself after a change to the core, `sdk/` or
   `packages/`
+- the `Home Assistant app` job of `.github/workflows/ci.yml` packages the
+  amd64 app and starts it the way the Supervisor does. It runs when the change
+  touches `go` or `web`
+- the secret scan reads the files of the tree and, in CI, every commit the
+  pull request or push added, with its message. A credential committed and
+  then deleted is still public in the history. `make secrets-check
+  RANGE=origin/main..HEAD` runs the same scan over your branch
+- `.github/workflows/commit-privacy.yml` refuses a commit that names the
+  owner's account with anything but its public name and GitHub noreply
+  address. It runs from the base branch, so a pull request cannot change it
+- `.github/workflows/dependency-review.yml` refuses a pull request that adds
+  a dependency with a known vulnerability of high or critical severity
 - on a pull request, a job runs only when the change touches one of its
   areas. `scripts/ci-areas.sh` sorts each path into `go`, `web`, `docs`,
   `changes`, `removed` or `sign_in`, and a path no rule names runs
@@ -274,8 +286,6 @@ These differences stay after a full local run:
   touches a path that reaches the sign-in, the `sign_in` area. The nightly
   run runs it too, at all three providers. `make oidc-providers-check` runs
   one provider on your machine, and `OIDC_PROVIDERS=all` runs the three
-- `.github/workflows/nightly.yml` repeats the connector, printer and scenario
-  tests under the race detector to find tests that fail only sometimes
 - the tests that open the real mDNS socket run only where `PCL_NETWORK_TESTS`
   is 1. CI sets it, and `scripts/ci-local.sh` sets it on Linux. Elsewhere they
   skip. To run them yourself, use `PCL_NETWORK_TESTS=1 go test ./internal/discovery/`

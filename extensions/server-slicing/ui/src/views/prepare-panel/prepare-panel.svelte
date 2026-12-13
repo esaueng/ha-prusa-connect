@@ -104,7 +104,7 @@
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PrintButton } from '../print-button';
   import { PresetActions } from '../preset-actions';
-  import { PresetPickers } from '../preset-pickers';
+  import { NO_SLICER, PresetPickers } from '../preset-pickers';
   import { SettingsDrawer } from '../settings-drawer';
   import { SettingsToggle } from '../settings-toggle';
   import { SimpleSettings } from '../simple-settings';
@@ -695,6 +695,12 @@
     // The changes stay on the plate when the preset did not take them.
     if (!ownRefusal) keep({ ...choices, changes: withoutSection(section) });
   };
+
+  // Why the server's presets could not be read. A fault of the person's own
+  // presets is shown before it, so a missing slicer is told apart.
+  const presetFault = $derived(
+    presetStore.listFault ?? presetStore.faultFor(printerPreset, selection),
+  );
 
   const ownFault = $derived.by(() => {
     if (ownRefusal)
@@ -1767,9 +1773,8 @@
             {filaments}
             filament={filamentId}
             loading={presetStore.loadingFor(printerPreset)}
-            fault={ownFault ??
-              presetStore.listFault ??
-              presetStore.faultFor(printerPreset, selection)}
+            noSlicer={presetFault?.code === NO_SLICER}
+            fault={ownFault ?? presetFault}
             {t}
             onPrinter={(next: string | undefined) => {
               keep({ ...choices, printer: next });

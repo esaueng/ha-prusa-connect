@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: CI
 
 on:
   # Every pull request, whatever its base, so a pull request stacked on another
@@ -96,6 +96,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         fetch-depth: 2
 
     # The log names the areas of every changed path, so a run says why each
@@ -137,6 +138,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -211,7 +213,10 @@ jobs:
         CREATED: ${{ github.event.created }}
       run: |
         STYLE_BASE=
-        if [ -n "$PR_HEAD" ]; then
+        if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          echo "a run a person starts adds no commits, so the commit gates read none"
+          RANGE="HEAD..HEAD"
+        elif [ -n "$PR_HEAD" ]; then
           if [ "$(git rev-parse -q --verify HEAD^2 || true)" != "$PR_HEAD" ]; then
             echo "::error::HEAD is not the merge of the pull request head $PR_HEAD into its target, so the commits the pull request adds cannot be told from the target's"
             exit 1
@@ -292,10 +297,13 @@ jobs:
       if: ${{ !cancelled() }}
       run: make workflows-check
 
-    # A credential can land in any file, so this step skips for no path.
+    # A credential can land in any file, so this step skips for no path. With
+    # the range it also reads the commits this event added and their messages,
+    # where a credential committed and then deleted still shows. RANGE is set
+    # only when the range step resolved one.
     - name: Run the secret scan
       if: ${{ !cancelled() }}
-      run: make secrets-check
+      run: make secrets-check RANGE="${RANGE:-}"
 
     # The tests under internal/arch read the documents, the workflows, the
     # Makefile and the code. The internal shard of the unit tests runs them
@@ -326,6 +334,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -391,6 +400,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -445,6 +455,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -546,6 +557,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -629,6 +641,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -763,6 +776,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -835,6 +849,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -902,6 +917,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1003,6 +1019,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1060,6 +1077,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       id: setup-go
@@ -1149,6 +1168,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1207,6 +1227,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1248,6 +1269,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       id: setup-go
@@ -1310,6 +1333,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1367,6 +1391,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1429,6 +1454,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1514,6 +1540,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1629,6 +1656,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1703,6 +1731,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up pnpm
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
@@ -1738,6 +1768,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up pnpm
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
@@ -1776,6 +1808,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1824,6 +1857,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1890,6 +1924,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -1949,6 +1984,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -2018,6 +2054,8 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up pnpm
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
@@ -2081,6 +2119,7 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
+        persist-credentials: false
         # a check that compares against a base needs the history to find one.
         fetch-depth: 0
 
@@ -2188,6 +2227,8 @@ jobs:
     - name: Checkout code
       if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
 
     - name: Set up Go
       if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -2236,6 +2277,147 @@ jobs:
   # internal/arch/ci_ok_test.go holds each job's `if` to the condition the
   # script below reads for it, and refuses a job that is missing from `needs`.
   # ---------------------------------------------------------------------------
+  # The first-party extensions under extensions/. They build against the sdk,
+  # the client packages and the core, so the job runs when the change touches
+  # `go` or `web`. Its plan step then picks the extensions the change reaches:
+  # every one when shared code changed, else the ones whose own directory
+  # changed. Any event other than a pull request checks every extension.
+  extensions:
+    name: Extensions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [ changes ]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: authz
+          POSTGRES_PASSWORD: authz
+          POSTGRES_DB: authz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U authz"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Choose the extensions to check
+      id: plan
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -eu
+        all=$(cd extensions && for m in */module.yaml; do dirname "$m"; done | tr '\n' ' ')
+        if [ -z "$BASE" ] || git diff --name-only "$BASE" HEAD -- sdk/ packages/svelte/ packages/typescript/ packages/standards/ \
+            internal/ cmd/ go.mod go.sum .nvmrc Makefile .golangci.yml \
+            extensions/scripts/ extensions/extension.mk extensions/Makefile | grep -q .; then
+          picked=$all
+        else
+          picked=""
+          for ext in $all; do
+            if git diff --name-only "$BASE" HEAD -- "extensions/$ext/" | grep -q .; then
+              picked="$picked $ext"
+            fi
+          done
+        fi
+        echo "extensions=$picked" >> "$GITHUB_OUTPUT"
+        echo "Checking:${picked:- nothing}"
+
+    - name: Changed extensions raised their version
+      if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: sh extensions/scripts/check-version-bump.sh "$BASE"
+
+    - name: Set up Go
+      if: ${{ !cancelled() && steps.plan.outputs.extensions != '' }}
+      id: setup-go
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - name: Restore the Go build cache
+      if: ${{ !cancelled() && steps.plan.outputs.extensions != '' }}
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-shared-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.run_id }}
+        restore-keys: go-shared-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-
+
+    - name: Set up pnpm
+      if: ${{ !cancelled() && steps.plan.outputs.extensions != '' }}
+      uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      with:
+        package_json_file: packages/typescript/package.json
+
+    - name: Set up Node.js
+      if: ${{ !cancelled() && steps.plan.outputs.extensions != '' }}
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+        cache-dependency-path: |
+          packages/typescript/pnpm-lock.yaml
+          packages/svelte/pnpm-lock.yaml
+          extensions/**/pnpm-lock.yaml
+
+    - name: Check the chosen extensions
+      if: ${{ !cancelled() && steps.plan.outputs.extensions != '' }}
+      env:
+        AUTHZ_TEST_POSTGRES_DSN: postgres://authz:authz@localhost:5432/authz?sslmode=disable
+        AUTHZ_REQUIRED_ENGINES: sqlite,postgres
+        EXTENSIONS: ${{ steps.plan.outputs.extensions }}
+      run: |
+        make -C extensions shape
+        failed=""
+        for ext in $EXTENSIONS; do
+          echo "::group::$ext"
+          make -C extensions check EXT="$ext" || failed="$failed $ext"
+          echo "::endgroup::"
+        done
+        if [ -n "$failed" ]; then
+          echo "::error::failed:$failed"
+          exit 1
+        fi
+
+  # The Home Assistant app, packaged for amd64 and started the way the
+  # Supervisor starts it. The server image it wraps is checked by
+  # `Docker / Hardened image`. home-assistant-app.yml builds and publishes
+  # both architectures from main.
+  home-assistant:
+    name: Home Assistant app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [ changes ]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true') }}
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        persist-credentials: false
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    - name: Package the app
+      run: sh scripts/package-home-assistant.sh amd64 "$RUNNER_TEMP/home-assistant"
+
+    - name: Test the app
+      run: bash scripts/check-home-assistant-app.sh "$RUNNER_TEMP/home-assistant/ha-prusa-connect-amd64.tar.gz"
+
   ci-ok:
     name: CI OK
     runs-on: ubuntu-latest
@@ -2271,6 +2453,8 @@ jobs:
       - web-journey
       - web-oidc-providers
       - docs
+      - extensions
+      - home-assistant
 
     steps:
     - name: Print the result of every job
@@ -2353,7 +2537,7 @@ jobs:
             backend-adapters) expected=$(gated go) ;;
             backend-verify) expected=$(gated go docs) ;;
             backend-client-install|docker-image|web-client) expected=$(gated go web) ;;
-            web-embedded|web-examples|web-journey) expected=$(gated go web) ;;
+            web-embedded|web-examples|web-journey|extensions|home-assistant) expected=$(gated go web) ;;
             web-client-lint|web-client-test|web-app) expected=$(gated web) ;;
             docs) expected=$(gated go docs changes removed) ;;
             *) expected=$others_run ;;

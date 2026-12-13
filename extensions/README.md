@@ -11,7 +11,7 @@ reader in threemf. Each one builds against the in-repo `sdk/` and the packages u
 | `fleet-stats/` | job KPIs, a utilization heatmap and a failure breakdown read from history: a browser bundle alone. See [its README](fleet-stats/README.md) | Storybook and the web app's dev server serve its bundle on the module page |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) | the web app's stories type their materials fixtures with its client's generated types |
 | `server-slicing/` | the Slicing page, which slices with PrusaSlicer on the server: a Go half and a browser half. See [its README](server-slicing/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
-| `threemf/` | the 3MF projects module, and the Go reader of 3MF projects. See [its README](threemf/README.md) | the Go half of server-slicing, through a replace in its `go.mod` |
+| `threemf/` | 3MF projects: a reader other modules import, file reads for the core, and the project view. See [its README](threemf/README.md) | server-slicing reads and rewrites projects with its reader |
 
 The Home Assistant app ships two extensions. `docker/server/Dockerfile` builds
 `server-slicing` from this tree. It fetches `buddy3d-camera` from
@@ -29,7 +29,7 @@ make -C extensions lint                   # golangci-lint over each extension
 make -C extensions shape                  # the shape alone
 ```
 
-The `Extensions` job of `.github/workflows/fork-ci.yml` runs them. On a pull
+The `Extensions` job of `.github/workflows/ci.yml` runs them. On a pull
 request it checks the extensions the change touches, or both when the change
 touches code they build against. A push to `main` checks both.
 
@@ -66,8 +66,8 @@ release adds a new version to both files.
 
 A pull request that changes what an extension ships, anything but Markdown,
 tests and its `scripts/`, has to raise that `version`.
-`scripts/check-version-bump.sh` refuses it otherwise, and Fork CI runs it on
-every pull request.
+`scripts/check-version-bump.sh` refuses it otherwise, and the `Extensions` job
+of CI runs it on every pull request it starts for.
 
 ## Packing a release
 

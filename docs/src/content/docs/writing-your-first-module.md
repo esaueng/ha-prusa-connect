@@ -45,7 +45,7 @@ Write `go.mod` so it requires the SDK from your checkout:
 ```go
 module github.com/acme/sample-counter
 
-go 1.26.11
+go 1.26.12
 
 require github.com/prusa3d/prusa-connect/sdk v0.0.0
 

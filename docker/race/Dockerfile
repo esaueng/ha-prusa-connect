@@ -17,10 +17,10 @@
 # context. The root .dockerignore is not used here: it drops .github, and
 # the gates under internal/arch read the workflow files.
 
-# Digest-pinned. golang:1.26.11-trixie at the time of pinning. The pin is for
+# Digest-pinned. golang:1.26.12-trixie at the time of pinning. The pin is for
 # the operating system layer only, because the Go version is read out of
 # go.mod below and the toolchain that runs is that one, whatever the tag says.
-FROM golang:1.26.11-trixie@sha256:fa340cb59ebeb1d53ac1cccfc334201d938fe5f3458003cccb767096d8e032b8
+FROM golang:1.26.12-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9
 
 # A fixed uid rather than root, so a test that escapes its sandbox holds no
 # capability, and so the two cache volumes are seeded from paths this uid owns.
@@ -35,7 +35,7 @@ RUN set -eux; \
 
 ENV HOME=/home/race GOMODCACHE=/go/pkg/mod GOCACHE=/home/race/.cache/go-build GOTELEMETRY=off
 # Two, the shape every race this branch lost a run to was caught at
-# (.github/workflows/nightly.yml). The go command reads the same value for its
+# (the nightly race lane). The go command reads the same value for its
 # own parallelism, so the run compiles two packages at a time and the memory
 # bound in race.yml holds.
 ENV GOMAXPROCS=2
