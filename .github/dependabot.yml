@@ -31,6 +31,10 @@ updates:
       - /extensions/fleet-stats/ui
       - /extensions/materials/ui
       - /extensions/materials/client
+      - /extensions/server-slicing/ui
+      - /extensions/server-slicing/client
+      - /extensions/threemf/ui
+      - /extensions/threemf/client
       - /packages/typescript/testdata/consumers/browser-vite
       - /packages/typescript/testdata/consumers/node-esm
       - /packages/typescript/testdata/consumers/svelte
@@ -92,5 +96,23 @@ updates:
           - '*'
       cve:
         applies-to: security-updates
+        patterns:
+          - '*'
+
+  # The actions every workflow pins by commit. One weekly pull request moves
+  # the pins together, with the version comment beside each.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
         patterns:
           - '*'

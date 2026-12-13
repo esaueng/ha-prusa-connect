@@ -103,6 +103,8 @@ var pathGatedJobs = map[string]gatedJob{
 	"web-journey":            {areas: []string{"go", "web"}},
 	"docs":                   {areas: []string{"go", "docs", "changes", "removed"}},
 	"web-oidc-providers":     {areas: []string{"sign_in"}, nightly: true},
+	"extensions":             {areas: []string{"go", "web"}},
+	"home-assistant":         {areas: []string{"go", "web"}},
 }
 
 // gatedCondition is the condition a job in pathGatedJobs must carry. It runs

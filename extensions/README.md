@@ -1,7 +1,8 @@
 # First-party extensions
 
-This fork keeps two of the extensions that Prusa Research ships through the
-marketplace. The web app reads both of them, so they stay with their gates.
+This fork keeps four of the extensions that Prusa Research ships through the
+marketplace. The web app reads two of them. The other two, server-slicing and
+threemf, are kept so that fixes to slicing on the server can be made here.
 Each one builds against the in-repo `sdk/` and the packages under
 `packages/`, so a change to either is tested against it before it merges.
 
@@ -9,6 +10,8 @@ Each one builds against the in-repo `sdk/` and the packages under
 |---|---|---|
 | `fleet-stats/` | job KPIs, a utilization heatmap and a failure breakdown read from history: a browser bundle alone. See [its README](fleet-stats/README.md) | Storybook and the web app's dev server serve its bundle on the module page |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) | the web app's stories type their materials fixtures with its client's generated types |
+| `server-slicing/` | slices 3MF and STL files into G-code with PrusaSlicer: a Go half and a browser half. See [its README](server-slicing/README.md) | nothing. It is released through the marketplace |
+| `threemf/` | 3MF projects: a reader other modules import, file reads for the core, and the project view. See [its README](threemf/README.md) | server-slicing reads and rewrites projects with its reader |
 
 The Home Assistant app ships one extension, `buddy3d-camera`.
 `docker/server/Dockerfile` fetches it from prusa3d/prusa-connect at a pinned
@@ -26,7 +29,7 @@ make -C extensions lint                   # golangci-lint over each extension
 make -C extensions shape                  # the shape alone
 ```
 
-The `Extensions` job of `.github/workflows/fork-ci.yml` runs them. On a pull
+The `Extensions` job of `.github/workflows/ci.yml` runs them. On a pull
 request it checks the extensions the change touches, or both when the change
 touches code they build against. A push to `main` checks both.
 
@@ -63,8 +66,8 @@ release adds a new version to both files.
 
 A pull request that changes what an extension ships, anything but Markdown,
 tests and its `scripts/`, has to raise that `version`.
-`scripts/check-version-bump.sh` refuses it otherwise, and Fork CI runs it on
-every pull request.
+`scripts/check-version-bump.sh` refuses it otherwise, and the `Extensions` job
+of CI runs it on every pull request it starts for.
 
 ## Packing a release
 
