@@ -21,8 +21,8 @@ files, place, lay flat and arrange them, choose the print settings, and
 press **Print** to slice the plate and start it on an idle printer.
 
 On a busy printer, **Add to queue** slices the plate and adds it to Print
-queue. Install and enable [Print queue](./simple-queue.md) and approve the call
-from Server slicing in **Extensions**. Your account needs permission to
+queue. Install and enable the Print queue extension from the marketplace and
+approve the call from Server slicing in **Extensions**. Your account needs permission to
 operate Print queue and the printer and to read the sliced file.
 
 A job may also name a printer, a print and a filament preset, as PrusaSlicer
