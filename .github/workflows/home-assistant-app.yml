@@ -108,3 +108,126 @@ jobs:
 
           gh release upload "$tag" ha-prusa-connect-amd64.tar.gz ha-prusa-connect-aarch64.tar.gz --clobber
           gh release edit "$tag" --draft=false --latest
+
+  # The image Home Assistant pulls for each version from the app repository
+  # (ADR-20261213-5gj). The archives are released without it, so a registry
+  # failure delays only the app repository.
+  images:
+    name: Publish the ${{ matrix.arch }} image
+    needs: package
+    if: >-
+      github.repository == 'esaueng/ha-prusa-connect' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: home-assistant-app-image-${{ matrix.arch }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ha-prusa-connect-${{ matrix.arch }}
+          path: ${{ runner.temp }}/home-assistant
+
+      - name: Push the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+          sh scripts/publish-home-assistant-image.sh "$RUNNER_TEMP/home-assistant/ha-prusa-connect-$ARCH.tar.gz"
+          docker logout ghcr.io
+
+  # The ha-app branch is the app repository Home Assistant reads. It moves to
+  # a version only once its release exists and anyone can pull both images.
+  app-repository:
+    name: Point the app repository at this version
+    needs: [ publish, images ]
+    if: >-
+      github.repository == 'esaueng/ha-prusa-connect' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: home-assistant-app-repository
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          path: source
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ha-prusa-connect-amd64
+          path: ${{ runner.temp }}/home-assistant
+
+      - name: Point the app repository at this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            echo '::notice::Main changed during this build. The next build of main moves the app repository.'
+            exit 0
+          fi
+          gh release view "ha-app-$GITHUB_SHA" --json isDraft --jq '.isDraft | not' | grep -qx true
+
+          archive="$RUNNER_TEMP/home-assistant/ha-prusa-connect-amd64.tar.gz"
+          version=$(tar -xzOf "$archive" ha-prusa-connect/config.yaml | sed -n 's/^version: "\(.*\)"$/\1/p')
+          # Home Assistant pulls without credentials, and a new package starts
+          # private on GitHub.
+          for arch in amd64 aarch64; do
+            name="esaueng/$arch-ha-prusa-connect"
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:$name:pull" | jq -r .token) || token=
+            if [ -z "$token" ] || ! curl -fsS -o /dev/null --head -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+              "https://ghcr.io/v2/$name/manifests/$version"; then
+              echo "::warning::Anyone must be able to pull ghcr.io/$name:$version. Make the package public, and the next build moves the app repository."
+              exit 0
+            fi
+          done
+
+          repository="$RUNNER_TEMP/app-repository"
+          sh source/scripts/home-assistant-repository.sh "$version" "$repository"
+          cd "$repository"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git init -q -b ha-app
+          git remote add origin "https://github.com/$GH_REPO.git"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          if git fetch -q --depth=1 origin ha-app; then
+            git reset -q --soft FETCH_HEAD
+          fi
+          git add -A
+          if git diff --cached --quiet HEAD 2>/dev/null; then
+            echo "The app repository already names version $version."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Home Assistant app $version" -m "Built from $GITHUB_SHA."
+          git push -q origin HEAD:ha-app
+          echo "The app repository names version $version."

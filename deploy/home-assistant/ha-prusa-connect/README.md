@@ -1,14 +1,19 @@
 # ha-prusa-connect
 
-Run your fork as a local app on Home Assistant OS. This app is built on Prusa
+Run your fork as an app on Home Assistant OS. This app is built on Prusa
 Connect by Prusa Research. It includes the server and web app. You can install
 optional extensions from Prusa Connect's marketplace.
 
-Download an archive from
-[GitHub Releases](https://github.com/esaueng/ha-prusa-connect/releases).
+Install it from the app repository to get each new version as an update in
+Home Assistant, or download an archive from
+[GitHub Releases](https://github.com/esaueng/ha-prusa-connect/releases) to
+run it as a local app.
 The [Home Assistant app workflow](https://github.com/esaueng/ha-prusa-connect/actions/workflows/home-assistant-app.yml)
 builds and tests `main` daily at 08:43 UTC. It publishes the current commit
-after both archives pass their tests. Each commit can have one release.
+after both archives pass their tests. Each commit can have one release. The
+same build pushes an image for each architecture to the GitHub container
+registry and moves the app repository on the `ha-app` branch to the new
+version.
 GitHub can disable the schedule after 60 days without repository activity.
 An archive's app version is the major and minor version from `VERSION`
 followed by the commit's time in UTC, such as `0.1.20261210082007` for
@@ -23,7 +28,42 @@ repository root with Docker Buildx. Use `amd64` for an Intel or AMD system.
 sh scripts/package-home-assistant.sh aarch64 /tmp/ha-prusa-connect
 ```
 
-## Install the app
+## Install from the app repository
+
+1. Go to **Settings > Apps > App store**. Open **⋮ > Repositories**, add
+   `https://github.com/esaueng/ha-prusa-connect#ha-app` and close the dialog.
+2. Select **ha-prusa-connect** in the store and install it. Home Assistant
+   pulls the image for your system.
+3. Start it and complete first-run setup as in steps 4 and 5 of
+   [install from an archive](#install-from-an-archive).
+
+Home Assistant then shows **Update** on the app when a new version is
+published. With **Auto update** on, it installs the update by itself.
+
+## Move from the local app
+
+Home Assistant treats the app from the app repository as a different app
+from the local one, with its own data folder. The local app hands its data
+over through the share folder:
+
+1. Back up the local app. Update it to an archive from a release made after
+   the app repository started, so that it has the **handover** option.
+2. On the local app's **Configuration** tab, turn on
+   **Hand over to the app repository** and save. Restart the app. Its log
+   says that it handed its data over, and its server stays stopped.
+3. Stop the local app. Install ha-prusa-connect from the app repository as
+   above and start it. It takes the handed over data only while its data
+   folder is empty, so start it for the first time after the handover.
+4. Its log says that it took over the data. Sign in with your existing
+   account and check your printers. Uninstall the local app.
+
+The copy in `/share/ha-prusa-connect` holds the app's keys and database.
+Other apps that map the share folder can read it until the new app takes it
+and removes it, so start the new app soon after the handover. If you change
+your mind, turn the option off and start the local app again. It removes
+the copy.
+
+## Install from an archive
 
 1. Download the archive for your system. Use `aarch64` on 64-bit ARM or
    `amd64` on 64-bit Intel and AMD. Find the CPU architecture under
@@ -122,6 +162,9 @@ old port mapping was blank. To keep it private, set
 `core.connectors.<name>.config.listener.addr` to `localhost:8443` in the
 server configuration before updating. Use the listener's current port
 if it differs from `8443`.
+
+The app from the app repository updates from Home Assistant. The rest of
+this section is for the local app.
 
 Back up the app before replacing its files in `local_apps`. Reload the app
 store, and Home Assistant offers **Update** for an archive with a higher

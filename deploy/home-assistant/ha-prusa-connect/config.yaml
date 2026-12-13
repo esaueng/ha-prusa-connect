@@ -18,5 +18,12 @@ ports_description:
   8443/tcp: Optional dedicated printer port
 webui: "http://[HOST]:[PORT:8080]"
 watchdog: "tcp://[HOST]:8080"
-options: {}
-schema: {}
+# The local app hands its data to the app from the app repository through
+# the share folder. run.sh explains how.
+map:
+  - type: share
+    read_only: false
+options:
+  handover: false
+schema:
+  handover: bool
