@@ -365,9 +365,21 @@
   const shelf = untrack(() => api.plates);
   const keeper = shelf
     ? new PlateKeeper(shelf, () => {
-        notice = { key: 'slicer.plate.notice.notKept', params: {} };
+        unkept = true;
       })
     : undefined;
+  /**
+   * The plate is not kept: the shelf could not be read or written. The page
+   * says so for as long as it is open, under any other notice.
+   */
+  let unkept = $state(false);
+  /**
+   * The model the page was opened on is on the plate, read now or put back
+   * with the kept plate. Only then does the kept plate name it, so a plate
+   * written while the model is still read, or after it failed, does not stop
+   * the next visit from reading it.
+   */
+  let sourceOpened = $state(false);
   /**
    * The kept plate has been read, or there was none. Until then the plate is
    * not written, so the empty plate the page opens on never replaces it. A
@@ -376,11 +388,8 @@
   let reopened = $state(false);
   $effect(() => {
     const { parts } = plate;
-    // The model the page was opened on is named only once a part is on the
-    // plate. An empty plate written while the model is still read would
-    // otherwise say the model was opened, and the next visit would not read it.
     if (keeper && reopened)
-      keeper.keep(parts, parts.length > 0 ? source : undefined);
+      keeper.keep(parts, sourceOpened ? source : undefined);
   });
   /** What the paint tools are set to; it stays as it is between strokes. */
   const brush = new PaintBrush();
@@ -782,8 +791,7 @@
       kept = await keeper?.reopen();
     } catch {
       readable = false;
-      if (!closed())
-        notice = { key: 'slicer.plate.notice.notKept', params: {} };
+      unkept = true;
     }
     if (closed()) {
       if (kept) freeParts(kept.parts);
@@ -791,13 +799,16 @@
     }
     if (kept && (from === undefined || kept.source === from)) {
       plate.reopen(kept.parts);
+      sourceOpened = from !== undefined;
     } else {
       if (kept) freeParts(kept.parts);
       if (from)
         void load(
           [api.read(from, controller.signal)],
           [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
-        );
+        ).then(() => {
+          if (!closed()) sourceOpened = plate.parts.length > 0;
+        });
     }
     reopened = readable;
   };
@@ -1352,7 +1363,10 @@
   });
 
   const noticeText = $derived.by(() => {
-    const shown = flow.notice ?? notice;
+    const shown =
+      flow.notice ??
+      notice ??
+      (unkept ? { key: 'slicer.plate.notice.notKept', params: {} } : undefined);
     return shown ? t(shown.key, shown.params) : undefined;
   });
   const blocked = $derived(

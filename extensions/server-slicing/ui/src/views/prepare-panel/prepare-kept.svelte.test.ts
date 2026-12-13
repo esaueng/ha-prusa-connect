@@ -140,6 +140,41 @@ describe('the plate kept between visits', () => {
     await expect.element(status()).toMatchTextContent('0 parts');
   });
 
+  it('keeps an emptied plate empty when the page opens on the same model again', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await selectFirst();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(status()).toMatchTextContent('0 parts');
+    await kept(plates, 0);
+    await first.unmount();
+
+    let reads = 0;
+    await open(plates, 'local:parts/bracket.stl', (ref) => {
+      reads += 1;
+      return Promise.resolve(modelFile(ref.split('/').at(-1)));
+    });
+    await expect.element(status()).toMatchTextContent('0 parts');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(reads).toBe(0);
+    await expect.element(status()).toMatchTextContent('0 parts');
+  });
+
+  it('says the plate is not kept after a model opens on a shelf it could not read', async () => {
+    const broken: PlateShelf = {
+      read: () => Promise.reject(new Error('the database is busy')),
+      write: () => Promise.reject(new Error('the database is busy')),
+    };
+    await open(broken, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(
+      document.querySelector('[data-part="plate-notice"]')?.textContent ?? '',
+    ).toContain('This browser could not keep the plate');
+  });
+
   it('writes nothing over the kept plate when the shelf could not be read', async () => {
     const plates = shelf();
     const first = await open(plates, 'local:parts/bracket.stl');
