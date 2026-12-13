@@ -20,13 +20,88 @@ import (
 const (
 	privateFileMode = 0o600
 	yamlIndent      = 2
+	appDefaultsPath = "/usr/local/share/ha-prusa-connect/server.yaml"
 )
 
 func main() {
-	if err := addRecordDatabase("config.yaml", "/usr/local/share/ha-prusa-connect/server.yaml"); err != nil {
-		fmt.Fprintln(os.Stderr, "Prepare the Home Assistant server configuration:", err)
-		os.Exit(1)
+	for _, prepare := range []func(path, defaults string) error{addRecordDatabase, addLocalModules} {
+		if err := prepare("config.yaml", appDefaultsPath); err != nil {
+			fmt.Fprintln(os.Stderr, "Prepare the Home Assistant server configuration:", err)
+			os.Exit(1)
+		}
 	}
+}
+
+// addLocalModules adds each entry of the app defaults' core.modules_local that
+// the configuration does not name, so the Extensions page of an installation
+// made before the image carried a module offers that module too. An entry the
+// configuration names keeps its value. A core or a modules_local that is not a
+// mapping is left as it is, for the server to report.
+func addLocalModules(path, defaults string) error {
+	template, err := os.ReadFile(defaults)
+	if err != nil {
+		return err
+	}
+	seed, err := readMapping(template)
+	if err != nil {
+		return err
+	}
+	offered := mappingValue(mappingValue(seed, "core"), "modules_local")
+	if offered == nil || offered.Kind != yaml.MappingNode {
+		return nil
+	}
+
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	original, err := os.ReadFile(target)
+	if err != nil {
+		return err
+	}
+	root, err := readMapping(original)
+	if err != nil {
+		return err
+	}
+
+	core, ok := childMapping(root, "core")
+	if !ok {
+		return nil
+	}
+	local, ok := childMapping(core, "modules_local")
+	if !ok {
+		return nil
+	}
+
+	added := false
+	for index := 0; index+1 < len(offered.Content); index += 2 {
+		module := offered.Content[index].Value
+		if mappingValue(local, module) != nil {
+			continue
+		}
+		local.Content = append(local.Content, yamlKey(module), offered.Content[index+1])
+		added = true
+	}
+	if !added {
+		return nil
+	}
+
+	return writeMapping(target, original, root)
+}
+
+// childMapping is the mapping under key, made empty when the key is missing or
+// null, and false when the key holds anything else.
+func childMapping(parent *yaml.Node, key string) (*yaml.Node, bool) {
+	child := mappingValue(parent, key)
+	if child == nil {
+		child = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		parent.Content = append(parent.Content, yamlKey(key), child)
+	}
+	if child.Kind == yaml.ScalarNode && child.Tag == "!!null" {
+		*child = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	}
+
+	return child, child.Kind == yaml.MappingNode
 }
 
 func addRecordDatabase(path, defaults string) error {
@@ -92,17 +167,22 @@ func addRecordDatabase(path, defaults string) error {
 	resources.Kind, resources.Tag, resources.Value = yaml.MappingNode, "!!map", ""
 	resources.Content = append(resources.Content, yamlKey("db"), db)
 
+	return writeMapping(target, original, root)
+}
+
+// writeMapping writes root over the configuration at path, read as original.
+func writeMapping(path string, original []byte, root *yaml.Node) error {
 	var output bytes.Buffer
 	encoder := yaml.NewEncoder(&output)
 	encoder.SetIndent(yamlIndent)
-	if err = encoder.Encode(root); err != nil {
+	if err := encoder.Encode(root); err != nil {
 		return err
 	}
-	if err = encoder.Close(); err != nil {
+	if err := encoder.Close(); err != nil {
 		return err
 	}
 
-	return replaceConfig(target, original, output.Bytes())
+	return replaceConfig(path, original, output.Bytes())
 }
 
 func replaceConfig(path string, original, next []byte) error {
@@ -117,7 +197,7 @@ func replaceConfig(path string, original, next []byte) error {
 		return err
 	}
 	if !bytes.Equal(current, original) {
-		return errors.New("the server configuration changed while preparing the record database")
+		return errors.New("the server configuration changed while it was prepared")
 	}
 
 	return staged.Commit()

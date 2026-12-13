@@ -44,6 +44,9 @@ chmod 0644 "$work/ha-prusa-connect/rootfs/ha-prusa-connect-config"
 buddy3d_bundle="$work/ha-prusa-connect/rootfs/opt/modules/buddy3d-camera"
 chmod -R u=rwX,go= "$buddy3d_bundle"
 chmod 0600 "$buddy3d_bundle"/buddy3d-camera_linux_*
+slicing_bundle="$work/ha-prusa-connect/rootfs/opt/modules/server-slicing"
+chmod -R u=rwX,go= "$slicing_bundle"
+chmod 0600 "$slicing_bundle"/server-slicing_linux_*
 cat > "$work/compose.yaml" <<'YAML'
 services:
   ha-prusa-connect:

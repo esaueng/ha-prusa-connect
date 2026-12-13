@@ -9,8 +9,10 @@ COPY --chmod=0755 rootfs/prusa_connect /prusa_connect
 COPY --chmod=0755 rootfs/ha-prusa-connect-config /usr/local/bin/ha-prusa-connect-config
 COPY --chmod=0644 rootfs/etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY rootfs/opt/modules/buddy3d-camera /opt/modules/buddy3d-camera
-RUN chmod -R u=rwX,go=rX /opt/modules/buddy3d-camera \
-    && chmod 0755 /opt/modules/buddy3d-camera/buddy3d-camera_linux_*
+COPY rootfs/opt/modules/server-slicing /opt/modules/server-slicing
+RUN chmod -R u=rwX,go=rX /opt/modules/buddy3d-camera /opt/modules/server-slicing \
+    && chmod 0755 /opt/modules/buddy3d-camera/buddy3d-camera_linux_* \
+        /opt/modules/server-slicing/server-slicing_linux_*
 COPY --chmod=0644 server.yaml /usr/local/share/ha-prusa-connect/server.yaml
 COPY --chmod=0755 run.sh /usr/local/bin/ha-prusa-connect
 

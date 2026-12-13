@@ -101,6 +101,79 @@ func TestUpgradeKeepsAnOperatorDatabase(t *testing.T) {
 	}
 }
 
+func TestUpgradeOffersEveryModuleTheImageCarries(t *testing.T) {
+	t.Parallel()
+
+	// An installation made when the image carried the camera extension alone.
+	path := writeConfig(t, `# Modules this server offers.
+core:
+  modules_local:
+    github.com/prusa3d/buddy3d-camera: /opt/modules/buddy3d-camera
+  discovery:
+    enabled: false
+`)
+	require.NoError(t, addLocalModules(path, appDefaults))
+	updated, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Contains(t, string(updated), "# Modules this server offers.")
+
+	core, err := config.Load(path)
+	require.NoError(t, err)
+	require.NoError(t, core.Validate())
+	require.Equal(t, map[string]string{
+		"github.com/prusa3d/buddy3d-camera": "/opt/modules/buddy3d-camera",
+		"github.com/prusa3d/server-slicing": "/opt/modules/server-slicing",
+	}, core.ModulesLocal)
+	require.NotNil(t, core.Discovery.Enabled)
+	require.False(t, *core.Discovery.Enabled)
+
+	require.NoError(t, addLocalModules(path, appDefaults))
+	same, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, updated, same)
+}
+
+func TestUpgradeKeepsAModuleTheOperatorPointedElsewhere(t *testing.T) {
+	t.Parallel()
+
+	path := writeConfig(t, `core:
+  modules_local:
+    github.com/prusa3d/server-slicing: /data/my-slicer
+`)
+	require.NoError(t, addLocalModules(path, appDefaults))
+	core, err := config.Load(path)
+	require.NoError(t, err)
+	require.Equal(t, "/data/my-slicer", core.ModulesLocal["github.com/prusa3d/server-slicing"])
+	require.Equal(t, "/opt/modules/buddy3d-camera", core.ModulesLocal["github.com/prusa3d/buddy3d-camera"])
+}
+
+func TestUpgradeAddsTheModulesToAConfigurationWithoutThem(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"resources: {}\n",
+		"core:\n  site: workshop\n",
+		"core:\n  modules_local:\n",
+	} {
+		path := writeConfig(t, content)
+		require.NoError(t, addLocalModules(path, appDefaults))
+		core, err := config.Load(path)
+		require.NoError(t, err, content)
+		require.Len(t, core.ModulesLocal, 2, content)
+	}
+}
+
+func TestUpgradeLeavesAModulesEntryThatIsNotAMapping(t *testing.T) {
+	t.Parallel()
+
+	content := "core:\n  modules_local: /opt/modules\n"
+	path := writeConfig(t, content)
+	require.NoError(t, addLocalModules(path, appDefaults))
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, content, string(after))
+}
+
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 
