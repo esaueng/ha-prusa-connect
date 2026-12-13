@@ -2,10 +2,12 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
   import type { Device } from '../../../domain';
-  import { dashboardContextOver, fakeCore } from '../fixtures';
+  import { CameraFrames } from '../cameras.svelte';
+  import { dashboardContextOver, fakeCore, heldCameras } from '../fixtures';
   import { fakeDevice } from '../../../test/fakes';
   import TileStory from '../tile-story.svelte';
   import CameraTile from './camera-tile.svelte';
+  import CameraWallTile from './camera-wall-tile.svelte';
   import ClockTile from './clock-tile.svelte';
   import FinishingTile from './finishing-tile.svelte';
   import IssuesTile from './issues-tile.svelte';
@@ -95,6 +97,12 @@
   ]);
 
   const fleet = contextOf(FLEET);
+  // Every printer has a camera. The MK3S one sends nothing now, and the MINI
+  // one streams H.264 and keeps no stills.
+  const watched = {
+    ...fleet,
+    cameras: new CameraFrames(heldCameras(FLEET, ['mk3'], ['mini'])),
+  };
   const noPrinters = contextOf([]);
   const allIdle = contextOf(FLEET.filter((device) => device.id === 'mk4'));
 </script>
@@ -170,6 +178,24 @@
 
 <Story name="Camera Not Chosen" asChild>
   <TileStory context={fleet} tile={CameraTile} type="camera" />
+</Story>
+
+<Story name="Camera Wall" asChild>
+  <TileStory context={watched} tile={CameraWallTile} type="cameras" />
+</Story>
+
+<Story name="Camera Wall Tagged" asChild>
+  <TileStory
+    context={watched}
+    tile={CameraWallTile}
+    type="cameras"
+    title="Workshop cameras"
+    config={{ tag: 'workshop', interval: 30 }}
+  />
+</Story>
+
+<Story name="Camera Wall Empty" asChild>
+  <TileStory context={fleet} tile={CameraWallTile} type="cameras" />
 </Story>
 
 <Story name="Note" asChild>

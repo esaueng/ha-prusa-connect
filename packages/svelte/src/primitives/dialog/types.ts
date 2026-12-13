@@ -26,6 +26,13 @@ export type DialogContentProps = DialogPrimitive.ContentProps & {
    * drawn outside it.
    */
   size?: DialogSize;
+  /**
+   * The element the panel is drawn in, the end of the body when absent. A
+   * panel opened inside a native modal `<dialog>`, such as the dashboard's
+   * wall view, is drawn in it: the rest of the page is inert under a modal,
+   * and a panel at the end of the body would be drawn behind it.
+   */
+  portalTo?: HTMLElement | undefined;
 };
 
 export type DialogHeaderProps = HTMLAttributes<HTMLDivElement>;

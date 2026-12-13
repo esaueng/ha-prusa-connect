@@ -115,6 +115,12 @@ export const cameraSettings = (settings: CardSettings) => ({
   camera: settings.camera as string,
 });
 
+export const cameraWallSettings = (settings: CardSettings) => ({
+  ...selectionOf(settings),
+  /** Seconds between two rounds of pictures. */
+  interval: settings.interval as number,
+});
+
 export const noteSettings = (settings: CardSettings) => ({
   text: settings.text as string,
   size: settings.size as NoteSize,

@@ -207,6 +207,26 @@ export const CORE_CARDS: readonly CardDeclaration[] = [
     ],
   },
   {
+    id: 'cameras',
+    title: 'dashboard.kind.cameras.name',
+    description: 'dashboard.kind.cameras.about',
+    size: { w: 12, h: 8 },
+    least: { w: 3, h: 3 },
+    settings: [
+      devices,
+      tag,
+      {
+        key: 'interval',
+        kind: 'number',
+        label: 'dashboard.settings.interval',
+        min: 5,
+        max: 300,
+        step: 5,
+        default: 15,
+      },
+    ],
+  },
+  {
     id: 'note',
     title: 'dashboard.kind.note.name',
     description: 'dashboard.kind.note.about',

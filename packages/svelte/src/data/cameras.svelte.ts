@@ -196,6 +196,20 @@ export class Cameras {
     return camera.snapshot ? this.snapshotUrl(camera.name) : undefined;
   }
 
+  /**
+   * The address of a camera's still frame at a moment the caller chose, or
+   * undefined for a camera that keeps no still. A card that asks at its own
+   * pace, or a person who asks for a new frame now, passes the time of the
+   * request in milliseconds. That is far above any tick and never negative,
+   * so it never repeats an address the store's own tick or a camera's
+   * announced frame made, and the browser asks the server again.
+   */
+  stillAt(camera: Camera, at: number): string | undefined {
+    return camera.snapshot
+      ? snapshotUrl(this.#client, camera.name, at)
+      : undefined;
+  }
+
   /** The address a push camera sends its pictures to. */
   pushUrl(camera: string): string {
     return pushUrl(this.#client, camera);

@@ -6,6 +6,7 @@
 // answers the way the routes do (ADR-20261008-sww rules 1 to 11).
 import type { Device, ReadonlyFleet } from '../../domain';
 import {
+  type Camera,
   type Dashboard,
   type DashboardDraftBody,
   DashboardEditor,
@@ -187,8 +188,49 @@ const NO_CAMERAS: CameraStore = {
   load: () => Promise.resolve(),
   listen: () => () => undefined,
   stillUrl: () => '',
+  stillAt: () => '',
   streamUrl: () => '',
   watch: () => Promise.resolve(''),
+};
+
+/**
+ * A drawn picture of a camera, with the moment it was asked for written on
+ * it, so a story shows each new frame and needs no camera.
+ */
+export const drawnFrame = (camera: string, at: number): string =>
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#1b1b1b"/><polygon points="40,160 280,160 250,112 70,112" fill="#2c2c2c"/><rect x="138" y="${String(130 - (at % 7) * 3)}" width="44" height="${String(30 + (at % 7) * 3)}" fill="#fa6831"/><text x="12" y="24" fill="#fff" font-family="sans-serif" font-size="14">${camera}</text><text x="12" y="170" fill="#bbb" font-family="monospace" font-size="11">${String(at)}</text></svg>`,
+  );
+
+/**
+ * A camera store that holds one camera per printer and reads nothing. A
+ * printer named in `silent` has a camera that sends no pictures, and one named
+ * in `streamOnly` keeps no stills.
+ */
+export const heldCameras = (
+  devices: readonly Device[],
+  silent: readonly string[] = [],
+  streamOnly: readonly string[] = [],
+): CameraStore => {
+  const items: Camera[] = devices.map((device) => ({
+    name: `${device.id}-cam`,
+    type: 'generic',
+    device_id: device.id,
+    formats: ['jpeg'],
+    serving: !silent.includes(device.id),
+    snapshot: !streamOnly.includes(device.id),
+    stream: false,
+    watch: streamOnly.includes(device.id),
+  }));
+
+  return {
+    ...NO_CAMERAS,
+    items,
+    stillUrl: (camera) => drawnFrame(camera.name, 0),
+    stillAt: (camera, at) =>
+      camera.snapshot ? drawnFrame(camera.name, at) : undefined,
+  };
 };
 
 /** A telemetry client whose stream never says anything. */

@@ -76,7 +76,8 @@
     border-inline-start-color: var(--state-fault-edge);
   }
 
-  .template-picture > [data-kind='camera'] {
+  .template-picture > [data-kind='camera'],
+  .template-picture > [data-kind='cameras'] {
     border-inline-start-color: var(--state-quiet-edge);
   }
 </style>

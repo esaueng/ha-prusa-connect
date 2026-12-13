@@ -26,6 +26,7 @@
     class: className,
     showCloseButton = true,
     size = 'md',
+    portalTo,
     children,
     ...rest
   }: DialogContentProps = $props();
@@ -35,7 +36,7 @@
   const closeText = $derived(t('primitives.close'));
 </script>
 
-<DialogPortal>
+<DialogPortal to={portalTo ?? 'body'}>
   <DialogOverlay />
   <DialogPrimitive.Content
     bind:ref

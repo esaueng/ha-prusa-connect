@@ -22,6 +22,7 @@
     farm: 'dashboard.template.farm.name',
     printer: 'dashboard.template.printer.name',
     wall: 'dashboard.template.wall.name',
+    cameras: 'dashboard.template.cameras.name',
   };
 
   const ABOUT_KEY: Readonly<Record<DashboardTemplate, string>> = {
@@ -29,6 +30,7 @@
     farm: 'dashboard.template.farm.about',
     printer: 'dashboard.template.printer.about',
     wall: 'dashboard.template.wall.about',
+    cameras: 'dashboard.template.cameras.about',
   };
 
   const picked = (next: string): void => {
