@@ -11,7 +11,7 @@
 
 <div align="center">
 
-[![CI](https://github.com/prusa3d/prusa-connect/actions/workflows/ci.yml/badge.svg)](https://github.com/prusa3d/prusa-connect/actions/workflows/ci.yml)
+[![CI](https://github.com/esaueng/ha-prusa-connect/actions/workflows/fork-ci.yml/badge.svg)](https://github.com/esaueng/ha-prusa-connect/actions/workflows/fork-ci.yml)
 [![Release](https://img.shields.io/github/v/release/prusa3d/prusa-connect?include_prereleases&label=release)](https://github.com/prusa3d/prusa-connect/releases)
 [![Go](https://img.shields.io/github/go-mod/go-version/prusa3d/prusa-connect?label=go)](go.mod)
 [![Licence](https://img.shields.io/badge/licence-OCL%20v1.1%20%2B%20Micro%20%2B%20NoSaaS%20%2B%20SWAtt-orange)](LICENSE)
@@ -224,7 +224,7 @@ Where to find things:
 ## Contributing
 
 Bug reports and pull requests are welcome. For a larger change, open an
-[issue](https://github.com/prusa3d/prusa-connect/issues) first, so we can agree
+[issue](https://github.com/esaueng/ha-prusa-connect/issues) first, so we can agree
 on the approach before you write the code.
 
 Every author of a pull request signs the

@@ -12,7 +12,7 @@ The project is a small core that stays the same everywhere, with everything that
 | [docs/src/content/docs/internals/](docs/src/content/docs/internals/the-application-core.md) | the core file by file, with the diagrams: how a printer message reaches a browser, and how a command reaches a printer |
 | [docs/map.md](docs/map.md) | where everything is and who reads which document |
 | [docs/decisions/](docs/decisions/) | ADRs, one file per decision. Each states rules, never history |
-| [GitHub issues](https://github.com/prusa3d/prusa-connect/issues) | follow-up work and known debt |
+| [GitHub issues](https://github.com/esaueng/ha-prusa-connect/issues) | follow-up work and known debt |
 
 The sources of truth are the code, the ADRs and the GitHub issues. There is no research folder and no backlog. A developer's word outranks an ADR. Build what a record says. If the code shows a decision was wrong, say so with evidence and write a new ADR that supersedes or amends it.
 
