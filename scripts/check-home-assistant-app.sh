@@ -6,7 +6,7 @@ archive=${1:?Usage: $0 <app archive>}
 work=$(mktemp -d)
 project=ha-prusa-connect-check-$$
 compose() {
-  docker compose --project-name "$project" --file "$work/compose.yaml" "$@"
+  COMPOSE_PROFILES=handover docker compose --project-name "$project" --file "$work/compose.yaml" "$@"
 }
 cleanup() {
   if [ "$?" -ne 0 ]; then
@@ -53,13 +53,28 @@ services:
       - "127.0.0.1::8080"
     volumes:
       - home-assistant-data:/data
+      - home-assistant-share:/share
+  # The same app installed from the app repository: a new app to Home
+  # Assistant, with a /data of its own and the same share folder.
+  ha-prusa-connect-new:
+    build: ./ha-prusa-connect
+    init: true
+    profiles: [handover]
+    ports:
+      - "127.0.0.1::8080"
+    volumes:
+      - home-assistant-new-data:/data
+      - home-assistant-share:/share
 volumes:
   home-assistant-data:
+  home-assistant-new-data:
+  home-assistant-share:
 YAML
 
+service=ha-prusa-connect
 start_app() {
-  compose up -d "$@" >&2
-  address=$(compose port ha-prusa-connect 8080)
+  compose up -d "$@" "$service" >&2
+  address=$(compose port "$service" 8080)
   origin=http://$address
 }
 
@@ -148,7 +163,7 @@ check_buddy3d() {
   test -s "$work/buddy3d.js"
   curl -fsS -b "$work/cookies" "$origin/api/v1/camera-types" |
     jq -e --arg type "$buddy3d_namespace/buddy3d" 'any(.items[]; .type == $type)' >/dev/null
-  compose exec -T ha-prusa-connect bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9443'
+  compose exec -T "$service" bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9443'
 }
 check_buddy3d
 
@@ -214,3 +229,81 @@ curl -s --http1.1 --max-time 3 -D "$work/websocket-headers" -o /dev/null \
   -H "Token: $token" "$origin/p/ws" || true
 grep -Eq '^HTTP/1\.1 101([[:space:]]|$)' "$work/websocket-headers"
 echo "Administrator, uploaded file, printer registration, and module settings survived container replacement."
+
+# The local app hands its data over through the share folder, and keeps its
+# server down so the copy stays whole.
+compose exec -T ha-prusa-connect sh -ec 'printf "{\"handover\": true}\n" > /data/options.json'
+start_app --force-recreate
+for _ in $(seq 1 30); do
+  if compose exec -T ha-prusa-connect test -e /share/ha-prusa-connect/handover/config.yaml 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+compose exec -T ha-prusa-connect test -e /share/ha-prusa-connect/handover/config.yaml
+compose exec -T ha-prusa-connect test -e /data/handed-over
+if compose exec -T ha-prusa-connect sh -ec 'grep -qx prusa_connect /proc/[0-9]*/comm' 2>/dev/null; then
+  echo 'The local app ran its server after handing its data over.' >&2
+  exit 1
+fi
+# A restart of the old app does not copy the keys to the share folder again.
+compose exec -T ha-prusa-connect rm -rf /share/ha-prusa-connect/handover
+start_app --force-recreate
+sleep 3
+if compose exec -T ha-prusa-connect test -e /share/ha-prusa-connect/handover; then
+  echo 'The local app handed its data over a second time.' >&2
+  exit 1
+fi
+# Turning the option off takes the copy back and starts the server again.
+compose exec -T ha-prusa-connect sh -ec '
+  mkdir -p /share/ha-prusa-connect/handover
+  touch /share/ha-prusa-connect/handover/config.yaml
+  printf "{\"handover\": false}\n" > /data/options.json
+'
+start_app --force-recreate
+wait_for_setup 'done'
+if compose exec -T ha-prusa-connect test -e /share/ha-prusa-connect/handover; then
+  echo 'The local app left its handed over keys in the share folder after the option was turned off.' >&2
+  exit 1
+fi
+compose exec -T ha-prusa-connect sh -ec 'printf "{\"handover\": true}\n" > /data/options.json'
+start_app --force-recreate
+for _ in $(seq 1 30); do
+  if compose exec -T ha-prusa-connect test -e /share/ha-prusa-connect/handover/config.yaml 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+compose stop ha-prusa-connect >&2
+
+# An app whose data folder holds anything keeps it, and the copy waits.
+# shellcheck disable=SC2016 # Expand inside the container.
+compose run --rm --no-deps -T --entrypoint sh ha-prusa-connect-new -ec '
+  mkdir -p /data/prusa-connect
+  touch /data/prusa-connect/keep-me
+  status=0
+  timeout 5 /usr/local/bin/ha-prusa-connect || status=$?
+  test "$status" -eq 124
+  test -e /data/prusa-connect/config.yaml
+  test -e /data/prusa-connect/keep-me
+  test -e /share/ha-prusa-connect/handover/config.yaml
+  rm -rf /data/prusa-connect
+' >&2
+
+# The new app takes the data on its first start and removes the copy.
+service=ha-prusa-connect-new
+start_app --build
+wait_for_setup 'done'
+sign_in
+wait_for_record_store
+check_buddy3d
+curl -fsS -b "$work/cookies" "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
+curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
+  "$origin/api/v1/storages/local/content?path=sample.gcode" -o "$work/moved.gcode"
+cmp "$work/sample.gcode" "$work/moved.gcode"
+if compose exec -T "$service" test -e /share/ha-prusa-connect/handover; then
+  echo 'The new app left the handed over keys in the share folder.' >&2
+  exit 1
+fi
+echo "The app from the app repository took over the local app's administrator, files and module settings."

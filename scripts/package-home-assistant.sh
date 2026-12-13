@@ -23,6 +23,7 @@ app_source=deploy/home-assistant/$app
 package=$staging/$app
 mkdir "$package"
 cp "$app_source/Dockerfile" "$app_source/README.md" "$app_source/run.sh" "$app_source/server.yaml" LICENSE "$package/"
+cp -R "$app_source/translations" "$package/"
 # Home Assistant offers an update only for a version newer than the installed
 # one, and Supervisor rebuilds an app only while the two versions match. So the
 # version orders the builds by commit time: the major and minor parts of
