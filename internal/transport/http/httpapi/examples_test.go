@@ -397,6 +397,7 @@ func exampleConfig(fleet DeviceFleet, resources ResourceStore, presets GCodePres
 		Readiness:   &fakeReadiness{report: readyReport()},
 		Diagnostics: exampleBundle{},
 		Devices:     fleet,
+		Firmware:    exampleFirmware{},
 		Cameras:     exampleCameras{},
 
 		CameraSettings: &stubCameraSettings{},
@@ -404,6 +405,32 @@ func exampleConfig(fleet DeviceFleet, resources ResourceStore, presets GCodePres
 		Events:         noEvents{},
 		Maintenance:    exampleMaintenance{},
 	}
+}
+
+// exampleFirmware answers the firmware routes with their published samples,
+// for the example printer only.
+type exampleFirmware struct{}
+
+func (exampleFirmware) FirmwareOffer(_ context.Context, _ string, id string) (FirmwareOffer, error) {
+	if id != examplePrinterID {
+		return FirmwareOffer{}, noSuchPrinter(id)
+	}
+
+	offer, _ := operationExamples()["get-device-firmware"].Response.(FirmwareOffer)
+
+	return offer, nil
+}
+
+func (exampleFirmware) UpdateFirmware(
+	_ context.Context, _ string, id string, _ FirmwareUpdateRequest,
+) (FirmwareUpdateResult, error) {
+	if id != examplePrinterID {
+		return FirmwareUpdateResult{}, noSuchPrinter(id)
+	}
+
+	result, _ := operationExamples()["update-device-firmware"].Response.(FirmwareUpdateResult)
+
+	return result, nil
 }
 
 type exampleMaintenance struct{}

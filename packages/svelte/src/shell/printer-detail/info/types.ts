@@ -1,6 +1,10 @@
 import type { Snippet } from 'svelte';
 
-import type { DeviceAdministration, DeviceDetail } from '../../../data';
+import type {
+  DeviceAdministration,
+  DeviceDetail,
+  DeviceFirmware,
+} from '../../../data';
 import type { Device } from '../../../domain';
 import type { CommandPort, TelemetrySource } from '../types';
 
@@ -20,6 +24,27 @@ export type PrinterAdministration = Pick<
   DeviceAdministration,
   'editTags' | 'error' | 'failed' | 'pending' | 'rename' | 'retire' | 'tags'
 >;
+
+/** What the Firmware card reads of the store that offers and installs a build. */
+export type PrinterFirmwareSource = Pick<
+  DeviceFirmware,
+  | 'cancel'
+  | 'check'
+  | 'checking'
+  | 'error'
+  | 'offer'
+  | 'result'
+  | 'update'
+  | 'updating'
+>;
+
+/** What the Firmware card reads. */
+export interface PrinterFirmwareProps {
+  device: Device;
+  firmware: PrinterFirmwareSource;
+  /** The printer's state and lock, which refuse the update as they refuse a flash. */
+  commands?: CommandPort | undefined;
+}
 
 /** What the prints card reads. */
 export interface PrintHistoryProps {
@@ -73,4 +98,9 @@ export interface PrinterInfoPanelProps {
    * supplies it.
    */
   material?: Snippet<[string, Snippet]> | undefined;
+  /**
+   * Offers and installs the newest official firmware. Absent, the tab shows
+   * no Firmware card.
+   */
+  firmware?: PrinterFirmwareSource | undefined;
 }

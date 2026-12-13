@@ -734,6 +734,7 @@ func operationExamples() map[string]operationExample {
 	maps.Copy(examples, connectorEndpointExamples())
 	maps.Copy(examples, linkExamples())
 	maps.Copy(examples, discoveryExamples())
+	maps.Copy(examples, firmwareExamples())
 	maps.Copy(examples, admissionExamples())
 	maps.Copy(examples, storageObjectExamples())
 	maps.Copy(examples, moduleInstallExamples())

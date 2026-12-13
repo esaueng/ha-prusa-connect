@@ -402,6 +402,10 @@ var Keys = map[string]Key{
 		Doc: "Whether the server keeps printer file pictures on disk so a restart does not ask again. " +
 			"Off writes nothing there. The printer build defaults to false.",
 	},
+	"core.firmware_updates": {
+		Doc: "Whether the server offers the newest official Prusa firmware for a printer. On, it " +
+			"reads the release list from GitHub at most once an hour. Defaults to true.",
+	},
 	"core.device_thumbnail_prefetch": {
 		Doc: "Whether the server asks an idle printer for the pictures of a listed folder's print " +
 			"files before anybody opens them. The printer build defaults to false.",

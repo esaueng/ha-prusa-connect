@@ -770,6 +770,16 @@ func (d *devices) relay(
 		return httpapi.DeviceTransfer{}, err
 	}
 
+	return d.relayContent(ctx, principal, entry, id, upload, content, opened, reuse)
+}
+
+// relayContent is relay once the caller has reached the printer and the bytes
+// are known. A firmware update enters here with a file this server downloaded
+// and checked, which no storage holds.
+func (d *devices) relayContent(
+	ctx context.Context, principal string, entry *device, id string, upload httpapi.DeviceUpload,
+	content connectorapi.Content, opened func(httpapi.DeviceTransfer), reuse bool,
+) (httpapi.DeviceTransfer, error) {
 	// Only asked here. A replace deletes the printer's file below, once every
 	// check that can still refuse the send has passed.
 	replacing, at, err := d.destination(ctx, entry, id, upload, content, reuse)

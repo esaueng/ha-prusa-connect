@@ -125,6 +125,49 @@ readable under the old record, and nothing brings that record back.
 - In mode `none` the server checks no credential, so a removed printer that is
   still switched on joins again by itself as a new printer.
 
+## Update a printer's firmware
+
+The **Firmware** card on a printer's Info tab names the firmware the printer
+runs and the newest official build for its model. **Update to** installs that
+build after you confirm it. The server then does four things in order:
+
+1. It downloads the build from the
+   [Prusa-Firmware-Buddy releases](https://github.com/prusa3d/Prusa-Firmware-Buddy/releases)
+   over HTTPS.
+2. It checks the file's length and its SHA-256 against the values GitHub
+   publishes, and deletes a file that does not match.
+3. It copies the file to the top folder of the printer's USB drive.
+4. It checks that the printer holds the whole file it was sent, then sends
+   the flash command. The printer checks Prusa's signature on the file,
+   installs it and restarts.
+
+Do not turn the printer off until it has restarted. Stay on the Info tab until
+the card says the firmware is being installed. If you leave the tab or close
+the page before the file has arrived, the printer is not flashed.
+
+If the printer shows the file's preview on its screen, it may keep the file in
+a staging folder. The server then does not flash it and says so. Close the
+preview on the printer and update again.
+
+The server offers a build only when all of these hold:
+
+- the build is a stable release, not a beta or a release candidate
+- the build's file names the printer's exact model, and the INDX build only an
+  INDX printer
+- the build is newer than the firmware the printer reports
+- GitHub publishes a SHA-256 for the file
+
+A printer that is printing refuses the update. The update takes the permission
+a flash takes: the printer's owner has it, and anybody else needs a grant that
+names `core.command.flash`.
+
+The MINI has one build for each pair of languages, so the server does not pick
+one. Download the build you want and flash it from the Files tab.
+
+The server reads the release list from GitHub at most once an hour, and only
+when somebody opens a printer's Info tab. To keep it from contacting GitHub at
+all, set `core.firmware_updates: false`. The card is then not shown.
+
 ## Move a printer back to Prusa Connect
 
 A printer talks to one Connect server at a time. Loading the settings file of

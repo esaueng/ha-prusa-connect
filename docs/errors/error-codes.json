@@ -1013,6 +1013,74 @@
       ]
     },
     {
+      "code": "core.printer/FIRMWARE_DOWNLOAD_FAILED",
+      "status": 502,
+      "summary": "The firmware could not be downloaded, or the file did not pass its check",
+      "action": "Nothing was installed and nothing was put on the printer. Check that this server can reach github.com and try again. A file whose length or SHA-256 is wrong is deleted.",
+      "retryable": true,
+      "redacted": false,
+      "params": [
+        "device_id",
+        "version"
+      ]
+    },
+    {
+      "code": "core.printer/FIRMWARE_NOT_LANDED",
+      "status": 409,
+      "summary": "The printer did not confirm the firmware file, so it was not flashed",
+      "action": "The file was sent, but the printer did not report it whole and in place, or another file replaced it before the flash. Nothing was installed. Close the file's preview on the printer's screen and update again, or flash the file from the printer.",
+      "retryable": true,
+      "redacted": false,
+      "params": [
+        "device_id",
+        "version"
+      ]
+    },
+    {
+      "code": "core.printer/FIRMWARE_OFFER_CHANGED",
+      "status": 409,
+      "summary": "The firmware build is no longer the one that was offered",
+      "action": "Nothing was installed. Read the offer again, check the version it names and confirm that one.",
+      "retryable": true,
+      "redacted": false,
+      "params": [
+        "device_id",
+        "version"
+      ]
+    },
+    {
+      "code": "core.printer/FIRMWARE_UPDATES_OFF",
+      "status": 409,
+      "summary": "Firmware updates are off on this server",
+      "action": "Turn core.firmware_updates on, or put the firmware file on the printer from the Files tab and flash it there.",
+      "retryable": false,
+      "redacted": false,
+      "params": []
+    },
+    {
+      "code": "core.printer/FIRMWARE_UPDATE_RUNNING",
+      "status": 409,
+      "summary": "A firmware update for this printer is already running",
+      "action": "Wait for the running update to end. The printer restarts when it is flashed.",
+      "retryable": true,
+      "redacted": false,
+      "params": [
+        "device_id"
+      ]
+    },
+    {
+      "code": "core.printer/FIRMWARE_UPDATE_UNAVAILABLE",
+      "status": 409,
+      "summary": "No newer official firmware can be installed on this printer",
+      "action": "Read the printer's firmware offer: reason says why there is none. The printer may already run the newest build, or its build is installed by hand.",
+      "retryable": false,
+      "redacted": false,
+      "params": [
+        "device_id",
+        "reason"
+      ]
+    },
+    {
       "code": "core.printer/FLASH_NOT_SENT",
       "status": 409,
       "summary": "The printer did not say the firmware file's short name, so the server did not send the flash",

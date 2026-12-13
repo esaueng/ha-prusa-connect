@@ -264,6 +264,7 @@ func (c Core) withCacheDefaults(defaults Core) Core {
 
 	c.DeviceThumbnailDisk = orDefault(c.DeviceThumbnailDisk, defaults.DeviceThumbnailDisk)
 	c.DeviceThumbnailPrefetch = orDefault(c.DeviceThumbnailPrefetch, defaults.DeviceThumbnailPrefetch)
+	c.FirmwareUpdates = orDefault(c.FirmwareUpdates, defaults.FirmwareUpdates)
 
 	return c
 }

@@ -906,6 +906,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which firmware a printer would be updated to
+         * @description Reads the official Prusa firmware releases and names the newest stable build for the printer's model, and whether it is newer than the firmware the printer reported. Only a build whose file names exactly this model, and whose SHA-256 GitHub publishes, is named. The release list is read at most once an hour. It takes what core.command.flash takes on the printer. With core.firmware_updates off it answers status off and reads nothing.
+         */
+        get: operations["get-device-firmware"];
+        put?: never;
+        /**
+         * Update a printer to the newest official firmware
+         * @description Installs the build the offer named. The request repeats the version and the SHA-256 the person confirmed, and a build that changed since is refused. The server downloads the build over HTTPS from GitHub, checks its length and SHA-256, puts it at the top of the printer's USB drive and sends core.command.flash. The printer checks Prusa's signature on the file and restarts into the new firmware. Only a newer build is installed. A printer that is printing refuses the flash, and a caller that stops waiting before the file has landed flashes nothing. It takes what core.command.flash takes on the printer.
+         */
+        post: operations["update-device-firmware"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{device_id}/folders": {
         parameters: {
             query?: never;
@@ -5207,6 +5231,60 @@ export interface components {
             id: string;
             /** @description What a person calls the part. */
             name: string;
+        };
+        FirmwareImage: {
+            /** @description The file name of the build. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the release was published.
+             */
+            published_at: string;
+            /** @description The release page, with its notes. */
+            release_url: string;
+            /** @description The lowercase hex SHA-256 the download is checked against. */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The file's length in bytes.
+             */
+            size: number;
+            /** @description The release version, such as 8.0.3. */
+            version: string;
+        };
+        FirmwareOffer: {
+            /** @description The firmware version the printer reported, in its own spelling. */
+            current: string;
+            /** @description The newest official build for the model, when one is known. */
+            latest?: components["schemas"]["FirmwareImage"];
+            /** @description The printer model the build was chosen for, as its profile names it. */
+            model: string;
+            /**
+             * @description Why no build is offered, when status is unavailable. unknown_model: no official build is known for this model. no_build: no stable release carries a build for it. several_builds: the newest release carries more than one build for it, such as one per language, so it is installed by hand. unreadable_version: the printer's version cannot be compared. catalogue_unreachable: the release list could not be read. not_supported: the printer's driver cannot flash firmware.
+             * @enum {string}
+             */
+            reason?: "unknown_model" | "no_build" | "several_builds" | "unreadable_version" | "catalogue_unreachable" | "not_supported";
+            /**
+             * @description available: a newer official build exists. current: the printer runs the newest build or a newer one. unavailable: no build can be offered, and reason says why. off: core.firmware_updates is off on this server.
+             * @enum {string}
+             */
+            status: "available" | "current" | "unavailable" | "off";
+        };
+        FirmwareUpdateRequest: {
+            /** @description The SHA-256 the offer named. A build that changed since the offer was read is refused. */
+            sha256: string;
+            /** @description The version the offer named. */
+            version: string;
+        };
+        FirmwareUpdateResult: {
+            /** @description What the printer made of the flash command. When ok is false the printer refused it, the file stays on the USB drive and nothing was flashed. */
+            flash: components["schemas"]["PrinterResult"];
+            /** @description Where the build landed on the printer. */
+            path: string;
+            /** @description The transfer of the build to the printer, as it ended. */
+            transfer: components["schemas"]["DeviceTransfer"];
+            /** @description The version that was sent to the printer. */
+            version: string;
         };
         FirstAccountBody: {
             /** @description The one-time setup code this server printed in its log when it started, or the value of core.auth.setup_code. */
@@ -13889,6 +13967,224 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "get-device-firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "current": "6.4.0-0",
+                     *       "latest": {
+                     *         "name": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                     *         "published_at": "2025-08-25T09:14:05Z",
+                     *         "release_url": "https://github.com/prusa3d/Prusa-Firmware-Buddy/releases/tag/v8.0.3",
+                     *         "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+                     *         "size": 3647124,
+                     *         "version": "8.0.3"
+                     *       },
+                     *       "model": "CoreOne",
+                     *       "status": "available"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["FirmwareOffer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "update-device-firmware": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device's identity, as the listing reports it. */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+                 *       "version": "8.0.3"
+                 *     }
+                 */
+                "application/json": components["schemas"]["FirmwareUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "flash": {
+                     *         "command_id": "01K4C9YF3T0XN9WQ8CJ4A2M7RD",
+                     *         "ok": true
+                     *       },
+                     *       "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                     *       "transfer": {
+                     *         "bytes_sent": 3647124,
+                     *         "bytes_total": 3647124,
+                     *         "ended_at": "2025-08-26T09:15:12Z",
+                     *         "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                     *         "source": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                     *         "started_at": "2025-08-26T09:14:05Z",
+                     *         "state": "done",
+                     *         "storage": "",
+                     *         "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                     *       },
+                     *       "version": "8.0.3"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["FirmwareUpdateResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

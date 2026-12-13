@@ -321,6 +321,8 @@ func serveOver(
 
 	fleet.thumbnails = thumbnailDiskOf(ctx, core, logger)
 
+	updates := firmwareUpdatesOf(core, fleet, logger)
+
 	// The transfer projection, resolved per read for the reason the history
 	// surface is. It is set here and not passed to the constructor, because
 	// the supervision plane owns the history instances and the device plane
@@ -675,6 +677,7 @@ func serveOver(
 		Verbs:           graph,
 		Access:          graph,
 		Devices:         fleet,
+		Firmware:        updates,
 		Cameras:         cameraPlane,
 		CameraSettings:  cameraBook,
 		Stores:          storageReader,

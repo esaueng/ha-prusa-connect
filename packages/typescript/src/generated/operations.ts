@@ -59,6 +59,7 @@ export const operationTable = {
   "get-device": { id: "get-device", method: "GET", path: "/api/v1/devices/{device_id}", response: "json", anonymous: false },
   "get-device-capabilities": { id: "get-device-capabilities", method: "GET", path: "/api/v1/devices/{device_id}/capabilities", response: "json", anonymous: false },
   "get-device-file-thumbnail": { id: "get-device-file-thumbnail", method: "GET", path: "/api/v1/devices/{device_id}/files/thumbnail", response: "raw", anonymous: false },
+  "get-device-firmware": { id: "get-device-firmware", method: "GET", path: "/api/v1/devices/{device_id}/firmware", response: "json", anonymous: false },
   "get-device-issue-vocabulary": { id: "get-device-issue-vocabulary", method: "GET", path: "/api/v1/vocabularies/device-issues", response: "json", anonymous: true },
   "get-device-jobs": { id: "get-device-jobs", method: "GET", path: "/api/v1/devices/{device_id}/jobs", response: "json", anonymous: false },
   "get-device-model-artwork": { id: "get-device-model-artwork", method: "GET", path: "/api/v1/vocabularies/device-models/{model}/artwork", response: "raw", anonymous: true },
@@ -185,6 +186,7 @@ export const operationTable = {
   "stream-camera": { id: "stream-camera", method: "GET", path: "/api/v1/cameras/{camera}/stream", response: "raw", anonymous: false, longRunning: true },
   "stream-events": { id: "stream-events", method: "GET", path: "/api/v1/events", response: "raw", anonymous: false, longRunning: true },
   "uninstall-module": { id: "uninstall-module", method: "DELETE", path: "/api/v1/modules/{namespace}", response: "none", anonymous: false },
+  "update-device-firmware": { id: "update-device-firmware", method: "POST", path: "/api/v1/devices/{device_id}/firmware", body: "application/json", response: "json", anonymous: false, longRunning: true },
   "upload-storage-object": { id: "upload-storage-object", method: "PUT", path: "/api/v1/storages/{storage}/content", body: "application/octet-stream", response: "json", anonymous: false, longRunning: true },
   "watch-camera": { id: "watch-camera", method: "POST", path: "/api/v1/cameras/{camera}/webrtc", body: "application/sdp", response: "text", anonymous: false },
   "withdraw-device-verb-grant": { id: "withdraw-device-verb-grant", method: "DELETE", path: "/api/v1/grants/device/{object_id}/verbs", response: "none", anonymous: false },
@@ -853,6 +855,18 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<Response>;
+
+  /**
+   * GET /api/v1/devices/{device_id}/firmware
+   *
+   * Which firmware a printer would be updated to
+   */
+  getDeviceFirmware(
+    request: {
+      path: operations["get-device-firmware"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["get-device-firmware"]["responses"][200]["content"]["application/json"]>;
 
   /**
    * GET /api/v1/vocabularies/device-issues
@@ -2354,6 +2368,19 @@ export interface Operations {
   ): Promise<void>;
 
   /**
+   * POST /api/v1/devices/{device_id}/firmware
+   *
+   * Update a printer to the newest official firmware
+   */
+  updateDeviceFirmware(
+    request: {
+      path: operations["update-device-firmware"]["parameters"]["path"];
+      body: NonNullable<operations["update-device-firmware"]["requestBody"]>["content"]["application/json"];
+    },
+    signal?: AbortSignal,
+  ): Promise<operations["update-device-firmware"]["responses"][200]["content"]["application/json"]>;
+
+  /**
    * PUT /api/v1/storages/{storage}/content
    *
    * Upload a file into a storage
@@ -2490,6 +2517,7 @@ export function bindOperations(transport: Transport): Operations {
     getDevice: (request, signal) => transport.call(operationTable["get-device"], request, signal),
     getDeviceCapabilities: (request, signal) => transport.call(operationTable["get-device-capabilities"], request, signal),
     getDeviceFileThumbnail: (request, signal) => transport.call(operationTable["get-device-file-thumbnail"], request, signal),
+    getDeviceFirmware: (request, signal) => transport.call(operationTable["get-device-firmware"], request, signal),
     getDeviceIssueVocabulary: (request = {}, signal) => transport.call(operationTable["get-device-issue-vocabulary"], request, signal),
     getDeviceJobs: (request, signal) => transport.call(operationTable["get-device-jobs"], request, signal),
     getDeviceModelArtwork: (request, signal) => transport.call(operationTable["get-device-model-artwork"], request, signal),
@@ -2616,6 +2644,7 @@ export function bindOperations(transport: Transport): Operations {
     streamCamera: (request, signal) => transport.call(operationTable["stream-camera"], request, signal),
     streamEvents: (request = {}, signal) => transport.call(operationTable["stream-events"], request, signal),
     uninstallModule: (request, signal) => transport.call(operationTable["uninstall-module"], request, signal),
+    updateDeviceFirmware: (request, signal) => transport.call(operationTable["update-device-firmware"], request, signal),
     uploadStorageObject: (request, signal) => transport.call(operationTable["upload-storage-object"], request, signal),
     watchCamera: (request, signal) => transport.call(operationTable["watch-camera"], request, signal),
     withdrawDeviceVerbGrant: (request, signal) => transport.call(operationTable["withdraw-device-verb-grant"], request, signal),

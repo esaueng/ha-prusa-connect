@@ -259,6 +259,16 @@ func (c *sentCopies) forget(device, at string) {
 	delete(c.copies, keyOf(device, at))
 }
 
+// recorded reports whether a copy is remembered at a destination.
+func (c *sentCopies) recorded(device, at string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, found := c.copies[keyOf(device, at)]
+
+	return found
+}
+
 // holds reports whether the printer's copy is the one this process sent from
 // the same version of the same stored file. The printer's own length and
 // modification time must be what it reported right after that send, so a file

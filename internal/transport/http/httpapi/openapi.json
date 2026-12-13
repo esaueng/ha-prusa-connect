@@ -4631,6 +4631,141 @@
         ],
         "type": "object"
       },
+      "FirmwareImage": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The file name of the build.",
+            "type": "string"
+          },
+          "published_at": {
+            "description": "When the release was published.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "release_url": {
+            "description": "The release page, with its notes.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The lowercase hex SHA-256 the download is checked against.",
+            "type": "string"
+          },
+          "size": {
+            "description": "The file's length in bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "description": "The release version, such as 8.0.3.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "name",
+          "size",
+          "sha256",
+          "release_url",
+          "published_at"
+        ],
+        "type": "object"
+      },
+      "FirmwareOffer": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "description": "The firmware version the printer reported, in its own spelling.",
+            "type": "string"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/FirmwareImage",
+            "description": "The newest official build for the model, when one is known."
+          },
+          "model": {
+            "description": "The printer model the build was chosen for, as its profile names it.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why no build is offered, when status is unavailable. unknown_model: no official build is known for this model. no_build: no stable release carries a build for it. several_builds: the newest release carries more than one build for it, such as one per language, so it is installed by hand. unreadable_version: the printer's version cannot be compared. catalogue_unreachable: the release list could not be read. not_supported: the printer's driver cannot flash firmware.",
+            "enum": [
+              "unknown_model",
+              "no_build",
+              "several_builds",
+              "unreadable_version",
+              "catalogue_unreachable",
+              "not_supported"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "description": "available: a newer official build exists. current: the printer runs the newest build or a newer one. unavailable: no build can be offered, and reason says why. off: core.firmware_updates is off on this server.",
+            "enum": [
+              "available",
+              "current",
+              "unavailable",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "current",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FirmwareUpdateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "description": "The SHA-256 the offer named. A build that changed since the offer was read is refused.",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version the offer named.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "FirmwareUpdateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "flash": {
+            "$ref": "#/components/schemas/PrinterResult",
+            "description": "What the printer made of the flash command. When ok is false the printer refused it, the file stays on the USB drive and nothing was flashed."
+          },
+          "path": {
+            "description": "Where the build landed on the printer.",
+            "type": "string"
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/DeviceTransfer",
+            "description": "The transfer of the build to the printer, as it ended."
+          },
+          "version": {
+            "description": "The version that was sent to the printer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "path",
+          "transfer",
+          "flash"
+        ],
+        "type": "object"
+      },
       "FirstAccountBody": {
         "additionalProperties": false,
         "properties": {
@@ -19212,6 +19347,267 @@
           "devices"
         ],
         "x-sample-excuse": "one PNG or JPEG picture, for the same reason the camera's still image is"
+      }
+    },
+    "/api/v1/devices/{device_id}/firmware": {
+      "get": {
+        "description": "Reads the official Prusa firmware releases and names the newest stable build for the printer's model, and whether it is newer than the firmware the printer reported. Only a build whose file names exactly this model, and whose SHA-256 GitHub publishes, is named. The release list is read at most once an hour. It takes what core.command.flash takes on the printer. With core.firmware_updates off it answers status off and reads nothing.",
+        "operationId": "get-device-firmware",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "current": "6.4.0-0",
+                  "latest": {
+                    "name": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                    "published_at": "2025-08-25T09:14:05Z",
+                    "release_url": "https://github.com/prusa3d/Prusa-Firmware-Buddy/releases/tag/v8.0.3",
+                    "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+                    "size": 3647124,
+                    "version": "8.0.3"
+                  },
+                  "model": "CoreOne",
+                  "status": "available"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/FirmwareOffer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Which firmware a printer would be updated to",
+        "tags": [
+          "devices"
+        ]
+      },
+      "post": {
+        "description": "Installs the build the offer named. The request repeats the version and the SHA-256 the person confirmed, and a build that changed since is refused. The server downloads the build over HTTPS from GitHub, checks its length and SHA-256, puts it at the top of the printer's USB drive and sends core.command.flash. The printer checks Prusa's signature on the file and restarts into the new firmware. Only a newer build is installed. A printer that is printing refuses the flash, and a caller that stops waiting before the file has landed flashes nothing. It takes what core.command.flash takes on the printer.",
+        "operationId": "update-device-firmware",
+        "parameters": [
+          {
+            "description": "The device's identity, as the listing reports it.",
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "description": "The device's identity, as the listing reports it.",
+              "examples": [
+                "9f2a4c18-6d3b-4e07-b5a1-8c0f2d7e4b93"
+              ],
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "sha256": "9b35184fc11f4a8d9457bf4d7898d932f7b883bd480a8c3081e787db55727c3a",
+                "version": "8.0.3"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FirmwareUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "flash": {
+                    "command_id": "01K4C9YF3T0XN9WQ8CJ4A2M7RD",
+                    "ok": true
+                  },
+                  "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                  "transfer": {
+                    "bytes_sent": 3647124,
+                    "bytes_total": 3647124,
+                    "ended_at": "2025-08-26T09:15:12Z",
+                    "path": "usb/COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                    "source": "COREONE_COREONE+GEN2_firmware_8.0.3.bbf",
+                    "started_at": "2025-08-26T09:14:05Z",
+                    "state": "done",
+                    "storage": "",
+                    "transfer_id": "01M1GRZD931RAKEXTQ7V15GC1K"
+                  },
+                  "version": "8.0.3"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/FirmwareUpdateResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Update a printer to the newest official firmware",
+        "tags": [
+          "devices"
+        ],
+        "x-long-running": true
       }
     },
     "/api/v1/devices/{device_id}/folders": {
