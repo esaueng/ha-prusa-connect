@@ -19,6 +19,7 @@ import type {
   UserPresetDraft,
   UserPresetList,
 } from '../../api';
+import type { PlateShelf } from '../../plate/plate-shelf';
 import type { Values } from '../../plate/presets';
 import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
@@ -171,6 +172,11 @@ export interface PrepareApi {
     signal: AbortSignal,
     guard: SendGuard,
   ) => Promise<EnqueueResult>;
+  /**
+   * Where the browser keeps the plate between visits, so a reload puts it
+   * back. Without one the plate lasts as long as the page.
+   */
+  readonly plates?: PlateShelf;
 }
 
 const PRINT_QUEUE = 'com.github.aux.prusa3d.simple-queue';

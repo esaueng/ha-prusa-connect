@@ -4,10 +4,11 @@
 # `scripts/check-go-version.sh` enforces it.
 ARG GO_VERSION=1.26.12
 
-# The component library and the client SDK, built once for the two stages
-# below: the core's own application and the buddy3d-camera extension both read them
-# from this checkout rather than from a registry. Every export in the library's
-# package.json, the `svelte` condition included, names a file under `dist/`, so
+# The component library and the client SDK, built once for the stages below:
+# the core's own application and the buddy3d-camera and server-slicing
+# extensions read them from this checkout rather than from a registry. Every
+# export in the library's package.json, the `svelte` condition included, names
+# a file under `dist/`, so
 # until its build has run an import-map plugin resolves nothing and `vite
 # build` stops with `@prusa/connect-ui did not resolve; is it installed
 # in this app?`.
@@ -176,6 +177,23 @@ RUN BINARY="/tmp/buddy3d-camera_${TARGETOS}_${TARGETARCH}" && \
     cp extensions/buddy3d-camera/openapi.json extensions/buddy3d-camera/ui/dist/ && \
     sh extensions/scripts/pack-release.sh extensions/buddy3d-camera/ui/dist "$BINARY" /opt/modules/buddy3d-camera
 
+# The server-slicing extension, from this checkout. Its Go module reads 3MF
+# projects with the reader in extensions/threemf, which a replace in its go.mod
+# binds to the folder beside it. The builder stage holds the whole checkout, so
+# the build downloads nothing. The release carries no PrusaSlicer.
+FROM packages-builder AS server-slicing-ui
+COPY extensions/server-slicing ./extensions/server-slicing
+RUN cd extensions/server-slicing/client && pnpm install --frozen-lockfile && pnpm run build && \
+    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
+
+FROM builder AS server-slicing-release
+ARG TARGETOS TARGETARCH
+COPY --from=server-slicing-ui /app/extensions/server-slicing/ui/dist ./extensions/server-slicing/ui/dist
+RUN BINARY="/tmp/server-slicing_${TARGETOS}_${TARGETARCH}" && \
+    GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
+    go -C extensions/server-slicing build -mod=readonly -o "$BINARY" . && \
+    sh extensions/scripts/pack-release.sh extensions/server-slicing/ui/dist "$BINARY" /opt/modules/server-slicing
+
 FROM builder AS home-assistant-config
 ARG TARGETOS TARGETARCH
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
@@ -186,6 +204,7 @@ COPY --from=builder /prusa_connect /prusa_connect
 COPY --from=home-assistant-config /ha-prusa-connect-config /ha-prusa-connect-config
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=buddy3d-camera-release /opt/modules/buddy3d-camera /opt/modules/buddy3d-camera
+COPY --from=server-slicing-release /opt/modules/server-slicing /opt/modules/server-slicing
 
 FROM builder AS extension-packager
 ARG TARGETOS TARGETARCH TARGETVARIANT

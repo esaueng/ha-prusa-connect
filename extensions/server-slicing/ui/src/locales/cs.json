@@ -306,6 +306,7 @@
   "slicer.plate.notice.changed": "Během slicování se změnila podložka nebo vybraná tiskárna. Zkontrolujte podložku a zkuste to znovu.",
   "slicer.plate.notice.copied": "{count, plural, one {Přidána # kopie} few {Přidány # kopie} other {Přidáno # kopií}}",
   "slicer.plate.notice.noRoom": "Na podložce není volné místo pro kopii.",
+  "slicer.plate.notice.notKept": "Tento prohlížeč nemohl podložku uložit, takže ji opětovné načtení stránky vyprázdní.",
   "slicer.plate.notice.queued": "Přidáno do fronty tiskárny {printer}",
   "slicer.plate.notice.printing": "Tiskne se na {printer}",
   "slicer.plate.notice.saved": "Podložka uložena do {path}",

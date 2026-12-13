@@ -1,21 +1,21 @@
 # First-party extensions
 
 This fork keeps four of the extensions that Prusa Research ships through the
-marketplace. The web app reads two of them. The other two, server-slicing and
-threemf, are kept so that fixes to slicing on the server can be made here.
-Each one builds against the in-repo `sdk/` and the packages under
+marketplace, each with its gate. The web app reads fleet-stats and materials.
+The Home Assistant app ships server-slicing, which reads 3MF projects with the
+reader in threemf. Each one builds against the in-repo `sdk/` and the packages under
 `packages/`, so a change to either is tested against it before it merges.
 
 | folder | what it is | what in this tree reads it |
 |---|---|---|
 | `fleet-stats/` | job KPIs, a utilization heatmap and a failure breakdown read from history: a browser bundle alone. See [its README](fleet-stats/README.md) | Storybook and the web app's dev server serve its bundle on the module page |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) | the web app's stories type their materials fixtures with its client's generated types |
-| `server-slicing/` | slices 3MF and STL files into G-code with PrusaSlicer: a Go half and a browser half. See [its README](server-slicing/README.md) | nothing. It is released through the marketplace |
+| `server-slicing/` | the Slicing page, which slices with PrusaSlicer on the server: a Go half and a browser half. See [its README](server-slicing/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
 | `threemf/` | 3MF projects: a reader other modules import, file reads for the core, and the project view. See [its README](threemf/README.md) | server-slicing reads and rewrites projects with its reader |
 
-The Home Assistant app ships one extension, `buddy3d-camera`.
-`docker/server/Dockerfile` fetches it from prusa3d/prusa-connect at a pinned
-commit, so it has no folder here.
+The Home Assistant app ships two extensions. `docker/server/Dockerfile` builds
+`server-slicing` from this tree. It fetches `buddy3d-camera` from
+prusa3d/prusa-connect at a pinned commit, so that one has no folder here.
 
 ## Gates
 

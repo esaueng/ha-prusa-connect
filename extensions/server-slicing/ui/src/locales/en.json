@@ -306,6 +306,7 @@
   "slicer.plate.notice.changed": "The plate changed while it was sliced, or a different printer was selected. Review the plate and try again.",
   "slicer.plate.notice.copied": "{count, plural, one {Added # copy} other {Added # copies}}",
   "slicer.plate.notice.noRoom": "There is no free space on the bed for a copy.",
+  "slicer.plate.notice.notKept": "This browser could not keep the plate, so a reload will empty it.",
   "slicer.plate.notice.queued": "Added to the queue for {printer}",
   "slicer.plate.notice.printing": "Printing on {printer}",
   "slicer.plate.notice.saved": "Saved the plate to {path}",

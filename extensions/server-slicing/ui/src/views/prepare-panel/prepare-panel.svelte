@@ -51,6 +51,8 @@
   import { CutPlane } from '../../plate/cut-plane.svelte';
   import { Measure } from '../../plate/measure.svelte';
   import { Plate, type SplitInto } from '../../plate/plate.svelte';
+  import { PlateKeeper } from '../../plate/plate-keeper';
+  import { freeParts } from '../../plate/kept-plate';
   import { gizmoFrame } from '../../plate/transforms';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
@@ -195,7 +197,7 @@
   let top = $state(false);
   /** How many batches of files are waiting or being read. */
   let batches = $state(0);
-  let reads: Promise<void> = Promise.resolve();
+  let reads: Promise<unknown> = Promise.resolve();
   const loading = $derived(batches > 0);
   /** One line per file the last batches could not add, shown in one alert. */
   let modelFaults = $state.raw<readonly string[]>([]);
@@ -356,6 +358,40 @@
     };
   });
   const plate = new Plate(() => bed);
+  /**
+   * Keeps the plate in this browser as it changes, so a reload, or a visit
+   * to another page and back, puts it back as it was left.
+   */
+  const shelf = untrack(() => api.plates);
+  const keeper = shelf
+    ? new PlateKeeper(shelf, () => {
+        unkept = true;
+      })
+    : undefined;
+  /**
+   * The plate is not kept: the shelf could not be read or written. The page
+   * says so for as long as it is open, on a line of its own that no other
+   * notice replaces.
+   */
+  let unkept = $state(false);
+  /**
+   * The model the page was opened on is on the plate, read now or put back
+   * with the kept plate. Only then does the kept plate name it, so a plate
+   * written while the model is still read, or after it failed, does not stop
+   * the next visit from reading it.
+   */
+  let sourceOpened = $state(false);
+  /**
+   * The kept plate has been read, or there was none. Until then the plate is
+   * not written, so the empty plate the page opens on never replaces it. A
+   * shelf that could not be read leaves it false, and the plate it holds stays.
+   */
+  let reopened = $state(false);
+  $effect(() => {
+    const { parts } = plate;
+    if (keeper && reopened)
+      keeper.keep(parts, sourceOpened ? source : undefined);
+  });
   /** What the paint tools are set to; it stays as it is between strokes. */
   const brush = new PaintBrush();
   /** What the Cut tool is set to. */
@@ -723,12 +759,12 @@
    * Reads files onto the plate as one batch, in the order given. A batch that
    * arrives while another is read waits for it, so every file is added. A
    * file that cannot be read is named in the faults, and the others are still
-   * added.
+   * added. It ends with how many files the batch put on the plate.
    */
   const load = (
     files: readonly (Promise<File> | File)[],
     names: readonly string[] = [],
-  ): Promise<void> => {
+  ): Promise<number> => {
     if (batches === 0) {
       modelFaults = [];
       faultsOpen = false;
@@ -750,6 +786,42 @@
   const closed = (): boolean => controller.signal.aborted;
 
   /**
+   * Puts back the plate this browser kept, then opens the model in Storage
+   * the page was opened on. A page opened on a model starts from that model,
+   * unless the kept plate was opened on the same one: then the plate is
+   * put back as it was left, with the person's changes.
+   */
+  const openPlate = async (from: string | undefined): Promise<void> => {
+    let kept;
+    let readable = true;
+    try {
+      kept = await keeper?.reopen();
+    } catch {
+      readable = false;
+      unkept = true;
+    }
+    if (closed()) {
+      if (kept) freeParts(kept.parts);
+      return;
+    }
+    if (kept && (from === undefined || kept.source === from)) {
+      // A plate the person already changed refuses the kept one, and the
+      // model is then not on it.
+      sourceOpened = plate.reopen(kept.parts) && from !== undefined;
+    } else {
+      if (kept) freeParts(kept.parts);
+      if (from)
+        void load(
+          [api.read(from, controller.signal)],
+          [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
+        ).then((added) => {
+          if (!closed()) sourceOpened = added > 0;
+        });
+    }
+    reopened = readable;
+  };
+
+  /**
    * `names` holds the name of a file that is not here yet, such as one read
    * from Storage, so a file that fails while it is read is still named.
    */
@@ -758,18 +830,19 @@
     names: readonly string[],
     atTolerance: number,
     batch: number,
-  ): Promise<void> => {
+  ): Promise<number> => {
+    let added = 0;
     const faults: string[] = [];
     const notes: { text: string; parts: readonly string[] }[] = [];
     for (const [at, file] of files.entries()) {
       // A batch that waited for another may start after the page closed.
-      if (closed()) return;
+      if (closed()) return added;
       let reading = true;
       let name = names[at] ?? '';
       stepUsed ||= isStep(name);
       try {
         const loaded = await file;
-        if (closed()) return;
+        if (closed()) return added;
         reading = false;
         name = loaded.name;
         stepUsed ||= isStep(loaded.name);
@@ -780,7 +853,7 @@
         });
         if (closed()) {
           for (const part of imported.parts) part.geometry.dispose();
-          return;
+          return added;
         }
         if (plate.add(imported, loaded.name)) {
           faults.push(
@@ -791,6 +864,7 @@
           );
           continue;
         }
+        added += 1;
         // The plate selects exactly the parts it has just added.
         const parts = plate.selected;
         if (loaded.name.toLowerCase().endsWith('.3mf'))
@@ -820,7 +894,7 @@
             parts,
           });
       } catch (error) {
-        if (closed()) return;
+        if (closed()) return added;
         const reason = reasonOf(error, reading, name);
         faults.push(
           name ? t('slicer.plate.fileFault', { file: name, reason }) : reason,
@@ -832,6 +906,7 @@
       ...importNotes.filter((note) => note.batch !== batch),
       ...notes.map((note) => ({ ...note, batch, id: (noteCount += 1) })),
     ];
+    return added;
   };
 
   const isStep = (name: string): boolean => /\.(?:step|stp)$/iu.test(name);
@@ -1278,13 +1353,16 @@
         if (!signal.aborted) destinationFault = describeFault(error);
       });
 
-    if (from)
-      void load(
-        [api.read(from, signal)],
-        [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
-      );
+    void openPlate(from);
+    // A reload right after a change still keeps it.
+    const flush = (): void => {
+      void keeper?.flush();
+    };
+    window.addEventListener('pagehide', flush);
 
     return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
       controller.abort();
       preview.dispose();
       importNotes = [];
@@ -1619,7 +1697,9 @@
         role="status"
         aria-live="polite"
       >
-        <div class="grid justify-items-center gap-1">
+        <div
+          class="grid max-w-full min-w-0 justify-items-center gap-1 wrap-anywhere"
+        >
           {#each shownNotes as note (note.id)}
             <p
               class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
@@ -1650,6 +1730,14 @@
               data-part="plate-notice"
             >
               {noticeText}
+            </p>
+          {/if}
+          {#if unkept}
+            <p
+              class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
+              data-part="plate-notice"
+            >
+              {t('slicer.plate.notice.notKept')}
             </p>
           {/if}
         </div>

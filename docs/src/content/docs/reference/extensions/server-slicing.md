@@ -19,6 +19,7 @@ its G-code in Storage.
 The **Slicing** page opens on the build plate of a printer. Add STL and 3MF
 files, place, lay flat and arrange them, choose the print settings, and
 press **Print** to slice the plate and start it on an idle printer.
+The browser keeps the plate for you, so a reload puts it back as you left it.
 
 On a busy printer, **Add to queue** slices the plate and adds it to Print
 queue. Install and enable the Print queue extension from the marketplace and
@@ -54,7 +55,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.21.4 |
+| version | 0.22.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
