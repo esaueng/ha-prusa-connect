@@ -236,7 +236,17 @@ func (c *Camera) Open(ctx context.Context, format cameraapi.Format) (cameraapi.S
 			cameraapi.ErrFormatNotSupported, live.codec, want)
 	}
 
-	if err = live.play(); err != nil {
+	// SETUP swaps the handshake timeout for the session timeout the camera
+	// announces, which may be a minute. A caller whose ctx ends while the
+	// camera withholds its PLAY answer gets the connection back now.
+	abandon := context.AfterFunc(ctx, func() { _ = live.conn.Close() })
+
+	err = live.play()
+	if !abandon() {
+		return cameraapi.Stream{}, fmt.Errorf("%w: %w", ErrHandshake, context.Cause(ctx))
+	}
+
+	if err != nil {
 		_ = live.close()
 
 		return cameraapi.Stream{}, err

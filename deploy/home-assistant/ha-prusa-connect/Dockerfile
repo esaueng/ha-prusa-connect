@@ -1,5 +1,11 @@
 FROM debian:trixie-slim@sha256:3a39a0592364683e6bab97937b72cad5a8fa6dcbbee90edb3bb48c7f8e94f258
 
+# ffmpeg takes a still image from a camera's RTSP stream for a camera that
+# sends none of its own (adapters/camera/streamstill).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --gid 10001 prusa \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin prusa \
     && install -d -m 0755 /etc/ssl/certs /usr/local/share/ha-prusa-connect

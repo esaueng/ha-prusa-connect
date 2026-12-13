@@ -418,11 +418,11 @@ One camera that takes still images, pushed or polled, and may also stream over R
 - **contract** 1.1.0
 - **stability** stable
 
-The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, or, when snapshot_url is set, the image this server fetches from it. The stream is optional: an rtsp:// or rtsps:// address is read as H.264 or H.265 and served to a browser through the WebRTC relay, and an http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and password go in the address, and are kept out of every log.
+The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, or, when snapshot_url is set, the image this server fetches from it. A camera with neither and an RTSP stream gets one from the stream: this server has ffmpeg decode one frame, at most every few seconds, when ffmpeg is installed. The stream is optional: an rtsp:// or rtsps:// address is read as H.264 or H.265 and served to a browser through the WebRTC relay, and an http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and password go in the address, and are kept out of every log.
 
 #### Configuration
 
-- **`snapshot_url`** url, optional, default none. An address this server fetches a still image from. Empty takes the images the camera sends.
+- **`snapshot_url`** url, optional, default none. An address this server fetches a still image from. Empty takes the images the camera sends, or a frame of an RTSP stream.
 - **`stream_url`** url, optional, default none. An rtsp:// or rtsps:// address of an H.264 or H.265 stream, or an http:// address of an MJPEG stream. Empty is no stream.
 - **`stale`** duration, optional, default `5m`. How long a sent image is shown after it arrived. Past it this camera answers as one that has produced nothing.
 
