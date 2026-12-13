@@ -2,10 +2,15 @@ package generic_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,5 +128,92 @@ func TestAStreamAddressOfAnotherSchemeIsRefused(t *testing.T) {
 	})
 	if !errors.Is(err, generic.ErrStreamScheme) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// fakeFFmpeg puts a program named ffmpeg first on PATH that writes body to
+// standard output.
+func fakeFFmpeg(t *testing.T, body string) {
+	t.Helper()
+
+	dir := t.TempDir()
+	script := "#!/bin/sh\n" + body + "\n"
+
+	if err := os.WriteFile(filepath.Join(dir, "ffmpeg"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// stream stands in for the camera's RTSP stream.
+type stream struct{}
+
+func (stream) Formats() []cameraapi.Format { return []cameraapi.Format{cameraapi.FormatH264AnnexB} }
+
+func (stream) Open(context.Context, cameraapi.Format) (cameraapi.Stream, error) {
+	return cameraapi.Stream{Body: io.NopCloser(strings.NewReader("video")), MediaType: "video/h264"}, nil
+}
+
+// A camera that sends nothing and has an RTSP stream shows a frame of the
+// stream, until it sends an image of its own.
+func TestACameraThatSendsNothingShowsAFrameOfItsRTSPStream(t *testing.T) {
+	fakeFFmpeg(t, `printf '\377\330\377\340\002\377\331'`)
+
+	camera := build(t, map[string]any{"stream_url": "rtsp://10.0.0.5:7447/live"})
+	if !generic.StillsFrom(camera, stream{}) {
+		t.Fatal("the camera takes no stills from its RTSP stream")
+	}
+
+	shot, err := camera.Snapshot(t.Context())
+	if err != nil || !bytes.Equal(shot.Bytes, []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x02, 0xFF, 0xD9}) {
+		t.Fatalf("snapshot from the stream: %v %v", shot.Bytes, err)
+	}
+
+	receiver, ok := camera.(cameraapi.Receiver)
+	if !ok {
+		t.Fatal("the camera takes no image")
+	}
+
+	if err = receiver.Accept(t.Context(), cameraapi.Snapshot{
+		Bytes: jpeg, MediaType: "image/jpeg", Taken: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if shot, err = camera.Snapshot(t.Context()); err != nil || !bytes.Equal(shot.Bytes, jpeg) {
+		t.Fatalf("snapshot after an image was sent: %v %v", shot.Bytes, err)
+	}
+}
+
+// Without ffmpeg, and for a camera whose images are fetched, nothing changes.
+func TestAStreamFrameNeedsFFmpegAndNoSnapshotAddress(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	camera := build(t, map[string]any{"stream_url": "rtsp://10.0.0.5:7447/live"})
+	if _, err := camera.Snapshot(t.Context()); !errors.Is(err, cameraapi.ErrNoFrame) {
+		t.Fatalf("without ffmpeg: %v", err)
+	}
+
+	if generic.StillsFrom(camera, stream{}) {
+		t.Fatal("without ffmpeg the camera takes stills from its stream")
+	}
+
+	fakeFFmpeg(t, "exit 1")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(jpeg)
+	}))
+	t.Cleanup(server.Close)
+
+	fetched := build(t, map[string]any{"snapshot_url": server.URL, "stream_url": "rtsp://10.0.0.5:7447/live"})
+	if generic.StillsFrom(fetched, stream{}) {
+		t.Fatal("a camera whose images are fetched takes stills from its stream")
+	}
+
+	shot, err := fetched.Snapshot(t.Context())
+	if err != nil || !bytes.Equal(shot.Bytes, jpeg) {
+		t.Fatalf("a fetched image: %v %v", shot.Bytes, err)
 	}
 }

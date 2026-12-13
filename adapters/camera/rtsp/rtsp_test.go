@@ -3,6 +3,7 @@ package rtsp_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/binary"
@@ -415,6 +416,8 @@ type fake struct {
 	// encrypted makes the device describe SRTP keys, as a UniFi Protect
 	// address ending in ?enableSrtp does.
 	encrypted bool
+	// mute makes the device take PLAY and never answer it.
+	mute bool
 
 	url        string
 	authorized atomic.Bool
@@ -491,6 +494,12 @@ func (f *fake) talk(conn net.Conn) {
 				"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1",
 			}, nil)
 		case "PLAY":
+			if f.mute {
+				_, _ = reader.ReadByte()
+
+				return
+			}
+
 			if f.early {
 				report := []byte{'$', 1, 0, 8, 0x80, 0xc8, 0, 6, 0, 0, 0, 1}
 				_, _ = conn.Write(report)
@@ -787,4 +796,24 @@ func TestAStreamSurvivesTheKeepaliveOnTheMediaConnection(t *testing.T) {
 
 	require.Positive(t, device.keepalives.Load(),
 		"the session declared a timeout and the driver never refreshed it")
+}
+
+// A camera that announces a long session and never answers PLAY does not hold
+// the caller past its ctx, nor keep the connection.
+func TestAPlayNeverAnsweredEndsWithTheCallersContext(t *testing.T) {
+	t.Parallel()
+
+	device := serve(t, &fake{codec: "H264", mute: true})
+	camera := build(t, device)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	_, err := camera.Open(ctx, cameraapi.FormatH264AnnexB)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(started), 5*time.Second, "Open outlived its ctx")
+	require.Eventually(t, func() bool { return device.closed.Load() > 0 }, 5*time.Second, 20*time.Millisecond,
+		"the connection stayed open after the caller gave up")
 }
