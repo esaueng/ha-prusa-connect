@@ -12,6 +12,7 @@
   import type { PrinterPreset, Translate } from '../../api';
   import type { PresetChoice } from '../../plate/presets';
   import type { SettingSection } from '../../settings/types';
+  import { NO_SLICER } from './no-slicer';
 
   let {
     printers,
@@ -22,6 +23,7 @@
     filaments,
     filament,
     loading,
+    noSlicer,
     fault,
     t,
     actions,
@@ -40,6 +42,8 @@
     filament: string | undefined;
     /** What fits the printer preset is being read. */
     loading: boolean;
+    /** The server has no PrusaSlicer 2 to read the presets from. */
+    noSlicer: boolean;
     fault: FaultText | undefined;
     t: Translate;
     /** The actions of the print or the filament preset. */
@@ -51,14 +55,8 @@
 
   const id = $props.id();
 
-  const NO_SLICER = 'server-slicing/NO_SLICER';
-
   const nameOf = (preset: string | undefined): string =>
     printers.find((one) => one.id === preset)?.name ?? '';
-
-  // Presets come from the vendor bundle of an installed PrusaSlicer 2. With
-  // none installed the server refuses the list, and no printer can match.
-  const noSlicer = $derived(fault?.code === NO_SLICER);
 
   // A printer the page cannot match to one preset for certain waits for the
   // person to choose.
@@ -125,8 +123,9 @@
     {/if}
   </div>
 
-  <!-- The note above says what a missing slicer means and what to do. -->
-  {#if !noSlicer}
+  <!-- The note above says what a missing slicer means and what to do, so
+       only another fault, such as one of the person's own presets, shows. -->
+  {#if fault?.code !== NO_SLICER}
     <FaultAlert {fault} />
   {/if}
 

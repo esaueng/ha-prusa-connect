@@ -29,6 +29,7 @@
       filaments: filamentChoices(fits, fits.default_print, own),
       filament: fits.default_filament,
       loading: false,
+      noSlicer: false,
       fault: undefined,
       t,
       onPrinter: () => undefined,
@@ -74,6 +75,7 @@
 <Story
   name="No PrusaSlicer 2 installed"
   args={{
+    noSlicer: true,
     printers: [],
     autoPrinter: undefined,
     actions: none,

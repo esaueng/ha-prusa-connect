@@ -10,7 +10,7 @@ import PresetPickers from './preset-pickers.svelte';
 
 const none = createRawSnippet(() => ({ render: () => '<span></span>' }));
 
-const setup = (code: string) =>
+const setup = (code: string | undefined, noSlicer: boolean) =>
   render(PresetPickers, {
     props: {
       printers: [],
@@ -21,6 +21,7 @@ const setup = (code: string) =>
       filaments: [],
       filament: undefined,
       loading: false,
+      noSlicer,
       fault: { code, title: 'Refused', detail: 'The server said no' },
       t,
       actions: none,
@@ -32,7 +33,7 @@ const setup = (code: string) =>
 
 describe('the preset pickers', () => {
   it('say that no PrusaSlicer 2 is installed when the server has none', async () => {
-    await setup('server-slicing/NO_SLICER');
+    await setup('server-slicing/NO_SLICER', true);
     await expect
       .element(page.getByText(t('slicer.presets.noSlicerNote')))
       .toBeVisible();
@@ -46,7 +47,7 @@ describe('the preset pickers', () => {
   });
 
   it('show any other refusal as a fault and ask for a printer preset', async () => {
-    await setup('server-slicing/INVALID');
+    await setup('server-slicing/INVALID', false);
     await expect.element(page.getByRole('alert')).toBeVisible();
     await expect
       .element(page.getByText(t('slicer.presets.chooseNote')))
@@ -54,5 +55,13 @@ describe('the preset pickers', () => {
     await expect
       .element(page.getByText(t('slicer.presets.noSlicerNote')))
       .not.toBeInTheDocument();
+  });
+
+  it("keep a fault of the person's own presets beside the missing slicer", async () => {
+    await setup(undefined, true);
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    await expect
+      .element(page.getByText(t('slicer.presets.noSlicerNote')))
+      .toBeVisible();
   });
 });

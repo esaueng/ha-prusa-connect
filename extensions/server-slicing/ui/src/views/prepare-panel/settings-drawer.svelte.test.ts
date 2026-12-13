@@ -71,6 +71,30 @@ const field = async (key: string) => {
 };
 
 describe('the settings drawer', () => {
+  it("says no PrusaSlicer 2 is installed when the person's own presets fail too", async () => {
+    const remember = memory();
+    remember.write('plate.drawer', 'open');
+    class FailingList extends OwnPresetServer {
+      override readonly list = () =>
+        Promise.reject(refusalOf('server-slicing/UNAVAILABLE', 503));
+    }
+    const api = {
+      ...recording(new FailingList()),
+      presets: () => Promise.reject(refusalOf('server-slicing/NO_SLICER', 409)),
+    };
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember }) });
+
+    await expect
+      .element(drawer().getByText(t('slicer.presets.noSlicerNote')))
+      .toBeVisible();
+    await expect
+      .element(drawer().getByText(t('slicer.presets.chooseNote')))
+      .not.toBeInTheDocument();
+    // The fault of the person's own presets still shows.
+    await expect.element(drawer().getByRole('alert')).toBeVisible();
+  });
+
   it('refreshes the stale drawer when the preset was moved and edited elsewhere', async () => {
     const remember = memory();
     remember.write('plate.drawer', 'open');
