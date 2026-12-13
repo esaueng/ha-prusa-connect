@@ -166,6 +166,7 @@ export const DASHBOARD_TEMPLATES = [
   'farm',
   'printer',
   'wall',
+  'cameras',
 ] as const;
 export type DashboardTemplate = (typeof DASHBOARD_TEMPLATES)[number];
 
@@ -213,6 +214,10 @@ const TEMPLATE_CARDS: Readonly<
       config: { order: 'remaining' },
     },
     { type: 'core/finishing', x: 9, y: 2, w: 3, h: 8, config: { limit: 8 } },
+  ],
+  cameras: [
+    { type: 'core/summary', x: 0, y: 0, w: 12, h: 2 },
+    { type: 'core/cameras', x: 0, y: 2, w: 12, h: 8 },
   ],
 };
 

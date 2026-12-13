@@ -24,6 +24,7 @@ export type CameraStore = Pick<
   | 'load'
   | 'listen'
   | 'stillUrl'
+  | 'stillAt'
   | 'streamUrl'
   | 'watch'
 >;
@@ -74,6 +75,25 @@ export class CameraFrames {
         live: camera.stream ? this.#store.streamUrl(camera.name) : undefined,
       },
       watch: (name, offer, signal) => this.#store.watch(name, offer, signal),
+    };
+  }
+
+  /**
+   * One camera's still frame at a moment the card chose, with no live view.
+   * A card that keeps its own pace draws this, and opens `feedAt` for the
+   * larger view.
+   */
+  stillAt(camera: Camera, at: number): CameraFeed {
+    return { camera, pictures: { still: this.#store.stillAt(camera, at) } };
+  }
+
+  /** One camera at a moment the card chose, with the live view it can play. */
+  feedAt(camera: Camera, at: number): CameraFeed {
+    const feed = this.feed(camera);
+
+    return {
+      ...feed,
+      pictures: { ...feed.pictures, still: this.#store.stillAt(camera, at) },
     };
   }
 

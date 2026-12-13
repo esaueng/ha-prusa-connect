@@ -251,5 +251,21 @@
   "dashboard.unreadable.retry": "Try again",
   "dashboard.visibility.admins": "Administrators only",
   "dashboard.visibility.everyone": "Everybody",
-  "dashboard.visibility.operators": "Operators and administrators"
+  "dashboard.visibility.operators": "Operators and administrators",
+  "dashboard.kind.cameras.name": "Camera wall",
+  "dashboard.kind.cameras.about": "Shows the newest picture from the camera of each printer, and asks for new ones on a timer.",
+  "dashboard.settings.interval": "Seconds between pictures",
+  "dashboard.cameras.title": "Cameras",
+  "dashboard.cameras.next": "New pictures in {seconds} s",
+  "dashboard.cameras.refreshAll": "Get new pictures from every camera now",
+  "dashboard.cameras.refresh": "Get a new picture from {name} now",
+  "dashboard.cameras.open": "Open a larger view of {name}",
+  "dashboard.cameras.none": "No printer here has a camera.",
+  "dashboard.cameras.noneNote": "Add a camera on the Cameras tab of a printer, or choose other printers in the settings of this card.",
+  "dashboard.cameras.noStill": "This camera sends no still pictures. Open it and press play.",
+  "dashboard.cameras.larger.note": "This is the newest picture from {camera}.",
+  "dashboard.cameras.larger.refresh": "New picture",
+  "dashboard.cameras.larger.printer": "Open the printer",
+  "dashboard.template.cameras.name": "Cameras",
+  "dashboard.template.cameras.about": "Shows the camera of every printer, with a summary of the fleet above it."
 }

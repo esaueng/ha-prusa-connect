@@ -4,6 +4,7 @@ import type { Component } from 'svelte';
 
 import type { CardProps, SlotRegistry } from '../../../slots';
 import CameraCard from './camera-tile.svelte';
+import CamerasCard from './camera-wall-tile.svelte';
 import ClockCard from './clock-tile.svelte';
 import { CORE_CARDS } from './declarations';
 import FinishingCard from './finishing-tile.svelte';
@@ -21,6 +22,7 @@ const COMPONENTS: Readonly<Record<string, Component<CardProps>>> = {
   finishing: FinishingCard,
   temperature: TemperatureCard,
   camera: CameraCard,
+  cameras: CamerasCard,
   note: NoteCard,
   clock: ClockCard,
   issues: IssuesCard,

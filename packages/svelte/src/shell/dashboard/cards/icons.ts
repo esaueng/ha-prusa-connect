@@ -5,6 +5,7 @@
 import type { LucideIcon } from '@lucide/svelte';
 import ActivityIcon from '@lucide/svelte/icons/activity';
 import CameraIcon from '@lucide/svelte/icons/camera';
+import CctvIcon from '@lucide/svelte/icons/cctv';
 import ClockIcon from '@lucide/svelte/icons/clock';
 import FlagIcon from '@lucide/svelte/icons/flag';
 import LayoutGridIcon from '@lucide/svelte/icons/layout-grid';
@@ -22,6 +23,7 @@ const CORE_ICONS: Readonly<Record<string, LucideIcon>> = {
   'core/finishing': FlagIcon,
   'core/temperature': ThermometerIcon,
   'core/camera': CameraIcon,
+  'core/cameras': CctvIcon,
   'core/note': StickyNoteIcon,
   'core/clock': ClockIcon,
   'core/issues': TriangleAlertIcon,

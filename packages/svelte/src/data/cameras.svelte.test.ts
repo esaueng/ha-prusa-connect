@@ -161,6 +161,23 @@ describe('Cameras', () => {
     expect(store.stillUrl({ ...still, snapshot: false })).toBeUndefined();
   });
 
+  // A card that keeps its own pace, or a person who asks for a frame now,
+  // names the moment, and each moment is a new address.
+  it('gives a still address for a moment the caller chose', () => {
+    const { client } = stubClient([]);
+    const store = createCameras(client, 'printer-1');
+    const still = cameraOf('front', 'printer-1');
+
+    const first = store.stillAt(still, 1_790_000_000_000);
+    const again = store.stillAt(still, 1_790_000_015_000);
+
+    expect(first).toContain('/api/v1/cameras/front/snapshot');
+    expect(first).toContain('1790000000000');
+    expect(again).not.toBe(first);
+    expect(first).not.toBe(store.snapshotUrl('front'));
+    expect(store.stillAt({ ...still, snapshot: false }, 1)).toBeUndefined();
+  });
+
   // A camera that announces its frames loads its still on each one and not on
   // the clock; a camera that announces none still follows the clock.
   it('loads a still when its camera announces a frame', () => {
