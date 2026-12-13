@@ -164,6 +164,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wizard-smoke
+          # The upload holds what was inside binaries/, not the folder, so the
+          # folder the steps below run from has to be named here.
+          path: binaries
 
       # A 32-bit ARM binary runs in a container under QEMU on an x86 runner.
       - name: Teach Docker to run 32-bit ARM
@@ -193,6 +196,9 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wizard-smoke
+          # The upload holds what was inside binaries/, not the folder, so the
+          # folder the steps below run from has to be named here.
+          path: binaries
 
       - name: Walk the wizard
         run: |
