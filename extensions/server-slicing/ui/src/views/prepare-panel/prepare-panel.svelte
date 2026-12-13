@@ -51,6 +51,8 @@
   import { CutPlane } from '../../plate/cut-plane.svelte';
   import { Measure } from '../../plate/measure.svelte';
   import { Plate, type SplitInto } from '../../plate/plate.svelte';
+  import { PlateKeeper } from '../../plate/plate-keeper';
+  import { freeParts } from '../../plate/kept-plate';
   import { gizmoFrame } from '../../plate/transforms';
   import type { SendSnapshot } from '../../plate/sendable';
   import {
@@ -356,6 +358,25 @@
     };
   });
   const plate = new Plate(() => bed);
+  /**
+   * Keeps the plate in this browser as it changes, so a reload, or a visit
+   * to another page and back, puts it back as it was left.
+   */
+  const shelf = untrack(() => api.plates);
+  const keeper = shelf
+    ? new PlateKeeper(shelf, () => {
+        notice = { key: 'slicer.plate.notice.notKept', params: {} };
+      })
+    : undefined;
+  /**
+   * The kept plate has been read, or there was none. Until then the plate is
+   * not written, so the empty plate the page opens on never replaces it.
+   */
+  let reopened = $state(false);
+  $effect(() => {
+    const { parts } = plate;
+    if (keeper && reopened) keeper.keep(parts, source);
+  });
   /** What the paint tools are set to; it stays as it is between strokes. */
   const brush = new PaintBrush();
   /** What the Cut tool is set to. */
@@ -742,6 +763,31 @@
 
   /** True once the workspace closed. A function, so each wait reads it anew. */
   const closed = (): boolean => controller.signal.aborted;
+
+  /**
+   * Puts back the plate this browser kept, then opens the model in Storage
+   * the page was opened on. A page opened on a model starts from that model,
+   * unless the kept plate was opened on the same one: then the plate is
+   * put back as it was left, with the person's changes.
+   */
+  const openPlate = async (from: string | undefined): Promise<void> => {
+    const kept = await keeper?.reopen();
+    if (closed()) {
+      if (kept) freeParts(kept.parts);
+      return;
+    }
+    if (kept && (from === undefined || kept.source === from)) {
+      plate.reopen(kept.parts);
+    } else {
+      if (kept) freeParts(kept.parts);
+      if (from)
+        void load(
+          [api.read(from, controller.signal)],
+          [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
+        );
+    }
+    reopened = true;
+  };
 
   /**
    * `names` holds the name of a file that is not here yet, such as one read
@@ -1272,13 +1318,16 @@
         if (!signal.aborted) destinationFault = describeFault(error);
       });
 
-    if (from)
-      void load(
-        [api.read(from, signal)],
-        [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
-      );
+    void openPlate(from);
+    // A reload right after a change still keeps it.
+    const flush = (): void => {
+      void keeper?.flush();
+    };
+    window.addEventListener('pagehide', flush);
 
     return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
       controller.abort();
       preview.dispose();
       importNotes = [];

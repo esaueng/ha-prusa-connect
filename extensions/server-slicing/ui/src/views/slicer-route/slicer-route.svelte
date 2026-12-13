@@ -6,6 +6,7 @@
 <script lang="ts">
   import { askBeforeLeaving } from '../../leave-guard.svelte';
   import { PageAddress } from '../../page-address.svelte';
+  import { plateShelfIn } from '../../plate/plate-shelf';
   import { ModuleRecords } from '../../remembered.svelte';
   import { heldSession } from '../../session';
   import { SlicerStore } from '../../store.svelte';
@@ -14,7 +15,6 @@
 
   const { host, api } = heldSession();
   const store = new SlicerStore(api);
-  const prepare = prepareOn(host.client, api);
   const address = new PageAddress(window);
 
   // The listings remember their columns, view and page size, and the workspace
@@ -29,6 +29,13 @@
   const namespace = host.pageHref('slicer').split('/')[2] ?? '';
   const coreBase = `${window.location.origin}/api/v1`;
   const apiBase = `${coreBase}/modules/${namespace}`;
+
+  // The plate is kept in this browser for the person signed in, so a reload
+  // puts it back and nobody else who signs in here sees it.
+  const prepare = {
+    ...prepareOn(host.client, api),
+    plates: plateShelfIn(`${namespace}.plates`, host.principal.id),
+  };
 
   $effect(() => {
     store.start();

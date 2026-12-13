@@ -580,6 +580,47 @@ export class Plate {
   }
 
   /**
+   * Puts back the parts of a plate the browser kept, as they were left. It
+   * takes them only on an empty plate, so a file added while they were read
+   * is not mixed with them, and only within the plate's triangle limit. It
+   * records no Undo step and selects nothing. The plate takes the meshes, and
+   * frees them when it refuses them.
+   */
+  reopen(parts: readonly Part[]): boolean {
+    const meshes = parts
+      .flatMap((part) => [
+        part.geometry,
+        ...part.modifiers.map((modifier) => modifier.geometry),
+      ])
+      .filter((mesh, at, all) => all.indexOf(mesh) === at);
+    if (
+      this.#parts.length > 0 ||
+      this.#history.length > 0 ||
+      parts.reduce((total, part) => total + partTriangles(part), 0) >
+        MAX_PLATE_TRIANGLES
+    ) {
+      for (const mesh of meshes) mesh.dispose();
+      return false;
+    }
+    for (const mesh of meshes)
+      if (!this.#meshes.includes(mesh)) this.#meshes.push(mesh);
+    // New parts and modifiers take numbers after the kept ones, so no id is
+    // used twice.
+    const numberOf = (id: string): number =>
+      Number.parseInt(id.slice(id.lastIndexOf('-') + 1), 10) || 0;
+    for (const part of parts) {
+      this.#next = Math.max(this.#next, numberOf(part.id) + 1);
+      for (const modifier of part.modifiers)
+        this.#nextModifier = Math.max(
+          this.#nextModifier,
+          numberOf(modifier.id) + 1,
+        );
+    }
+    this.#setParts(parts);
+    return true;
+  }
+
+  /**
    * A press on a part. A plain press selects that part alone, unless it is
    * selected already, so a drag moves the whole selection. With Shift it is
    * added to the selection or taken out of it. A press on the empty bed

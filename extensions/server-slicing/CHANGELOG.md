@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.22.0 - 2026-12-13
+
+### Fixed
+
+- A reload of the Slicing page emptied the build plate. The browser now keeps the plate for the person signed in and puts it back as it was left: each part's place, rotation, scale, settings, modifiers and painting. It also comes back after a visit to another page. A page opened on a model from Storage starts from that model, unless the kept plate was opened on the same model.
+
 ## 0.21.2 - 2026-11-30
 
 ### Fixed

@@ -19,6 +19,7 @@ its G-code in Storage.
 The **Slicing** page opens on the build plate of a printer. Add STL and 3MF
 files, place, lay flat and arrange them, choose the print settings, and
 press **Print** to slice the plate and start it on an idle printer.
+The browser keeps the plate for you, so a reload puts it back as you left it.
 
 On a busy printer, **Add to queue** slices the plate and adds it to Print
 queue. Install and enable the Print queue extension and approve the call

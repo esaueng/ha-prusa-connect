@@ -1,0 +1,137 @@
+// The plate the workspace keeps in the browser: a reload, which opens the
+// workspace again, puts back the parts the person left, where they left them.
+import { page, userEvent } from 'vitest/browser';
+import { describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+
+import { readKeptPlate } from '../../plate/kept-plate';
+import { type PlateShelf, plateShelfIn } from '../../plate/plate-shelf';
+import { t } from '../../test/fakes';
+import { OwnPresetServer } from '../../test/presets';
+import type { PrepareApi } from './prepare-api';
+import {
+  charlie,
+  henry,
+  memory,
+  modelFile,
+  testPrepare,
+  xl,
+} from './prepare-fixtures';
+import PreparePanel from './prepare-panel.svelte';
+
+const status = () => page.getByTestId('plate-status');
+const placeX = () => page.getByLabelText('Position X (mm)');
+const objects = () => page.getByTestId('object-list');
+/** The names in the object list, in its order. */
+const names = () =>
+  objects()
+    .getByTestId('object-select')
+    .elements()
+    .map((one) => one.textContent.trim());
+/** Selects the first object in the list, so the transform panel shows it. */
+const selectFirst = async (): Promise<void> => {
+  await objects().getByTestId('object-select').first().click();
+};
+
+const shelf = (): PlateShelf =>
+  plateShelfIn(`prepare-kept-test-${crypto.randomUUID()}`, 'user:alice');
+
+/** Opens the workspace on `source`, as the page does after a reload. */
+const open = async (plates: PlateShelf, source?: string) => {
+  await page.viewport(1440, 900);
+  const api: PrepareApi = {
+    ...testPrepare,
+    ownPresets: new OwnPresetServer(),
+    read: (ref) => Promise.resolve(modelFile(ref.split('/').at(-1))),
+    plates,
+  };
+  return render(PreparePanel, {
+    props: {
+      api,
+      hasSlicer: true,
+      devices: [henry, charlie, xl],
+      remember: memory(),
+      ...(source === undefined ? {} : { source }),
+      t,
+    },
+  });
+};
+
+/** Waits until the shelf holds a plate of `count` parts. */
+const kept = async (plates: PlateShelf, count: number): Promise<void> => {
+  await expect
+    .poll(async () => readKeptPlate((await plates.read())?.plate)?.parts.length)
+    .toBe(count);
+};
+
+/** Puts the one part at X = 80 mm and waits until the shelf holds that place. */
+const moveTo80 = async (plates: PlateShelf): Promise<void> => {
+  await placeX().fill('80');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(placeX()).toHaveValue(80);
+  await expect
+    .poll(async () => readKeptPlate((await plates.read())?.plate)?.parts[0]?.x)
+    .toBe(80);
+};
+
+describe('the plate kept between visits', () => {
+  it('puts back a part after a reload, where it was moved to', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await moveTo80(plates);
+    await first.unmount();
+
+    // The page opens on its bare address, as the sidebar link opens it.
+    await open(plates);
+    await expect.element(status()).toMatchTextContent('1 part');
+    expect(names()).toEqual(['bracket.stl']);
+    await selectFirst();
+    await expect.element(placeX()).toHaveValue(80);
+    // Putting the plate back is not a step to undo.
+    await expect
+      .element(page.getByRole('button', { name: 'Undo' }))
+      .toBeDisabled();
+  });
+
+  it('puts back the plate once, with its changes, when the page opens on the same model again', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await moveTo80(plates);
+    await first.unmount();
+
+    await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    expect(names()).toEqual(['bracket.stl']);
+    await selectFirst();
+    await expect.element(placeX()).toHaveValue(80);
+  });
+
+  it('starts from the model when the page opens on another one', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await first.unmount();
+
+    await open(plates, 'local:parts/clip.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect.poll(names).toEqual(['clip.stl']);
+  });
+
+  it('keeps an emptied plate empty', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await selectFirst();
+    await userEvent.keyboard('{Delete}');
+    await expect.element(status()).toMatchTextContent('0 parts');
+    await kept(plates, 0);
+    await first.unmount();
+
+    await open(plates);
+    await expect.element(status()).toMatchTextContent('0 parts');
+  });
+});

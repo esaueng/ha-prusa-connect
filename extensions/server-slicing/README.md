@@ -286,6 +286,14 @@ remove it, and take the last change back. Ctrl+Shift+Z or Ctrl+Y (⌘⇧Z on a
 Mac) makes it again. A part that is outside the print volume turns red, and
 the plate does not print until it fits.
 
+The browser keeps the plate for the person signed in, in IndexedDB, a
+database each browser has for the pages it opens. A reload, or a visit to
+another page and back, puts the plate back as it was left: each part's
+place, rotation, scale, settings, modifiers and painting. Undo starts empty
+again. A page opened on a model from Storage starts from that model, unless
+the kept plate was opened on the same model. When the browser cannot keep
+the plate, the page says that a reload will empty it.
+
 A drag of a handle snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while
 Shift is held. With Move, Rotate or Scale chosen and one part selected, a
 panel at the right of the plate takes a typed position and a turn in degrees.
