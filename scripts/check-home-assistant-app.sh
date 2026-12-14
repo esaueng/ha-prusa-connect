@@ -100,6 +100,10 @@ curl -fsS "$origin/" | grep -F '<html' >/dev/null
 curl -fsS "$origin/api/v1/health" | jq -ec 'select(.status == "ok" and (.version | length > 0)) | {status,version}'
 compose exec -T ha-prusa-connect setpriv --reuid=prusa --regid=prusa --clear-groups \
   test -r /etc/ssl/certs/ca-certificates.crt
+# The server takes stills from an RTSP stream with ffmpeg, as its own user.
+compose exec -T ha-prusa-connect setpriv --reuid=prusa --regid=prusa --clear-groups \
+  ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=gray:s=64x36 \
+  -frames:v 1 -f image2 -c:v mjpeg -y /tmp/still.jpg
 # shellcheck disable=SC2016 # Expand process paths inside the container.
 compose exec -T ha-prusa-connect sh -ec '
   for process in /proc/[0-9]*; do
