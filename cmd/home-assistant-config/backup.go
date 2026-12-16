@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -123,7 +124,7 @@ func finishBackup(dir string) error {
 
 // Consume each copy by rename. After an interrupted restore the remaining
 // files can be installed before any server process opens a database.
-func restoreBackup(dir string) error {
+func restoreBackup(ctx context.Context, dir string) error {
 	if _, err := os.Lstat(filepath.Join(dir, localMarker)); err == nil {
 		return finishBackup(dir)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -149,16 +150,75 @@ func restoreBackup(dir string) error {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("unexpected snapshot entry %s", path)
 		}
-		rel := strings.TrimPrefix(path, snapshot+"/")
-		for _, suffix := range []string{"-shm", "-wal", "-journal"} {
-			if e := root.Remove(rel + suffix); e != nil && !errors.Is(e, fs.ErrNotExist) {
-				return e
-			}
-		}
-		return root.Rename(path, rel)
+		return restoreDatabase(ctx, root, path)
 	})
 	if err != nil {
 		return err
 	}
 	return finishBackup(dir)
+}
+
+func restoreDatabase(ctx context.Context, root *os.Root, path string) error {
+	rel := strings.TrimPrefix(path, snapshot+"/")
+	if e := root.Remove(rel + "-shm"); e != nil && !errors.Is(e, fs.ErrNotExist) {
+		return e
+	}
+	keep, e := validOriginal(ctx, root, rel)
+	if e != nil {
+		return e
+	}
+	if keep {
+		return root.Remove(path)
+	}
+	for _, suffix := range []string{"-shm", "-wal", "-journal"} {
+		if e = root.Remove(rel + suffix); e != nil && !errors.Is(e, fs.ErrNotExist) {
+			return e
+		}
+	}
+	return root.Rename(path, rel)
+}
+
+// A forced stop can leave a snapshot in a later offline archive. SQLite
+// reads committed WAL frames during the check. A disk or permission error
+// must stop the restore before it replaces a potentially newer database.
+func validOriginal(ctx context.Context, root *os.Root, name string) (ok bool, err error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("unexpected database entry %s", name)
+	}
+	source := filepath.Join(root.Name(), name)
+	resolved, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return false, err
+	}
+	base, err := filepath.EvalSymlinks(root.Name())
+	if err != nil {
+		return false, err
+	}
+	if resolved != filepath.Join(base, name) {
+		return false, fmt.Errorf("unexpected database link %s", name)
+	}
+	if ok, err = isDatabase(source); !ok || err != nil {
+		return false, err
+	}
+	uri := url.URL{Scheme: "file", Path: source, RawQuery: "mode=rw"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	var result string
+	err = db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&result)
+	var engine *sqlite.Error
+	if errors.As(err, &engine) &&
+		(engine.Code()&0xff == sqlite3.SQLITE_CORRUPT || engine.Code() == sqlite3.SQLITE_NOTADB) {
+		return false, nil
+	}
+	return result == "ok", err
 }

@@ -20,8 +20,8 @@ tags:
    database with the SQLite backup API before Home Assistant reads the files.
 2. Keep the original files in the archive. Home Assistant skips the hooks
    when the server is stopped, so a backup made then needs the originals.
-3. Exclude the origin marker from the archive. On restore, install each
-   database copy before the server starts. On the original host, discard
+3. Exclude the origin marker from the archive. On restore, check each database
+   with SQLite. Use the copy when the original is missing or corrupt. On the original host, discard
    copies left after an interrupted backup.
 4. Retry temporary SQLite startup failures for up to four minutes and
    17 seconds of waiting. Report a failed start through Home Assistant.

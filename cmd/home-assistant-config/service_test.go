@@ -45,8 +45,8 @@ func TestLiveBackup(t *testing.T) {
 				}
 				want = 1
 			}
-			require.NoError(t, restoreBackup(dir))
-			require.NoError(t, restoreBackup(dir))
+			require.NoError(t, restoreBackup(t.Context(), dir))
+			require.NoError(t, restoreBackup(t.Context(), dir))
 			require.NoDirExists(t, filepath.Join(dir, snapshot))
 			db, err = sql.Open("sqlite", path)
 			require.NoError(t, err)
@@ -75,20 +75,19 @@ func TestRecovery(t *testing.T) {
 	failure := errors.New("failed")
 	calls := 0
 	start := func(context.Context) (bool, error) { calls++; return true, failure }
-	var alerts []int
-	require.ErrorIs(t, recoverService(t.Context(), start, 0, func() { alerts = append(alerts, calls) }), failure)
-	require.Equal(t, []int{6}, alerts)
+	require.ErrorIs(t, recoverService(t.Context(), start, 0), failure)
+
 	require.Equal(t, 9, calls)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	require.ErrorIs(
 		t,
-		recoverService(ctx, func(context.Context) (bool, error) { cancel(); return true, failure }, time.Second, nil),
+		recoverService(ctx, func(context.Context) (bool, error) { cancel(); return true, failure }, time.Second),
 		context.Canceled,
 	)
 	require.ErrorIs(
 		t,
-		recoverService(t.Context(), func(context.Context) (bool, error) { return false, failure }, 0, nil),
+		recoverService(t.Context(), func(context.Context) (bool, error) { return false, failure }, 0),
 		failure,
 	)
 }
@@ -137,4 +136,50 @@ func TestSupervisorEnvironment(t *testing.T) {
 		_, present := os.LookupEnv(key)
 		require.False(t, present)
 	}
+}
+
+func TestSlowStartAlert(t *testing.T) {
+	t.Parallel()
+	alerted := make(chan struct{})
+	require.NoError(
+		t,
+		monitorStart(
+			t.Context(),
+			time.Millisecond,
+			func(context.Context) bool { return false },
+			func() { close(alerted) },
+			func() error {
+				select {
+				case <-alerted:
+					return nil
+				case <-time.After(5 * time.Second):
+					return errors.New("missing startup alert")
+				}
+			},
+		),
+	)
+}
+
+func TestStoppedBackupAfterForcedKill(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "records.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.Exec("PRAGMA journal_mode=WAL; CREATE TABLE items(id INTEGER); INSERT INTO items VALUES(1)")
+	require.NoError(t, err)
+	require.NoError(t, prepareBackup(t.Context(), dir))
+	_, err = db.Exec("INSERT INTO items VALUES(2)")
+	require.NoError(t, err)
+	restored := t.TempDir()
+	require.NoError(t, os.CopyFS(restored, os.DirFS(dir)))
+	require.NoError(t, db.Close())
+	require.NoError(t, os.Remove(filepath.Join(restored, localMarker)))
+	require.NoError(t, restoreBackup(t.Context(), restored))
+	db, err = sql.Open("sqlite", filepath.Join(restored, "records.db"))
+	require.NoError(t, err)
+	var rows int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM items").Scan(&rows))
+	require.Equal(t, 2, rows)
+	require.NoError(t, db.Close())
 }

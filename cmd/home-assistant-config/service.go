@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,14 +36,17 @@ func command(mode string) error {
 	case "finish":
 		return finishBackup(dataDir)
 	case "restore":
-		return restoreBackup(dataDir)
+		return restoreBackup(ctx, dataDir)
 	case "serve":
 		alert := func() {
 			if e := notify(ctx, notificationURL, token); e != nil {
 				fmt.Fprintln(os.Stderr, "Home Assistant notification failed", e)
 			}
 		}
-		err := recoverService(ctx, startServer, time.Second, alert)
+		const warningDelay = 75 * time.Second
+		err := monitorStart(ctx, warningDelay, serverListening, alert, func() error {
+			return recoverService(ctx, startServer, time.Second)
+		})
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -55,13 +59,43 @@ func command(mode string) error {
 	}
 }
 
+func serverListening(ctx context.Context) bool {
+	const timeout = time.Second
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", "127.0.0.1:8080")
+	if err != nil {
+		return false
+	}
+	return conn.Close() == nil
+}
+
+// A startup can block inside SQLite before the first retry.
+func monitorStart(
+	ctx context.Context,
+	delay time.Duration,
+	ready func(context.Context) bool,
+	alert func(),
+	run func() error,
+) error {
+	done := make(chan struct{})
+	timer := time.AfterFunc(delay, func() {
+		defer close(done)
+		if ctx.Err() == nil && !ready(ctx) && ctx.Err() == nil {
+			alert()
+		}
+	})
+	err := run()
+	if !timer.Stop() {
+		<-done
+	}
+	return err
+}
+
 func recoverService(
 	ctx context.Context,
 	start func(context.Context) (bool, error),
 	second time.Duration,
-	alert func(),
 ) error {
-	const longDelay = 60
 	for _, delay := range []int{2, 5, 10, 20, 40, 60, 60, 60, 0} {
 		retry, err := start(ctx)
 		if ctx.Err() != nil {
@@ -69,11 +103,6 @@ func recoverService(
 		}
 		if !retry || delay == 0 {
 			return err
-		}
-		// Two missed watchdog checks can restart the container before the last retry.
-		if delay == longDelay && alert != nil {
-			alert()
-			alert = nil
 		}
 		fmt.Fprintf(os.Stderr, "SQLite unavailable. Retrying in %d seconds.\n", delay)
 		select {
