@@ -51,6 +51,13 @@ if [ -e "$handover/config.yaml" ] && data_is_empty; then
     say 'Took over the data the local app handed over, and removed its copy from the share folder.'
 fi
 
+# Supervisor can restore private files as root. Keep links inside the tree
+# from changing ownership of their targets.
+if [ -d "$data" ] && [ ! -L "$data" ]; then
+    chown -hR -P prusa:prusa "$data"
+    setpriv --reuid=prusa --regid=prusa --clear-groups --no-new-privs /usr/local/bin/ha-prusa-connect-config restore
+fi
+
 if wants_handover; then
     if [ ! -e "$data/config.yaml" ]; then
         say 'This app has no data to hand over. Turn off "handover" to start it.'
