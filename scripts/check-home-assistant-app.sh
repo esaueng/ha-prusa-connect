@@ -201,6 +201,46 @@ token=$(curl -fsS -D - -o /dev/null -H "Code: $registration" "$origin/p/register
   awk 'tolower($1) == "token:" { sub(/\r$/, "", $2); print $2 }')
 test -n "$token"
 
+# Run the manifest hooks while the server serves the record store.
+run_backup_hook() {
+  local command
+  command=$(ruby -ryaml -e 'puts YAML.safe_load(File.read(ARGV.fetch(0))).fetch(ARGV.fetch(1))' \
+    "$work/ha-prusa-connect/config.yaml" "$1")
+  compose exec -T "$service" sh -ec "$command"
+}
+run_backup_hook backup_pre
+compose exec -T "$service" test -s /data/prusa-connect/.ha-sqlite-snapshot/records.db
+curl -fsS -b "$work/cookies" "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
+run_backup_hook backup_post
+compose exec -T "$service" test ! -e /data/prusa-connect/.ha-sqlite-snapshot
+
+# A stop between hooks must leave a stopped backup with only the live data.
+run_backup_hook backup_pre
+compose stop -t 30 "$service"
+compose run --rm --no-deps --entrypoint sh "$service" -ec '
+  test ! -e /data/prusa-connect/.ha-sqlite-snapshot
+  test ! -e /data/prusa-connect/.ha-backup-origin
+'
+start_app
+wait_for_setup 'done'
+sign_in
+wait_for_record_store
+
+# Supervisor can restore a private snapshot with root ownership.
+run_backup_hook backup_pre
+compose exec -T "$service" sh -ec '
+  cd /data/prusa-connect
+  rm .ha-backup-origin
+  chown -R root:root .ha-sqlite-snapshot
+'
+start_app --force-recreate
+wait_for_setup 'done'
+sign_in
+wait_for_record_store
+curl -fsS -b "$work/cookies" "$origin$state_url/smoke-test" |
+  jq -e '.value == {units:"metric"}' >/dev/null
+
 # Upgrade an existing app whose operator file predates the record backend.
 compose exec -T ha-prusa-connect setpriv --reuid=prusa --regid=prusa --clear-groups \
   sh -ec 'cat > /data/prusa-connect/config.yaml' <<'YAML'

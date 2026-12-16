@@ -16,4 +16,4 @@ RUN chmod -R u=rwX,go=rX /opt/modules/buddy3d-camera /opt/modules/server-slicing
 COPY --chmod=0644 server.yaml /usr/local/share/ha-prusa-connect/server.yaml
 COPY --chmod=0755 run.sh /usr/local/bin/ha-prusa-connect
 
-ENTRYPOINT ["/usr/local/bin/ha-prusa-connect"]
+ENTRYPOINT ["/usr/local/bin/ha-prusa-connect-config", "serve"]

@@ -24,6 +24,13 @@ const (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := command(os.Args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	for _, prepare := range []func(path, defaults string) error{addRecordDatabase, addLocalModules} {
 		if err := prepare("config.yaml", appDefaultsPath); err != nil {
 			fmt.Fprintln(os.Stderr, "Prepare the Home Assistant server configuration:", err)

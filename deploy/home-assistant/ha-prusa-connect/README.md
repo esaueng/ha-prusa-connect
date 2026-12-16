@@ -128,6 +128,17 @@ backups. A host administrator can edit `config.yaml` inside the app
 container and restart the app for advanced changes after setup.
 Keep file and database paths within the app's data folder.
 
+The server stays online during backups. Allow free space for an extra copy
+of each SQLite database and the backup archive. Each database has its own
+snapshot time. Stop the app before a backup to capture all files at one time.
+Restore online backups with this version or a later one so the app installs
+the database copies before it starts.
+
+The app retries a busy database or a shared memory file size error for over
+four minutes. It uses Home Assistant API access to send a persistent
+notification after repeated failures and when the server gives up. Check free
+space and the app log before starting it again.
+
 The default database for module settings is `/data/prusa-connect/records.db`.
 On upgrade, the app adds the database to `config.yaml` when the file has no
 `resources.db` block and the server's resource overlay has no record database.
