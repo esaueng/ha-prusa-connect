@@ -85,7 +85,7 @@ func copyDatabase(ctx context.Context, source, dest string) (err error) {
 	if err = os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	src := url.URL{Scheme: "file", Path: source, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	src := url.URL{Scheme: "file", Path: source, RawQuery: "mode=rw&_pragma=busy_timeout(5000)"}
 	dst := url.URL{Scheme: "file", Path: dest}
 	db, err := sql.Open("sqlite", src.String())
 	if err != nil {
@@ -97,7 +97,7 @@ func copyDatabase(ctx context.Context, source, dest string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	return conn.Raw(func(driver any) error {
+	err = conn.Raw(func(driver any) error {
 		api, ok := driver.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
 		})
@@ -111,6 +111,20 @@ func copyDatabase(ctx context.Context, source, dest string) (err error) {
 		_, e = b.Step(-1)
 		return errors.Join(e, b.Finish())
 	})
+	if err != nil {
+		return err
+	}
+	// Supervisor reads the database and WAL separately. If SQLite recycles
+	// the WAL between those reads, the main file must already contain every
+	// transaction that the snapshot includes.
+	var busy, frames, written int
+	if err = conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(FULL)").Scan(&busy, &frames, &written); err != nil {
+		return err
+	}
+	if busy != 0 || written != frames {
+		return fmt.Errorf("incomplete SQLite checkpoint (%d of %d frames)", written, frames)
+	}
+	return nil
 }
 
 func finishBackup(dir string) error {

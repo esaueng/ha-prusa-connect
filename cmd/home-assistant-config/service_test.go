@@ -183,3 +183,33 @@ func TestStoppedBackupAfterForcedKill(t *testing.T) {
 	require.Equal(t, 2, rows)
 	require.NoError(t, db.Close())
 }
+
+func TestArchiveCrossesWALCheckpoint(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "records.db")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.Exec(
+		"PRAGMA journal_mode=WAL; CREATE TABLE items(id INTEGER); INSERT INTO items VALUES(1); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO items VALUES(2)",
+	)
+	require.NoError(t, err)
+	require.NoError(t, prepareBackup(t.Context(), dir))
+	restored := t.TempDir()
+	require.NoError(t, os.CopyFS(restored, os.DirFS(dir)))
+	_, err = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	require.NoError(t, err)
+	wal, err := os.ReadFile(path + "-wal")
+	require.NoError(t, err)
+	require.Empty(t, wal)
+	require.NoError(t, os.WriteFile(filepath.Join(restored, "records.db-wal"), wal, privateFileMode))
+	require.NoError(t, db.Close())
+	require.NoError(t, os.Remove(filepath.Join(restored, localMarker)))
+	require.NoError(t, restoreBackup(t.Context(), restored))
+	db, err = sql.Open("sqlite", filepath.Join(restored, "records.db"))
+	require.NoError(t, err)
+	var rows int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM items").Scan(&rows))
+	require.Equal(t, 2, rows)
+	require.NoError(t, db.Close())
+}

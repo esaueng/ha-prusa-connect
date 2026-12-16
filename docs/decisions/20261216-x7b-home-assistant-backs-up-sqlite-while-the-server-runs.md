@@ -18,6 +18,8 @@ tags:
 
 1. Keep the server running during a Home Assistant backup. Copy each SQLite
    database with the SQLite backup API before Home Assistant reads the files.
+   Complete a full checkpoint so the main file holds the copied transactions
+   even if SQLite clears the write-ahead log while Home Assistant reads it.
 2. Keep the original files in the archive. Home Assistant skips the hooks
    when the server is stopped, so a backup made then needs the originals.
 3. Exclude the origin marker from the archive. On restore, check each database
