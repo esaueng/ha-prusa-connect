@@ -1,6 +1,6 @@
 name: ha-prusa-connect
 description: Self-hosted printer management built on Prusa Connect by Prusa Research.
-version: "0.1.20261213201220"
+version: "0.1.20261216164342"
 image: ghcr.io/esaueng/{arch}-ha-prusa-connect
 slug: ha-prusa-connect
 url: https://github.com/esaueng/ha-prusa-connect
@@ -8,7 +8,13 @@ arch: [amd64, aarch64]
 startup: application
 boot: auto
 timeout: 30
-backup: cold
+backup: hot
+backup_pre: /usr/bin/setpriv --reuid=prusa --regid=prusa --clear-groups --no-new-privs /usr/local/bin/ha-prusa-connect-config backup
+backup_post: /usr/bin/setpriv --reuid=prusa --regid=prusa --clear-groups --no-new-privs /usr/local/bin/ha-prusa-connect-config finish
+backup_exclude:
+  - prusa-connect/.ha-backup-origin
+  - prusa-connect/.ha-sqlite-staging
+homeassistant_api: true
 host_network: true
 ports:
   8080/tcp: 8080
