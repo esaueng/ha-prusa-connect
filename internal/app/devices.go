@@ -1162,8 +1162,8 @@ func (d *devices) publish(
 //
 // It exists for the frames that are about a machine and are not about a device
 // row: a registration is held by a connector and names no device until it is
-// approved, so its origin is the connector instance and the visibility answer
-// that covers it is the one for that resource.
+// approved, so its origin is the connector's admission stream. That origin is
+// visible only to callers who may admit devices.
 //
 // what names the thing the frame is about, for the log line alone.
 func (d *devices) publishAt(

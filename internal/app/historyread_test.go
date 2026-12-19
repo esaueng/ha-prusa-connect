@@ -138,6 +138,33 @@ func printerOrigin(t *testing.T, id string) event.Origin {
 	return origin
 }
 
+func TestLegacyDriverHistoryCannotRevealRegistrationCodes(t *testing.T) {
+	t.Parallel()
+
+	origin, err := event.NewOrigin(event.Kind(ref.KindDriver), "xbuddy")
+	require.NoError(t, err)
+	store := newHistoryStore(t)
+	require.NoError(t, store.AppendFacts(t.Context(), []historyapi.Fact{
+		{At: historyBase, Ref: origin, Type: event.TypeDeviceRegistrationApproved,
+			Sequence: 1, Epoch: "epoch-a", Payload: json.RawMessage(`{"code":"SECRET"}`), Class: event.ClassState},
+		{At: historyBase, Ref: origin, Type: event.TypeDeviceRegistrationRefused,
+			Sequence: 2, Epoch: "epoch-a", Payload: json.RawMessage(`{"connector":"xbuddy"}`), Class: event.ClassState},
+		{At: historyBase, Ref: origin, Type: event.TypeResourceStateChanged,
+			Sequence: 3, Epoch: "epoch-a", Payload: json.RawMessage(`{"resource":"xbuddy"}`), Class: event.ClassState},
+	}))
+
+	reader := historyReader{feed: oneProvider{provider: store}, seen: visibility{
+		graph: staticGraph{answer: authz.Visibility{Resources: []authz.VisibleResource{
+			{Ref: instanceRef(t, ref.KindDriver, "xbuddy")},
+		}}},
+		admission: &admissionOrigins{},
+	}}
+	page, err := reader.Facts(t.Context(), "user:viewer", httpapi.HistoryFactQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, event.TypeResourceStateChanged, page.Items[0].Type)
+}
+
 // TestAPastReadIsNarrowedToWhatTheCallerMayObserve is the authorization half of
 // this surface, and it is the reason the read exists at all: a caller who
 // cannot see a printer in the present must not be able to read its past.

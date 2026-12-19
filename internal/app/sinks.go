@@ -514,6 +514,8 @@ type sinkFactFrame struct {
 func forwardToSink(sink eventsapi.Processor, frame stream.Frame) {
 	switch frame.Position.Origin.Kind() {
 	case event.KindDevice, event.Kind(ref.KindLink):
+	case event.KindAdmission:
+		return
 	default:
 		return
 	}

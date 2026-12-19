@@ -1257,7 +1257,15 @@ JobStarted is the data member of com.prusa.connect.device.job.started.
 type Kind string
 ```
 
-Kind is the resource kind half of an origin, as it appears in the source URN, the subject and the cursor. This package checks its shape only. The core owns the set of kinds.
+Kind is the source kind half of an origin, as it appears in the source URN, the subject and the cursor. This package checks its shape only. The core owns the set of kinds.
+
+#### `KindAdmission` {#event-kindadmission}
+
+```go
+const KindAdmission Kind = "admission"
+```
+
+KindAdmission holds registration events. It is separate from the driver resource origin, which a viewer may see without permission to admit devices.
 
 #### `KindDevice` {#event-kinddevice}
 
@@ -1491,7 +1499,7 @@ type RegistrationAnnounced struct {
     // screen. It is the id every operation on the registration surface takes.
     Code string `json:"code"`
     // Connector is the connector instance of this registration, without the
-    // resource kind: the origin reads driver:<name> and this reads <name>.
+    // source kind: the origin reads admission:<name> and this reads <name>.
     Connector string `json:"connector"`
     // Fingerprint is the identity the machine keeps across reconnections.
     // After approval it is the key of the connector's allowlist.

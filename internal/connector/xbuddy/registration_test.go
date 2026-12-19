@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // The four admission modes of earlier research, each in both directions: a
@@ -86,43 +88,116 @@ func TestTheFourAdmissionModes(t *testing.T) {
 	}
 }
 
-// A printer that retries registration gets the code it already has. Piling up
-// codes for one printer is an operator reading the wrong one out.
-func TestARetriedRegistrationKeepsItsCode(t *testing.T) {
+// A fingerprint is visible to a printer viewer. It cannot retrieve a pending
+// code, because that would let the viewer race the real printer after approval.
+func TestAProtectedPendingRegistrationCannotBeClaimedAgain(t *testing.T) {
 	t.Parallel()
 
-	registry := newRegistrar(ModeToken, defaultMaxRegistrations)
+	for _, mode := range []Mode{ModeToken, ModeBoth} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			registry := newRegistrar(mode, defaultMaxRegistrations)
 
-	first, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Firmware: "6.4.0"})
-	if err != nil {
-		t.Fatalf("begin: %v", err)
+			first, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Firmware: "6.4.0"})
+			require.NoError(t, err)
+
+			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Firmware: "6.5.0"})
+			require.ErrorIs(t, err, ErrRefused)
+
+			_, err = registry.complete(t.Context(), first)
+			require.ErrorIs(t, err, ErrRegistrationPending)
+
+			approved, err := registry.Approve(t.Context(), first, "user:tester")
+			require.NoError(t, err)
+			require.Equal(t, "6.4.0", approved.Firmware, "the duplicate changed the printer metadata")
+
+			_, err = registry.complete(t.Context(), first)
+			require.NoError(t, err)
+		})
 	}
+}
 
-	second, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Firmware: "6.5.0"})
-	if err != nil {
-		t.Fatalf("begin again: %v", err)
+func TestACompletedRegistrationCannotBeClaimedAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []Mode{ModeToken, ModeBoth} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+
+			registry := newRegistrar(mode, defaultMaxRegistrations)
+			code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-1"})
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+			if _, err = registry.Approve(t.Context(), code, "user:tester"); err != nil {
+				t.Fatalf("approve: %v", err)
+			}
+			admitted, err := registry.complete(t.Context(), code)
+			if err != nil {
+				t.Fatalf("complete: %v", err)
+			}
+
+			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
+			if !errors.Is(err, ErrRefused) {
+				t.Errorf("a completed fingerprint was registered again: %v", err)
+			}
+			if _, err = registry.complete(t.Context(), code); !errors.Is(err, ErrUnknownCode) {
+				t.Errorf("a completed code returned a token again: %v", err)
+			}
+			if _, err = registry.authenticate("FP-1", admitted.Token); err != nil {
+				t.Errorf("the original token was refused: %v", err)
+			}
+			held, ok := registry.registrationFor("FP-1")
+			if !ok || held.Serial != "SN-1" {
+				t.Errorf("a second registration changed the printer metadata: %+v", held)
+			}
+		})
 	}
+}
 
-	if first != second {
-		t.Errorf("a retry issued %q on top of %q", second, first)
+func TestAnApprovedRegistrationDoesNotRevealItsCodeOnRetry(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []Mode{ModeToken, ModeBoth} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			registry := newRegistrar(mode, defaultMaxRegistrations)
+			code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-APPROVED", Serial: "SN-1"})
+			require.NoError(t, err)
+			_, err = registry.Approve(t.Context(), code, "user:tester")
+			require.NoError(t, err)
+
+			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-APPROVED", Serial: "SN-ATTACKER"})
+			require.ErrorIs(t, err, ErrRefused)
+			collected, err := registry.complete(t.Context(), code)
+			require.NoError(t, err, "the real printer must still collect its approved token")
+			require.Equal(t, "SN-1", collected.Serial)
+		})
 	}
+}
 
-	if _, err = registry.complete(t.Context(), first); !errors.Is(err, ErrRegistrationPending) {
-		t.Errorf("an unapproved registration answers %v, and the printer polls on ErrRegistrationPending", err)
-	}
+func TestUnprotectedModesCanRetryAfterCompletion(t *testing.T) {
+	t.Parallel()
 
-	approved, err := registry.Approve(t.Context(), first, "user:tester")
-	if err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-
-	// The retry carried newer firmware, and that is what the operator approved.
-	if approved.Firmware != "6.5.0" {
-		t.Errorf("the approved registration reports firmware %q, want %q", approved.Firmware, "6.5.0")
-	}
-
-	if _, err = registry.complete(t.Context(), first); err != nil {
-		t.Errorf("an approved registration answers %v", err)
+	for _, mode := range []Mode{ModeNone, ModeFingerprint} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+			registry := newRegistrar(mode, defaultMaxRegistrations)
+			code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			if err != nil {
+				t.Fatalf("begin: %v", err)
+			}
+			if _, err = registry.Approve(t.Context(), code, "user:tester"); err != nil {
+				t.Fatalf("approve: %v", err)
+			}
+			if _, err = registry.complete(t.Context(), code); err != nil {
+				t.Fatalf("complete: %v", err)
+			}
+			again, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			if err != nil || again != code {
+				t.Errorf("retry returned code %q and error %v, want %q", again, err, code)
+			}
+		})
 	}
 }
 

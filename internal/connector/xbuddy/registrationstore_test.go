@@ -2,6 +2,7 @@ package xbuddy
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -17,6 +18,20 @@ type memoryRegistrations struct {
 	// order is the sequence the rows were written in, so Load answers the same
 	// way twice.
 	order []string
+}
+
+type failCompletedOnce struct {
+	*memoryRegistrations
+
+	failed bool
+}
+
+func (s *failCompletedOnce) Save(ctx context.Context, record admission.Record) error {
+	if record.Completed && !s.failed {
+		s.failed = true
+		return errors.New("store temporarily unavailable")
+	}
+	return s.memoryRegistrations.Save(ctx, record)
 }
 
 func newMemoryRegistrations() *memoryRegistrations {
@@ -81,6 +96,12 @@ func TestAnApprovedRegistrationIsRestoredByTheNextProcess(t *testing.T) {
 	known, err := second.authenticate("FP-1", admitted.Token)
 	require.NoError(t, err, "the printer approved before the restart was refused after it")
 	require.Equal(t, "FP-1", known)
+	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
+	require.ErrorIs(t, err, ErrRefused, "a restart made the fingerprint a registration credential")
+	_, err = second.complete(t.Context(), code)
+	require.ErrorIs(t, err, ErrUnknownCode, "a restart made the code a token credential")
+	_, err = second.authenticate("FP-1", admitted.Token)
+	require.NoError(t, err, "refusing a replay revoked the original token")
 
 	// And what it said about itself came back with it, so a listing does not
 	// report an anonymous machine.
@@ -125,6 +146,64 @@ func TestAPrinterThatPollsAfterARestartIsIssuedATokenItCanUse(t *testing.T) {
 	known, err := second.authenticate("FP-2", collected.Token)
 	require.NoError(t, err)
 	require.Equal(t, "FP-2", known)
+}
+
+func TestAnOperatorCanRecoverAPrinterThatLostItsCodeBeforeCollection(t *testing.T) {
+	t.Parallel()
+
+	store := newMemoryRegistrations()
+	first := newRegistrar(ModeToken, 0)
+	require.NoError(t, first.restore(t.Context(), "xbuddy", "printer", store))
+	code, _, err := first.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
+	require.NoError(t, err)
+	_, err = first.Approve(t.Context(), code, "user:operator")
+	require.NoError(t, err)
+
+	// A reboot loses the code before the token is collected. The fingerprint
+	// alone cannot recover it, even though the server restored the approval.
+	second := newRegistrar(ModeToken, 0)
+	require.NoError(t, second.restore(t.Context(), "xbuddy", "printer", store))
+	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
+	require.ErrorIs(t, err, ErrRefused)
+
+	// The CLI changes the persisted table, not the running server's copy. Stop
+	// and restart the service after rejecting the approved code.
+	require.NoError(t, store.Forget(t.Context(), "xbuddy", code))
+	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
+	require.ErrorIs(t, err, ErrRefused, "the old process unexpectedly read the external CLI write")
+	third := newRegistrar(ModeToken, 0)
+	require.NoError(t, third.restore(t.Context(), "xbuddy", "printer", store))
+	// The operator physically checks and approves the printer's new code.
+	fresh, _, err := third.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
+	require.NoError(t, err)
+	require.NotEqual(t, code, fresh)
+	_, err = third.Approve(t.Context(), fresh, "user:operator")
+	require.NoError(t, err)
+	collected, err := third.complete(t.Context(), fresh)
+	require.NoError(t, err)
+	_, err = third.authenticate("FP-LOST", collected.Token)
+	require.NoError(t, err)
+}
+
+func TestFailedCompletionWriteDoesNotConsumeTheCode(t *testing.T) {
+	t.Parallel()
+
+	store := &failCompletedOnce{memoryRegistrations: newMemoryRegistrations()}
+	registry := newRegistrar(ModeBoth, 0)
+	require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+	code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-WRITE"})
+	require.NoError(t, err)
+	_, err = registry.Approve(t.Context(), code, "user:tester")
+	require.NoError(t, err)
+
+	_, err = registry.complete(t.Context(), code)
+	require.Error(t, err, "the first completed write should fail")
+	collected, err := registry.complete(t.Context(), code)
+	require.NoError(t, err, "a failed write consumed the code")
+	require.NotEmpty(t, collected.Token)
+	_, err = registry.authenticate("FP-WRITE", collected.Token)
+	require.NoError(t, err)
+	require.True(t, store.rows[code].Completed)
 }
 
 // A rejected registration is gone, and stays gone.

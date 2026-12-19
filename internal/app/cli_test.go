@@ -251,9 +251,22 @@ func TestTheRegistrationCommandsListApproveAndReject(t *testing.T) {
 	require.Equal(t, "user:ada", rows[0].AdmittedBy)
 	require.True(t, rows[0].ExpiresAt.IsZero(), "an approved registration still expires")
 
+	// A separate CLI invocation reads the persisted approval after the printer
+	// lost its code. The operator can discover that code and reject the row.
+	out.Reset()
+	require.NoError(t, Registrations(t.Context(), &out, []string{"list", "--config", path}))
+	require.Contains(t, out.String(), "approved")
+	var recoveredCode string
+	for line := range strings.SplitSeq(out.String(), "\n") {
+		if strings.Contains(line, "approved") {
+			recoveredCode = strings.Fields(line)[0]
+		}
+	}
+	require.Equal(t, "ACDEF23456", recoveredCode)
+
 	out.Reset()
 	require.NoError(t, Registrations(t.Context(), &out,
-		[]string{"reject", "--config", path, "ACDEF23456"}))
+		[]string{"reject", "--config", path, recoveredCode}))
 
 	rows, err = store.Load(t.Context(), string(builtin.ShippingConnector()))
 	require.NoError(t, err)
