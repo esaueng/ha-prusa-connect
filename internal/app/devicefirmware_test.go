@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -400,6 +401,37 @@ func TestACallerWhoLeavesDuringTheDownloadIsNotToldItFailed(t *testing.T) {
 
 	require.True(t, rig.updates.claim(rig.id), "the update stayed claimed after the caller left")
 	rig.updates.release(rig.id)
+}
+
+// Only a download that was cancelled because the caller left is reported as the
+// caller leaving. A file that failed its digest check while the caller left,
+// and a download a deadline cut short, are reported as failed downloads.
+func TestOnlyACancelledCallerTurnsADownloadFailureIntoLeaving(t *testing.T) {
+	t.Parallel()
+
+	left, leave := context.WithCancel(t.Context())
+	leave()
+
+	expired, expire := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	t.Cleanup(expire)
+
+	cancelled := fmt.Errorf("%w: %w", firmware.ErrDownload, context.Canceled)
+	mismatched := fmt.Errorf("%w: the SHA-256 does not match", firmware.ErrImage)
+	timedOut := fmt.Errorf("%w: %w", firmware.ErrDownload, context.DeadlineExceeded)
+
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		err  error
+		left bool
+	}{
+		{"the caller left and the download was cancelled", left, cancelled, true},
+		{"the file failed its check as the caller left", left, mismatched, false},
+		{"a deadline cut the download short", expired, timedOut, false},
+		{"the download was cancelled but the caller is still here", t.Context(), cancelled, false},
+	} {
+		require.Equal(t, c.left, callerLeftDownload(c.ctx, c.err), c.name)
+	}
 }
 
 // A printer that took the file but did not confirm it in place, such as one
