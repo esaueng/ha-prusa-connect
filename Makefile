@@ -978,6 +978,7 @@ makefile-check: ## every Makefile obeys the shell and .PHONY rules
 changelog-check: ## every commit that needs a changelog entry has one, and every fragment in docs/changes is one a release can file
 	@echo "Changelog gates"
 	@bash scripts/check-changelog.sh $(RANGE)
+	@bash scripts/test-changelog-squash-exception.sh
 
 # A change a user observes is a fragment in docs/changes/ (ADR-20261021-arm), named by
 # the time it was written so two pull requests never pick one name.
