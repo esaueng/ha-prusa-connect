@@ -10,9 +10,8 @@ package app
 // frame says a machine that called was refused at the connector's wire, so the
 // page can say why the machine is not joining.
 //
-// The origin is the connector instance that holds the table, not a device.
-// There is no device to name until an approval mints one, so whoever may
-// observe the connector sees the exchange and whoever may not sees none of it.
+// The origin is the connector's admission stream, not its resource origin.
+// A viewer may see the driver resource without permission to admit devices.
 
 import (
 	"context"
@@ -96,13 +95,12 @@ func (d *devices) registrationRefused(
 		}))
 }
 
-// publishRegistration resolves the connector instance as an origin and
-// publishes.
+// publishRegistration resolves the connector's admission origin and publishes.
 //
 // A registration names its connector by the instance name an operator wrote in
-// configuration, and a connector is an instance of the driver resource kind. So
-// the origin is that kind and that name. visibility.VisibleOrigins renders the
-// same origin for a caller who may observe the connector.
+// configuration. visibility.VisibleOrigins grants this distinct origin only to
+// a caller who may admit devices. A driver resource with the same name has a
+// different origin, so its viewers cannot read registration codes.
 //
 // A name this build cannot render is logged and the frame is dropped, because
 // nobody can subscribe to such an origin.
@@ -117,7 +115,7 @@ func (d *devices) publishRegistration(
 		return
 	}
 
-	origin, err := event.NewOrigin(event.Kind(instance.Kind()), instance.ID())
+	origin, err := event.NewOrigin(event.KindAdmission, instance.ID())
 	if err != nil {
 		d.log.ErrorContext(ctx, "a connector instance is not an origin",
 			"connector", connector, "type", kind, "error", err.Error())

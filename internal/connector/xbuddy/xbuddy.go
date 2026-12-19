@@ -641,6 +641,10 @@ func (d *Driver) handleBeginRegistration(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "this server is holding as many registrations as it may", http.StatusServiceUnavailable)
 
 		return
+	case errors.Is(err, ErrRefused):
+		http.Error(w, "this printer is already registered", http.StatusForbidden)
+
+		return
 	case err != nil:
 		d.logError(r.Context(), "a registration could not be issued", slog.String("error", err.Error()))
 		http.Error(w, "the registration could not be issued", http.StatusInternalServerError)

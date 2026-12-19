@@ -16,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/prusa3d/prusa-connect/internal/authz"
+	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/sdk/event"
 )
@@ -83,7 +85,7 @@ func TestTheAdmissionOriginsAreOfferedToWhoeverMayDecide(t *testing.T) {
 
 	rendered, err := seen.VisibleOrigins(t.Context(), "user:operator")
 	require.NoError(t, err)
-	require.Equal(t, []string{"driver:xbuddy"}, originNames(rendered.Origins))
+	require.Equal(t, []string{"admission:xbuddy"}, originNames(rendered.Origins))
 
 	// And nobody else is told. The question is the one the registration surface
 	// asks before it lists or decides a code.
@@ -92,6 +94,18 @@ func TestTheAdmissionOriginsAreOfferedToWhoeverMayDecide(t *testing.T) {
 	rendered, err = blind.VisibleOrigins(t.Context(), "user:operator")
 	require.NoError(t, err)
 	require.Empty(t, rendered.Origins)
+
+	// A viewer can see a driver resource with the same name as the connector.
+	// That resource origin must not also expose registration codes.
+	viewer := visibility{
+		graph: staticGraph{answer: authz.Visibility{Resources: []authz.VisibleResource{
+			{Ref: instanceRef(t, ref.KindDriver, "xbuddy")},
+		}}},
+		admission: held,
+	}
+	rendered, err = viewer.VisibleOrigins(t.Context(), "user:operator")
+	require.NoError(t, err)
+	require.Equal(t, []string{"driver:xbuddy"}, originNames(rendered.Origins))
 }
 
 // TestAWaitingCodeReachesASubscriberWithoutBeingAskedFor is what a page adding
@@ -125,6 +139,12 @@ func TestAWaitingCodeReachesASubscriberWithoutBeingAskedFor(t *testing.T) {
 	require.Equal(t, "xbuddy", announced.Connector)
 	require.NotEmpty(t, announced.Fingerprint, "the frame names no machine")
 	require.Equal(t, "SIM-ANNOUNCED", announced.Serial)
+	var envelope event.Envelope
+	require.NoError(t, json.Unmarshal([]byte(frames.raw(t, event.TypeDeviceRegistrationAnnounced)), &envelope))
+	_, origin, err := event.ParseSourceURN(envelope.Source)
+	require.NoError(t, err)
+	require.Equal(t, event.KindAdmission, origin.Kind())
+	require.Equal(t, "xbuddy", origin.ID())
 
 	// The machine's own spelling, passed through. The xBuddy handshake carries
 	// the device type code where a model name is expected, which is exactly why

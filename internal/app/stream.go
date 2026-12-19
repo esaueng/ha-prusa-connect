@@ -253,7 +253,7 @@ func (v visibility) admissionGrants(
 	out := make([]stream.Grant, 0, len(names))
 
 	for _, name := range names {
-		origin, originErr := event.NewOrigin(event.Kind(ref.KindDriver.String()), name)
+		origin, originErr := event.NewOrigin(event.KindAdmission, name)
 		if originErr != nil {
 			return nil, fmt.Errorf("render connector %q as an origin: %w", name, originErr)
 		}

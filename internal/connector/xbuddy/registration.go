@@ -348,8 +348,8 @@ func (r *registrar) restore(ctx context.Context, connector, kind string, store a
 // the fingerprint of a registration forgotten to make room, and is empty when
 // nothing had to be.
 //
-// A printer that retries gets the code it already has rather than a second one,
-// because a printer piling up codes is an operator reading the wrong one out.
+// In token and both modes a duplicate fingerprint cannot recover an existing
+// code. Other modes keep their retry behavior.
 // The approval it makes on its own is reported to the host after the table is
 // unlocked, so the host binding an identity for it cannot deadlock against the
 // driver's own wire. The report is retried at the printer's next registration
@@ -421,8 +421,8 @@ type issued struct {
 //
 // The reservation is what stops two printers claiming one code while a write is
 // in flight: the code is in byCode before the lock goes, so the next
-// registration cannot draw it and a printer that retries finds the entry it
-// already has.
+// registration cannot draw it. Protected modes refuse duplicate fingerprint
+// requests because this request carries no proof of possession of the code.
 func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -433,6 +433,9 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	// caller who knows sixteen characters the code and the token of the printer
 	// that owns them.
 	if existing, ok := r.byFingerprint[meta.Fingerprint]; ok && !r.expiredLocked(existing) {
+		if r.mode == ModeToken || r.mode == ModeBoth {
+			return issued{}, nil, ErrRefused
+		}
 		existing.Serial = meta.Serial
 		existing.PrinterType = meta.PrinterType
 		existing.Firmware = meta.Firmware
@@ -588,60 +591,6 @@ func (r *registrar) forgetLocked(item *entry) {
 	delete(r.fingerprints, item.Fingerprint)
 
 	r.reindexPrefixesLocked()
-}
-
-// complete answers one poll. ErrRegistrationPending is the printer's cue to
-// keep polling, which is the whole of the wait-for-an-operator behaviour.
-func (r *registrar) complete(ctx context.Context, code string) (Registration, error) {
-	admitted, write, err := r.completeInTable(code)
-	if err != nil {
-		return Registration{}, err
-	}
-
-	if err = write.run(ctx); err != nil {
-		return Registration{}, err
-	}
-
-	return admitted, nil
-}
-
-// completeInTable is complete's table half. It hands back the registration the
-// printer walks away with and the write that stores it, which the caller makes
-// with the lock released.
-func (r *registrar) completeInTable(code string) (Registration, storeWrite, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	item, ok := r.byCode[code]
-	if !ok || r.expiredLocked(item) {
-		return Registration{}, storeWrite{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
-	}
-
-	if !item.Approved {
-		return Registration{}, storeWrite{}, ErrRegistrationPending
-	}
-
-	// A registration this process did not mint has a digest and no token: the
-	// plaintext is the printer's and was never written down. Rather than refuse
-	// a printer that comes back for its token after a restart, a fresh one is
-	// minted here. It is the same handshake step the printer already makes, and
-	// the token it walks away with is the one the table then accepts.
-	if item.Token == "" {
-		token, err := randomToken()
-		if err != nil {
-			return Registration{}, storeWrite{}, err
-		}
-
-		delete(r.tokens, item.tokenHash)
-
-		item.Token, item.tokenHash = token, digestOf(token)
-
-		r.allowLocked(item)
-	}
-
-	item.completed = true
-
-	return item.Registration, r.saveLocked(item), nil
 }
 
 // Approve lets one registration through, which is the operator's half of the

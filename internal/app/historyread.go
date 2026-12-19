@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/prusa3d/prusa-connect/internal/authz"
+	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpfault"
 	"github.com/prusa3d/prusa-connect/internal/transport/stream"
@@ -129,6 +130,12 @@ func (h historyReader) Facts(
 	}
 
 	for _, one := range answer.Facts {
+		// Older builds published registration codes on the driver resource
+		// origin. A resource viewer may read that origin, so never return those
+		// stored frames, including codes still awaiting token collection.
+		if one.Ref.Kind() == event.Kind(ref.KindDriver) && legacyRegistrationType(one.Type) {
+			continue
+		}
 		// A row outside the permitted classes is dropped, so a provider that
 		// ignored the restriction cannot leak one. A row carrying no class at
 		// all is dropped too.
@@ -147,6 +154,16 @@ func (h historyReader) Facts(
 	}
 
 	return page, nil
+}
+
+func legacyRegistrationType(kind string) bool {
+	switch kind {
+	case event.TypeDeviceRegistrationAnnounced, event.TypeDeviceRegistrationApproved,
+		event.TypeDeviceRegistrationRejected, event.TypeDeviceRegistrationRefused:
+		return true
+	default:
+		return false
+	}
 }
 
 // intersectClasses reduces what the caller may read to what they asked for. An

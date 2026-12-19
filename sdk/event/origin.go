@@ -31,14 +31,18 @@ const (
 // source URN, a cursor or an event id.
 var ErrInvalidOrigin = errors.New("invalid event origin")
 
-// Kind is the resource kind half of an origin, as it appears in the source
-// URN, the subject and the cursor. This package checks its shape only. The
-// core owns the set of kinds.
+// Kind is the source kind half of an origin, as it appears in the source URN,
+// the subject and the cursor. This package checks its shape only. The core
+// owns the set of kinds.
 type Kind string
 
 // KindDevice is the kind of every device event, whatever the machine is. A
 // printer and a camera both render as "device:<id>".
 const KindDevice Kind = "device"
+
+// KindAdmission holds registration events. It is separate from the driver
+// resource origin, which a viewer may see without permission to admit devices.
+const KindAdmission Kind = "admission"
 
 // Valid reports whether k can be rendered into an origin.
 func (k Kind) Valid() bool { return validOriginPart(string(k)) == nil }

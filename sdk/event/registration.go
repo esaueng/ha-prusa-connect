@@ -4,7 +4,9 @@ package event
 //
 // A registration is one machine asking to join this server through a
 // connector. The machine shows a code and an operator decides. The origin is
-// the connector instance, not a device. No payload contains a credential.
+// the connector instance's admission origin, not a device. The code is a
+// credential until the printer collects its token, so only callers permitted
+// to admit devices may observe these events.
 
 // The payload bounds, in bytes.
 const (
@@ -26,7 +28,7 @@ type RegistrationAnnounced struct {
 	// screen. It is the id every operation on the registration surface takes.
 	Code string `json:"code"`
 	// Connector is the connector instance of this registration, without the
-	// resource kind: the origin reads driver:<name> and this reads <name>.
+	// source kind: the origin reads admission:<name> and this reads <name>.
 	Connector string `json:"connector"`
 	// Fingerprint is the identity the machine keeps across reconnections.
 	// After approval it is the key of the connector's allowlist.

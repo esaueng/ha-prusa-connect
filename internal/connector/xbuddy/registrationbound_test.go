@@ -104,8 +104,8 @@ func (w wire) poll(t *testing.T, code string) (int, string) {
 // collects the token, and a caller minting fingerprints does not.
 //
 // So the entry dropped is the oldest one nobody completed. A printer that
-// finished its handshake keeps its code through a flood of registrations it did
-// not make.
+// finished its handshake keeps its token through a flood of registrations it
+// did not make, but its code cannot be collected again.
 func TestTheRegistrationTableDropsWhatNoPrinterCompleted(t *testing.T) {
 	t.Parallel()
 
@@ -136,14 +136,14 @@ func TestTheRegistrationTableDropsWhatNoPrinterCompleted(t *testing.T) {
 		}
 	}
 
-	// The printer that completed still holds the code it was given.
-	if again, code := printers.register(t, "FP-KEEP"); again != http.StatusOK || code != kept {
-		t.Errorf("the printer that completed its handshake answered %d with code %q, want %q",
-			again, code, kept)
+	// The fingerprint cannot recover the code after the printer has collected
+	// its token, even when the table has been filled with new registrations.
+	if again, code := printers.register(t, "FP-KEEP"); again != http.StatusForbidden || code != "" {
+		t.Errorf("the completed fingerprint answered %d with code %q", again, code)
 	}
 
-	if polled, token := printers.poll(t, kept); polled != http.StatusOK || token == "" {
-		t.Errorf("the printer that completed its handshake polls %d with token %q", polled, token)
+	if polled, token := printers.poll(t, kept); polled != http.StatusNotFound || token != "" {
+		t.Errorf("the completed code polls %d with token %q", polled, token)
 	}
 
 	// The one nobody completed is gone, which is what bounds the table.
@@ -227,8 +227,10 @@ func TestATableOfOperatorApprovedRegistrationsRefusesANewPrinter(t *testing.T) {
 
 	printers := wire{server: server, driver: driver}
 
+	codes := make(map[string]string)
 	for _, fingerprint := range []string{"FP-1", "FP-2"} {
 		_, code := printers.register(t, fingerprint)
+		codes[fingerprint] = code
 
 		if _, approveErr := driver.Approve(t.Context(), code, "user:tester"); approveErr != nil {
 			t.Fatalf("approve %s: %v", fingerprint, approveErr)
@@ -242,10 +244,14 @@ func TestATableOfOperatorApprovedRegistrationsRefusesANewPrinter(t *testing.T) {
 	}
 
 	// The two an operator approved are untouched, which is the point of the
-	// refusal.
+	// refusal. Their original codes still work, but fingerprint-only retries
+	// cannot retrieve those codes once approved.
 	for _, fingerprint := range []string{"FP-1", "FP-2"} {
-		if again, _ := printers.register(t, fingerprint); again != http.StatusOK {
+		if again, _ := printers.register(t, fingerprint); again != http.StatusForbidden {
 			t.Errorf("the approved registration for %s answers %d", fingerprint, again)
+		}
+		if pollStatus, token := printers.poll(t, codes[fingerprint]); pollStatus != http.StatusOK || token == "" {
+			t.Errorf("the approved printer %s could not collect its token: %d", fingerprint, pollStatus)
 		}
 	}
 }
