@@ -1,6 +1,6 @@
 name: ha-prusa-connect
 description: Self-hosted printer management built on Prusa Connect by Prusa Research.
-version: "0.1.20261216164342"
+version: "0.1.20261219182242"
 image: ghcr.io/esaueng/{arch}-ha-prusa-connect
 slug: ha-prusa-connect
 url: https://github.com/esaueng/ha-prusa-connect
