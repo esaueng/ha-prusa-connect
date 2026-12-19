@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,11 +37,13 @@ const (
 var firmwareBytes = []byte("an official MK4 build")
 
 // releaseServer is GitHub's API and download host on one local HTTPS server.
-// served counts the downloads, and body is what a download answers.
+// served counts the downloads, and body is what a download answers. A
+// download waits for stall, when it is set, before it answers.
 type releaseServer struct {
 	server *httptest.Server
 	served atomic.Int32
 	body   atomic.Pointer[[]byte]
+	stall  atomic.Pointer[chan struct{}]
 }
 
 func newReleaseServer(t *testing.T) *releaseServer {
@@ -70,6 +73,15 @@ func newReleaseServer(t *testing.T) *releaseServer {
 			releases(w)
 		case firmwareURLPath:
 			r.served.Add(1)
+
+			if stall := r.stall.Load(); stall != nil {
+				select {
+				case <-*stall:
+				case <-req.Context().Done():
+					return
+				}
+			}
+
 			_, _ = w.Write(*r.body.Load())
 		default:
 			http.NotFound(w, req)
@@ -321,8 +333,12 @@ func TestACallerWhoLeavesBeforeTheFileLandsFlashesNothing(t *testing.T) {
 		answered <- err
 	}()
 
-	require.Eventually(t, func() bool { return rig.releases.served.Load() == 1 },
-		5*time.Second, 5*time.Millisecond)
+	// The caller leaves once the file is on its way to the printer, which
+	// holds it there. A download that has been served has not always arrived.
+	require.Eventually(t, func() bool {
+		return len(rig.plane.transfers.running("device:"+rig.id)) == 1
+	}, 5*time.Second, 5*time.Millisecond, "the transfer never started")
+	require.Equal(t, int32(1), rig.releases.served.Load())
 
 	leave()
 	require.ErrorIs(t, <-answered, context.Canceled)
@@ -346,6 +362,44 @@ func TestACallerWhoLeavesBeforeTheFileLandsFlashesNothing(t *testing.T) {
 
 		return true
 	}, 5*time.Second, 5*time.Millisecond, "the update stayed claimed after its transfer ended")
+}
+
+// A person who leaves while the file is still coming from GitHub is told they
+// left, and not that GitHub failed. Nothing reaches the printer, nothing of
+// the download is kept, and the printer is free for the next update.
+func TestACallerWhoLeavesDuringTheDownloadIsNotToldItFailed(t *testing.T) {
+	t.Parallel()
+
+	rig := newFirmwareRig(t, "6.2.0")
+
+	stall := make(chan struct{})
+	rig.releases.stall.Store(&stall)
+	t.Cleanup(func() { close(stall) })
+
+	ctx, leave := context.WithCancel(t.Context())
+
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := rig.updates.UpdateFirmware(ctx, rig.owner, rig.id, rig.confirmed())
+		answered <- err
+	}()
+
+	require.Eventually(t, func() bool { return rig.releases.served.Load() == 1 },
+		5*time.Second, 5*time.Millisecond, "the download never started")
+
+	leave()
+	require.ErrorIs(t, <-answered, context.Canceled)
+
+	require.Empty(t, rig.session.sends())
+	require.Empty(t, rig.flashes())
+
+	kept, err := os.ReadDir(rig.updates.dir)
+	require.NoError(t, err)
+	require.Empty(t, kept, "the stopped download left a file behind")
+
+	require.True(t, rig.updates.claim(rig.id), "the update stayed claimed after the caller left")
+	rig.updates.release(rig.id)
 }
 
 // A printer that took the file but did not confirm it in place, such as one

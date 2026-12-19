@@ -147,6 +147,12 @@ func (f *firmwareUpdates) UpdateFirmware(
 
 	path, err := f.catalogue.Fetch(ctx, image, f.dir)
 	if err != nil {
+		// A person who left while the file was coming from GitHub is told so,
+		// and not that GitHub failed: the download stopped because they left.
+		if left := ctx.Err(); left != nil {
+			return httpapi.FirmwareUpdateResult{}, fmt.Errorf("the caller left during the download: %w", left)
+		}
+
 		f.log.WarnContext(ctx, "a firmware download failed",
 			"device_id", id, "version", image.Version, "error", err.Error())
 
