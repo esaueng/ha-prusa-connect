@@ -147,6 +147,12 @@ func (f *firmwareUpdates) UpdateFirmware(
 
 	path, err := f.catalogue.Fetch(ctx, image, f.dir)
 	if err != nil {
+		// A person who left while the file was coming from GitHub is told so,
+		// and not that GitHub failed: the download stopped because they left.
+		if callerLeftDownload(ctx, err) {
+			return httpapi.FirmwareUpdateResult{}, fmt.Errorf("the caller left during the download: %w", ctx.Err())
+		}
+
 		f.log.WarnContext(ctx, "a firmware download failed",
 			"device_id", id, "version", image.Version, "error", err.Error())
 
@@ -413,4 +419,14 @@ func firmwareUpdatesOf(core config.Core, fleet *devices, logger *slog.Logger) ht
 	}
 
 	return newFirmwareUpdates(fleet, filepath.Join(filepath.Dir(core.Overlay), firmwareDir), logger)
+}
+
+// callerLeftDownload reports whether a failed download stopped only because
+// the caller left: the download itself was cancelled, and so was the caller.
+// A download that failed for its own reason, such as a file that does not
+// match its digest, is reported as a failed download even if the caller left
+// at the same moment, and so is one cut short by a deadline, which is a
+// download that took too long.
+func callerLeftDownload(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled)
 }
