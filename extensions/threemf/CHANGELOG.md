@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.19 - 2026-12-20
+
+### Changed
+
+- The page is built with Vite 8.3.7, which fixes GHSA-p4f5-76q4-ffq7 (CVE-2026-140097) in the development server. What the page does is unchanged.
+
 ## 0.1.18 - 2026-12-13
 
 ### Changed
