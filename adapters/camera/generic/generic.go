@@ -14,6 +14,7 @@ import (
 	"github.com/prusa3d/prusa-connect/adapters/camera/mjpeg"
 	"github.com/prusa3d/prusa-connect/adapters/camera/push"
 	"github.com/prusa3d/prusa-connect/adapters/camera/rtsp"
+	"github.com/prusa3d/prusa-connect/adapters/camera/streamstill"
 	"github.com/prusa3d/prusa-connect/sdk/cameraapi"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 )
@@ -33,7 +34,9 @@ func doc() extension.Doc {
 	return extension.Doc{
 		Summary: "One camera that takes still images, pushed or polled, and may also stream over RTSP or MJPEG.",
 		Description: "The still images are the frames the device sends to PUT /api/v1/cameras/{camera}/snapshot, " +
-			"or, when snapshot_url is set, the image this server fetches from it. The stream is optional: " +
+			"or, when snapshot_url is set, the image this server fetches from it. A camera with neither and an " +
+			"RTSP stream gets one from the stream: this server has ffmpeg decode one frame, at most every few " +
+			"seconds, when ffmpeg is installed. The stream is optional: " +
 			"an rtsp:// or rtsps:// address is read as H.264 or H.265 and served to a browser through the " +
 			"WebRTC relay, and an " +
 			"http:// address is relayed as MJPEG. It is read only while somebody watches. A user name and " +
@@ -45,7 +48,7 @@ func doc() extension.Doc {
 			{
 				Key:     "snapshot_url",
 				Type:    extension.OptionURL,
-				Summary: "An address this server fetches a still image from. Empty takes the images the camera sends.",
+				Summary: "An address this server fetches a still image from. Empty takes the images the camera sends, or a frame of an RTSP stream.",
 			},
 			{
 				Key:     "stream_url",
@@ -75,6 +78,10 @@ type Camera struct {
 	// streamFormats is what stream may emit for this driver: H.264 and
 	// H.265 for RTSP, MJPEG for HTTP. The stream driver orders them.
 	streamFormats []cameraapi.Format
+	// fromStream takes a still image from the RTSP stream while the camera
+	// has sent none. It is nil for a camera whose images are fetched, one
+	// with no RTSP stream, and on a machine without ffmpeg.
+	fromStream *streamstill.Stills
 }
 
 var (
@@ -140,6 +147,13 @@ func (c *Camera) buildStream(spec cameraapi.ProviderSpec) error {
 	case "rtsp", "rtsps":
 		c.stream, err = rtsp.New(subSpec(spec, map[string]any{"url": address}))
 		c.streamFormats = []cameraapi.Format{cameraapi.FormatH264AnnexB, cameraapi.FormatH265AnnexB}
+
+		if err == nil && c.pushed != nil {
+			c.fromStream, err = streamstill.New(c.stream)
+			if errors.Is(err, streamstill.ErrNoTool) {
+				c.fromStream, err = nil, nil
+			}
+		}
 	case "http", "https":
 		c.stream, err = mjpeg.New(subSpec(spec, map[string]any{"stream_url": address}))
 		c.streamFormats = []cameraapi.Format{cameraapi.FormatMJPEG}
@@ -205,9 +219,15 @@ func (c *Camera) MinInterval() time.Duration {
 }
 
 // Snapshot is the last image the camera sent, or the one fetched from
-// snapshot_url.
+// snapshot_url. A camera that has sent none answers with a frame of its RTSP
+// stream when it can.
 func (c *Camera) Snapshot(ctx context.Context) (cameraapi.Snapshot, error) {
-	return c.stills.Snapshot(ctx)
+	shot, err := c.stills.Snapshot(ctx)
+	if errors.Is(err, cameraapi.ErrNoFrame) && c.fromStream != nil {
+		return c.fromStream.Snapshot(ctx)
+	}
+
+	return shot, err
 }
 
 // Accept keeps one image the camera sent. A camera whose images this server
