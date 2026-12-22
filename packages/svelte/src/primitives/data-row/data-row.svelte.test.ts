@@ -171,6 +171,28 @@ describe('DataRow', () => {
     expect(third()).toContain('inline-flex');
   });
 
+  // A separator before the value led each wrapped line, so the line started
+  // further in than the name above it.
+  it('starts a wrapped line at the edge of the row', async () => {
+    await render(DataRow, {
+      props: {
+        primary: 'benchy.3mf',
+        secondaryValues: ['2026-08-14 14:20', 'MK4S, Rack 3', '2 h 8 min'],
+        wrapValues: true,
+        style: 'width: 9rem',
+      },
+    });
+
+    const texts = [
+      ...document.querySelectorAll('[data-slot="data-row"] .truncate.min-w-0'),
+    ];
+    const lefts = texts.map((text) =>
+      Math.round(text.getBoundingClientRect().left),
+    );
+    expect(texts).toHaveLength(3);
+    expect(new Set(lefts).size).toBe(1);
+  });
+
   it('draws the name in the value face when it is a file name', async () => {
     await render(DataRow, {
       props: { primary: 'benchy.3mf', mono: true, href: '#benchy' },
