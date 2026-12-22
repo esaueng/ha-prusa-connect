@@ -702,13 +702,18 @@ export class PlateFlow {
 
   /**
    * Stops a job the page no longer follows, so it holds no worker for a plate
-   * that is gone.
+   * that is gone. It has a time of its own: the page may learn of the job when
+   * the time of `#jobSignal` is nearly over.
    */
   #abandon(id: string): void {
-    if (this.#canceled === id || this.#jobSignal.aborted) return;
+    const { signedIn } = this.#api;
+    if (this.#canceled === id || signedIn?.aborted) return;
     this.#canceled = id;
-    void this.#api.cancel(id, this.#jobSignal).catch(() => {
-      if (this.#canceled === id) this.#canceled = undefined;
-    });
+    const limit = AbortSignal.timeout(ABANDON_MS);
+    void this.#api
+      .cancel(id, signedIn ? AbortSignal.any([limit, signedIn]) : limit)
+      .catch(() => {
+        if (this.#canceled === id) this.#canceled = undefined;
+      });
   }
 }

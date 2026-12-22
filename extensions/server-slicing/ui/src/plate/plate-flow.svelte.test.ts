@@ -1007,6 +1007,28 @@ describe('following a job while it slices', () => {
     expect(api.job).not.toHaveBeenCalled();
   });
 
+  it('gives the cancel of a job it learned of late a time of its own', async () => {
+    const controller = new AbortController();
+    const { api, queued } = submitting();
+    const flow = new PlateFlow(api, controller.signal, 1);
+    const sliced = flow.slice(inputOf());
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      controller.abort();
+      await expect(sliced).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(9_900);
+      queued();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(api.submit.mock.calls[0]?.[1].aborted).toBe(true);
+      expect(api.cancel).toHaveBeenCalledTimes(1);
+      expect(api.cancel.mock.calls[0]?.[1].aborted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('cancels a job the server queued as the plate changed', async () => {
     const { api, queued } = submitting();
     let changed = false;
