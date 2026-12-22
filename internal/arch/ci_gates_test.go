@@ -412,7 +412,7 @@ var gateTargetsCIExempt = map[string]string{
 	"hooks-check": "It runs scripts/check-hooks.sh, which gateScriptsCIExempt already " +
 		"excuses: CI checks out with no hooks, so a job asserting hooks work would be " +
 		"asserting its own setup.",
-	"go-version-check": "The `Go / Generated files and contracts` job runs " +
+	"go-version-check": "The `Repository gates` job runs " +
 		"scripts/check-go-version.sh --refresh, which is this target's script plus the half " +
 		"that needs the network. Offline the target answers from scripts/go-releases.tsv; " +
 		"the job asks go.dev, so a release that appeared since the last commit still fails it.",

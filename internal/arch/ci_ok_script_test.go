@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,20 +45,22 @@ func TestTheCIOKScriptFailsEveryRunThatIsNotGreen(t *testing.T) {
 
 	// verdict runs the script with one job ending as given and every other
 	// one ending as the rest did.
-	verdict := func(t *testing.T, id, ending, rest string) (bool, string) {
+	verdict := func(t *testing.T, id, ending, rest string, answers map[string]string) (bool, string) {
 		t.Helper()
 
-		results := map[string]map[string]string{}
+		results := map[string]map[string]any{}
 
 		for _, need := range needs {
-			results[need] = map[string]string{"result": rest}
+			results[need] = map[string]any{"result": rest}
 			if need == changesJob || need == repoJob {
-				results[need] = map[string]string{"result": "success"}
+				results[need]["result"] = "success"
 			}
 		}
 
+		results[changesJob]["outputs"] = answers
+
 		if id != "" {
-			results[id] = map[string]string{"result": ending}
+			results[id]["result"] = ending
 		}
 
 		encoded, err := json.Marshal(results)
@@ -73,8 +76,39 @@ func TestTheCIOKScriptFailsEveryRunThatIsNotGreen(t *testing.T) {
 		return runErr == nil, string(output)
 	}
 
+	// answered is what the paths job gives, with one answer set or left out.
+	answered := func(name, answer string) map[string]string {
+		answers := map[string]string{extensionsOutput: `["materials"]`}
+		for _, area := range ciAreas {
+			answers[area] = "false"
+		}
+
+		if name != "" {
+			answers[name] = answer
+		}
+
+		if answer == "" {
+			delete(answers, name)
+		}
+
+		return answers
+	}
+
+	// An answer GitHub dropped skips a job as a false one does.
+	for _, name := range append(slices.Clone(ciAreas), extensionsOutput) {
+		for _, answer := range []string{"", "maybe"} {
+			if green, output := verdict(t, "", "", "skipped", answered(name, answer)); green {
+				t.Errorf("the paths job answered %q for %s and the run is green:\n%s", answer, name, output)
+			}
+		}
+	}
+
+	if green, output := verdict(t, "", "", "skipped", answered(extensionsOutput, "[]")); !green {
+		t.Errorf("no extension changed and the run is red:\n%s", output)
+	}
+
 	for _, rest := range []string{"success", "skipped"} {
-		if green, output := verdict(t, "", "", rest); !green {
+		if green, output := verdict(t, "", "", rest, answered("", "")); !green {
 			t.Errorf("the other jobs ended as %s and the run is red:\n%s", rest, output)
 		}
 
@@ -82,7 +116,7 @@ func TestTheCIOKScriptFailsEveryRunThatIsNotGreen(t *testing.T) {
 			for _, ending := range []string{"failure", "cancelled", "skipped"} {
 				want := ending == "skipped" && id != changesJob && id != repoJob
 
-				green, output := verdict(t, id, ending, rest)
+				green, output := verdict(t, id, ending, rest, answered("", ""))
 				if green != want {
 					t.Errorf("%s ended as %s, the others as %s: green=%t, want %t. What the script printed:\n%s",
 						id, ending, rest, green, want, output)

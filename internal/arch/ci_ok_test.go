@@ -199,7 +199,7 @@ func ciOKViolations(body []byte) (violations []string, jobs int, err error) {
 	}
 
 	for _, id := range result.Needs {
-		if _, ok := workflow.Jobs[id]; !ok {
+		if _, isJob := workflow.Jobs[id]; !isJob {
 			violations = append(violations, fmt.Sprintf("%s needs %q, which is not a job", ciOKJob, id))
 		}
 	}
