@@ -29,7 +29,7 @@
   data-slot="settings-pane"
   aria-labelledby={headingId}
   class={[
-    'rounded-panel @container/pane relative flex flex-col overflow-clip rounded-md bg-card text-card-foreground shadow-settings-pane dark:shadow-none',
+    '@container/pane relative flex flex-col overflow-clip rounded-md bg-card text-card-foreground shadow-settings-pane dark:shadow-none',
     edged && 'border border-border not-dark:border-panel-outline',
     className,
   ]}

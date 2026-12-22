@@ -23,7 +23,7 @@
     data-slot="stepper-indicator"
     aria-hidden="true"
     class={[
-      'rounded-panel duration-base ease-standard flex shrink-0 items-center justify-center border text-caption font-medium tabular-nums transition-colors motion-reduce:transition-none',
+      'flex shrink-0 items-center justify-center rounded-sm border text-caption font-medium tabular-nums transition-colors duration-150 motion-reduce:transition-none',
       indicators[state],
       compact ? 'size-6' : 'text-body size-8',
     ]}

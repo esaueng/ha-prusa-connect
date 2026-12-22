@@ -128,23 +128,23 @@
 {#snippet layout(shape: HomePreference)}
   <span
     aria-hidden="true"
-    class="rounded-input grid h-12 w-20 shrink-0 grid-cols-2 gap-1 border border-border bg-muted p-1.5"
+    class="grid h-12 w-20 shrink-0 grid-cols-2 gap-1 rounded-sm border border-border bg-muted p-1.5"
   >
     {#if shape === 'dashboard'}
-      <span class="rounded-badge col-span-2 bg-control-on"></span>
-      <span class="rounded-badge bg-border"></span>
-      <span class="rounded-badge bg-border"></span>
+      <span class="col-span-2 rounded-xs bg-control-on"></span>
+      <span class="rounded-xs bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
     {:else if shape === 'auto'}
-      <span class="rounded-badge row-span-2 bg-control-on"></span>
-      <span class="rounded-badge bg-border"></span>
-      <span class="rounded-badge bg-border"></span>
+      <span class="row-span-2 rounded-xs bg-control-on"></span>
+      <span class="rounded-xs bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
     {:else if shape === 'my-printer'}
-      <span class="rounded-badge col-span-2 row-span-2 bg-control-on"></span>
+      <span class="col-span-2 row-span-2 rounded-xs bg-control-on"></span>
     {:else}
-      <span class="rounded-badge bg-border"></span>
-      <span class="rounded-badge bg-border"></span>
-      <span class="rounded-badge bg-border"></span>
-      <span class="rounded-badge bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
+      <span class="rounded-xs bg-border"></span>
     {/if}
   </span>
 {/snippet}

@@ -41,7 +41,7 @@
 </Story>
 
 <Story name="The camera bed" asChild>
-  <div class="rounded-panel bg-tone-raised relative h-48 w-80 overflow-hidden">
+  <div class="bg-tone-raised relative h-48 w-80 overflow-hidden rounded-md">
     <Art
       name="camera-grid"
       decorative
@@ -49,7 +49,7 @@
       class="absolute inset-0 size-full text-muted-foreground"
     />
     <div
-      class="rounded-panel bg-tone-panel absolute inset-x-12 inset-y-8 border border-border"
+      class="bg-tone-panel absolute inset-x-12 inset-y-8 rounded-md border border-border"
     ></div>
   </div>
 </Story>

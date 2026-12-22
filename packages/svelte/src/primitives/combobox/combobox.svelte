@@ -146,7 +146,8 @@
             CONTROL_FILL,
             CONTROL_RING,
             CONTROL_SIZES[size],
-            'w-full cursor-text placeholder:text-muted-foreground',
+            // The end padding keeps a long label off the chevron.
+            'w-full cursor-text pe-8! text-ellipsis placeholder:text-muted-foreground',
             className,
           ]}
         />
