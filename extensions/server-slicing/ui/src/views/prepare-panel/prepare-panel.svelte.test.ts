@@ -220,6 +220,33 @@ describe('the build-plate workspace', () => {
     expect(api.print.mock.calls[0]?.[0]).toMatchObject({ deviceId: 'ended' });
   });
 
+  it('queues nothing on a yes about the bed, when the printer took a job meanwhile', async () => {
+    const ended = printer('ended', 'Ende', 'FINISHED');
+    const api = recording({ checkQueue: () => Promise.resolve(undefined) });
+    await page.viewport(1440, 900);
+    const screen = await render(PreparePanel, {
+      props: props(api, { devices: [ended] }),
+    });
+    const print = page.getByRole('button', { name: 'Print', exact: true });
+    await expect.element(print).toBeEnabled();
+    await print.click();
+    const question = page.getByRole('alertdialog');
+    await expect.element(question).toBeVisible();
+    await screen.rerender({
+      devices: [printer('ended', 'Ende', 'PRINTING')],
+    });
+    await expect.poll(() => api.checkQueue.mock.calls.length).toBe(1);
+    await question
+      .getByRole('button', { name: 'The bed is clear, print' })
+      .click();
+    await expect
+      .element(page.getByTestId('plate-notice'))
+      .toMatchTextContent('Ende took another job meanwhile');
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.enqueue).not.toHaveBeenCalled();
+    expect(api.print).not.toHaveBeenCalled();
+  });
+
   it('opens for a printer with a known bed, on the middle of it, and stays with it', async () => {
     const noBed = printer('klipper', 'A Klipper', 'IDLE', { model: 'Klipper' });
     delete noBed.build_volume;

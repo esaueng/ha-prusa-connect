@@ -313,6 +313,7 @@
   "slicer.plate.notice.printing": "Printing on {printer}",
   "slicer.plate.notice.saved": "Saved the plate to {path}",
   "slicer.plate.notice.sliced": "Sliced into {path}",
+  "slicer.plate.notice.taken": "{printer} took another job meanwhile, so nothing was sent.",
   "slicer.plate.notice.canceled": "Slicing canceled",
   "slicer.progress.stage.queued": "Waiting for the slicer",
   "slicer.progress.stage.reading": "Reading the project",

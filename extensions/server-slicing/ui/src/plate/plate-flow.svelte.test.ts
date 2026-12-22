@@ -647,7 +647,8 @@ describe('once the final request is sent', () => {
     expect(flow.fault?.title).toMatch(/connection reset/u);
   });
 
-  it('takes a print back while its job runs, and stops the job', async () => {
+  it('takes a print back while its job runs, though the job is done before the cancel is answered', async () => {
+    const work = new AbortController();
     let answer: (job: Job) => void = () => undefined;
     const api = recording({
       submit: () => Promise.resolve(running),
@@ -655,21 +656,58 @@ describe('once the final request is sent', () => {
         new Promise<Job>((resolve) => {
           answer = resolve;
         }),
+      // The server never says what became of the cancel.
+      cancel: () => new Promise<Job>(() => undefined),
     });
-    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const flow = new PlateFlow(api, work.signal, 1);
     const input = inputOf();
     const printing = flow.print(input, henryPrinter, unchangedFor(input));
     await expect.poll(() => flow.slicing?.state).toBe('running');
     expect(flow.sending).toBe(true);
 
-    const stop = vi.fn();
-    await expect(flow.withdraw(stop)).resolves.toBe(true);
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(api.cancel).toHaveBeenCalledWith(running.id, expect.anything());
-    answer({ ...running, state: 'canceled' });
+    expect(
+      flow.withdraw(() => {
+        work.abort();
+      }),
+    ).toBe(true);
+    answer({ ...slicedJob, id: running.id });
     await expect(printing).resolves.toBe(false);
     expect(api.print).not.toHaveBeenCalled();
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalledWith(running.id, expect.anything());
   });
+
+  it.each([
+    ['is done first', () => new Promise<Job>(() => undefined)],
+    ['cannot be stopped', () => Promise.reject(new Error('no connection'))],
+  ])(
+    'prints nothing once its slice was canceled, when the job %s',
+    async (_how, cancel) => {
+      let answer: (job: Job) => void = () => undefined;
+      const api = recording({
+        submit: () => Promise.resolve(running),
+        job: () =>
+          new Promise<Job>((resolve) => {
+            answer = resolve;
+          }),
+        cancel,
+      });
+      const flow = new PlateFlow(api, new AbortController().signal, 1);
+      const input = inputOf();
+      const printing = flow.print(input, henryPrinter, unchangedFor(input));
+      await expect.poll(() => flow.slicing?.state).toBe('running');
+      void flow.cancel();
+      answer({ ...slicedJob, id: running.id });
+      await expect(printing).resolves.toBe(false);
+      expect(api.print).not.toHaveBeenCalled();
+      expect(flow.notice?.key).toBe('slicer.plate.notice.canceled');
+      // The slice itself is good, so the next Print needs no other one.
+      await expect(
+        flow.print(input, henryPrinter, unchangedFor(input)),
+      ).resolves.toBe(true);
+      expect(api.submit).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('takes no print back once its last request is out', async () => {
     let started: () => void = () => undefined;
@@ -687,12 +725,12 @@ describe('once the final request is sent', () => {
     await expect.poll(() => api.print.mock.calls.length).toBe(1);
 
     const stop = vi.fn();
-    await expect(flow.withdraw(stop)).resolves.toBe(false);
+    expect(flow.withdraw(stop)).toBe(false);
     expect(stop).not.toHaveBeenCalled();
     started();
     await expect(printing).resolves.toBe(true);
     // Nor is there anything to take back once nothing is being sent.
-    await expect(flow.withdraw(stop)).resolves.toBe(false);
+    expect(flow.withdraw(stop)).toBe(false);
   });
 
   it('stops reading the closed page once it closes', async () => {
@@ -919,7 +957,7 @@ describe('following a job while it slices', () => {
     expect(flow.notice?.key).toBe('slicer.plate.notice.changed');
   });
 
-  it('sends no cancel once the page has closed', async () => {
+  it('cancels on the server the job of a page that closed', async () => {
     const controller = new AbortController();
     const server = steppedServer();
     const api = recording({ job: server.job });
@@ -929,7 +967,24 @@ describe('following a job while it slices', () => {
     await server.answer(at(3, { stage: 'slicing', progress: 10 }));
     controller.abort();
     await expect(sliced).resolves.toBeUndefined();
-    // A closed page sends nothing more, a cancel included.
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    // The request is not under the signal of the page, which is aborted.
+    expect(api.cancel.mock.calls[0]?.[1].aborted).toBe(false);
+  });
+
+  it('sends no cancel for a person who has signed out', async () => {
+    const session = new AbortController();
+    const server = steppedServer();
+    const api = {
+      ...recording({ job: server.job }),
+      signedIn: session.signal,
+    };
+    const flow = new PlateFlow(api, session.signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(3, { stage: 'slicing', progress: 10 }));
+    session.abort();
+    await expect(sliced).resolves.toBeUndefined();
     expect(api.cancel).not.toHaveBeenCalled();
   });
 });

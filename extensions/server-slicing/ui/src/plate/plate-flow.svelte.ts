@@ -96,6 +96,9 @@ export interface FlowNotice {
   readonly params: MessageParams;
 }
 
+/** How long the page tries to stop a job it no longer follows. */
+const ABANDON_MS = 10_000;
+
 const ENDED: ReadonlySet<Job['state']> = new Set([
   'done',
   'failed',
@@ -170,6 +173,8 @@ export class PlateFlow {
    * press sends it again.
    */
   #canceled: string | undefined;
+  /** The job of a print the person canceled, which is never sent. */
+  #unwanted: string | undefined;
   /** The last request of a print is out, so it can no longer be taken back. */
   #committed = false;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
@@ -237,6 +242,9 @@ export class PlateFlow {
       return;
     const fault = this.#fault;
     this.#canceled = current.job.id;
+    // Whatever the server answers, and however soon the job is done, the
+    // person no longer wants this print.
+    if (current.kind === 'send') this.#unwanted = current.job.id;
     try {
       const job = await this.#api.cancel(current.job.id, this.#signal);
       if (this.#fault === fault) this.#fault = undefined;
@@ -256,23 +264,16 @@ export class PlateFlow {
   }
 
   /**
-   * Takes back a print or a queue entry before it reached the printer: stops
-   * the job it waits for, then calls `stop`, which ends the rest. It answers
-   * false, and stops nothing more, once the last request is out.
+   * Takes back a print or a queue entry before it reached the printer. `stop`
+   * aborts the signal the flow was built with, in the same turn as the last
+   * request is found not to be out, so nothing can pass between the two. The
+   * job on the server is stopped with it. It answers false, and stops
+   * nothing, once that request is out.
    */
-  async withdraw(stop: () => void): Promise<boolean> {
-    if (!this.sending || this.#isOut()) return false;
-    await this.cancel();
-    // The request may have gone out during the wait. `stop` runs in the same
-    // turn as this reading, so it never cuts one off.
-    if (this.#isOut()) return false;
+  withdraw(stop: () => void): boolean {
+    if (!this.sending || this.#committed) return false;
     stop();
     return true;
-  }
-
-  /** A function of its own, so each wait reads it anew. */
-  #isOut(): boolean {
-    return this.#committed;
   }
 
   get fault(): FaultText | undefined {
@@ -636,19 +637,7 @@ export class PlateFlow {
         this.#current = { signature, job, kind };
       }
     } catch (thrown) {
-      // A job the page stops following is stopped on the server too, so it
-      // holds no worker for a plate that is gone.
-      if (
-        !ENDED.has(job.state) &&
-        !this.#signal.aborted &&
-        this.#canceled !== job.id
-      ) {
-        this.#canceled = job.id;
-        const sent = job.id;
-        void this.#api.cancel(job.id, this.#signal).catch(() => {
-          if (this.#canceled === sent) this.#canceled = undefined;
-        });
-      }
+      if (!ENDED.has(job.state)) this.#abandon(job.id);
       throw thrown;
     } finally {
       this.#current = undefined;
@@ -662,6 +651,24 @@ export class PlateFlow {
       );
     }
     this.#sliced = { signature, job };
+    if (this.#unwanted === job.id) throw new SliceCanceled();
     return job;
+  }
+
+  /**
+   * Stops a job the page no longer follows, so it holds no worker for a plate
+   * that is gone. The request goes out while the page closes too. It does not
+   * once the person has signed out, when it would go out as someone else.
+   */
+  #abandon(id: string): void {
+    const { signedIn } = this.#api;
+    if (this.#canceled === id || signedIn?.aborted) return;
+    this.#canceled = id;
+    const limit = AbortSignal.timeout(ABANDON_MS);
+    void this.#api
+      .cancel(id, signedIn ? AbortSignal.any([limit, signedIn]) : limit)
+      .catch(() => {
+        if (this.#canceled === id) this.#canceled = undefined;
+      });
   }
 }

@@ -831,7 +831,11 @@
   const load = (
     files: readonly (Promise<File> | File)[],
     names: readonly string[] = [],
+    anew = false,
   ): Promise<number> => {
+    // They are awaited one after another, so one that fails while another is
+    // read, or after the page closed, is answered here as well.
+    for (const file of files) if (file instanceof Promise) file.catch(() => 0);
     if (batches === 0) {
       modelFaults = [];
       faultsOpen = false;
@@ -842,7 +846,9 @@
     const batch = batchCount;
     // A file is meshed at the tolerance shown when it was added.
     const atTolerance = tolerance;
-    const read = reads.then(() => readBatch(files, names, atTolerance, batch));
+    const read = reads.then(() =>
+      readBatch(files, names, atTolerance, batch, anew),
+    );
     reads = read.finally(() => {
       batches -= 1;
     });
@@ -889,15 +895,16 @@
     parseFileRef(ref)?.path.split('/').at(-1) ?? '';
 
   /** Models of Storage, named so that one that fails to read is named too. */
-  const loadStored = (refs: readonly string[]): Promise<number> =>
+  const loadStored = (refs: readonly string[], anew = false): Promise<number> =>
     load(
       refs.map((ref) => api.read(ref, controller.signal)),
       refs.map(nameOf),
+      anew,
     );
 
-  /** Reads the model the page was opened on onto the plate. */
-  const openSource = (from: string): void => {
-    void loadStored([from]).then((added) => {
+  /** Reads the model the page was opened on onto the plate, or a new one. */
+  const openSource = (from: string, anew = false): void => {
+    void loadStored([from], anew).then((added) => {
       if (!closed()) sourceOpened = added > 0;
     });
   };
@@ -908,24 +915,21 @@
   const answerOpening = (anew: boolean): void => {
     const asked = opening;
     opening = undefined;
-    if (!asked) return;
-    if (anew) {
-      // Taken off as one step, so Undo brings the last plate back.
-      plate.selectAll();
-      plate.remove();
-    }
-    openSource(asked.ref);
+    if (asked) openSource(asked.ref, anew);
   };
 
   /**
    * `names` holds the name of a file that is not here yet, such as one read
-   * from Storage, so a file that fails while it is read is still named.
+   * from Storage, so a file that fails while it is read is still named. With
+   * `anew` the first model that was read takes the place of the plate, which
+   * stays as it is when none could be.
    */
   const readBatch = async (
     files: readonly (Promise<File> | File)[],
     names: readonly string[],
     atTolerance: number,
     batch: number,
+    anew: boolean,
   ): Promise<number> => {
     let added = 0;
     const faults: string[] = [];
@@ -951,7 +955,14 @@
           for (const part of imported.parts) part.geometry.dispose();
           return added;
         }
+        const replaces = anew && added === 0 && plate.parts.length > 0;
+        if (replaces) {
+          // Taken off as one step, so Undo brings the last plate back.
+          plate.selectAll();
+          plate.remove();
+        }
         if (plate.add(imported, loaded.name)) {
+          if (replaces) plate.undo();
           faults.push(
             t('slicer.plate.fileFault', {
               file: loaded.name,
@@ -1240,7 +1251,7 @@
           onClick: (event) => {
             // The toast stays until the print has stopped, or has started.
             event.preventDefault();
-            void flow.withdraw(() => {
+            flow.withdraw(() => {
               withdrawn = true;
               work.abort();
             });
@@ -2275,7 +2286,16 @@
       // The answer is about the printer asked about, not one chosen since.
       const asked = clearing;
       clearing = undefined;
-      if (asked && asked.id === printer?.id) void print(true);
+      if (!asked) return;
+      // Nor is it a yes to anything but a print now: a printer that took a
+      // job meanwhile would add the plate to its queue.
+      if (asked.id === printer?.id && decision.action === 'print')
+        void print(true);
+      else
+        notice = {
+          key: 'slicer.plate.notice.taken',
+          params: { printer: asked.name },
+        };
     }}
   />
 
