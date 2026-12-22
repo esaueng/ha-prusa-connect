@@ -14,6 +14,8 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/fixture"
 	"github.com/prusa3d/server-slicing/internal/hostfake"
+	"github.com/prusa3d/server-slicing/internal/modelview"
+	"github.com/prusa3d/server-slicing/internal/remus"
 )
 
 // The module, driven the way the host drives it: the method set main.go
@@ -80,7 +82,8 @@ func configuredRig(t *testing.T, config json.RawMessage, grants wirerpc.Grants) 
 	host.Grant(root, "read_storage", "write_storage", "configure_resource")
 	host.Grant("", "read_storage", "write_storage")
 
-	held := &module{files: host, access: host, log: slog.New(slog.DiscardHandler)}
+	log := slog.New(slog.DiscardHandler)
+	held := &module{files: host, access: host, step: remus.New(remusWASM, modelview.Patience, log), log: log}
 	serves := held.methods()
 
 	t.Cleanup(held.stop)
