@@ -4,8 +4,8 @@
 # Holds the claim docker/server/server.yml and docker/server/Dockerfile both
 # make in prose: this image binds a port below 1024 as uid 10001 with the
 # capability set empty, so it needs no NET_BIND_SERVICE and no file capability
-# on the binary. Used by `make docker-check` and by the "Docker / Hardened
-# image" CI job.
+# on the binary. Used by `make docker-check` and by the
+# container image job of CI.
 #
 # Why this runs the image rather than the compose stack:
 #   Binding is a kernel question and not a composition one. No connector asks

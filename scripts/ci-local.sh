@@ -251,19 +251,23 @@ unmet() {
 }
 
 # job_touched says whether a CI job runs for the areas in AREAS. The areas of
-# each job are the `needs.changes.outputs` its `if:` names in
-# .github/workflows/ci.yml, the table of ADR-20260923-xcq rule 1. A job that
-# names none runs on every change.
+# each job are the ones its `if:` names in .github/workflows/ci.yml, the table
+# of ADR-20261222-qjs rule 1. A nightly job runs for no change.
 job_touched() {
 	case $1 in
-	"Repository /"*) return 0 ;;
-	"Web / Sign-in at"*) need="sign_in" ;;
-	"Documentation (Starlight)") need="go docs changes removed" ;;
-	"Backend / Verify generated code") need="go docs" ;;
-	"Web / Component library"* | "Web / Application") need="web" ;;
-	"Web /"* | "Docker /"* | "Backend / Client packages"*) need="go web" ;;
-	"Backend /"*) need="go" ;;
-	*) return 0 ;;
+	"Repository gates") return 0 ;;
+	"Nightly /"*) return 1 ;;
+	"Web / Client,"*) need="go web" ;;
+	"Go /"*) need="go" ;;
+	"Web /"*) need="web" ;;
+	"Documentation") need="docs changes removed" ;;
+	"Container image"*) need="image" ;;
+	"Modules /"*) need="modules" ;;
+	"Sign-in at"*) need="sign_in" ;;
+	*)
+		echo "FAIL  $0 does not know the areas of the CI job '$1'."
+		exit 2
+		;;
 	esac
 	for area in $need; do
 		case $AREAS in *" $area "*) return 0 ;; esac
@@ -550,80 +554,80 @@ RACE_SHARES=-
 [ "$HAS_CC" = yes ] || RACE_SHARES=compose
 
 plan_lanes() {
-	VERIFY="Backend / Verify generated code"
-	CODES="Backend / Error codes"
-	REPO="Repository / Commit, text and workflow gates"
-	MATRIX="Backend / Model and firmware matrix"
-	WEB_CLIENT="Web / Client SDK and library"
-	WEB_EXAMPLES="Web / Example modules"
+	REPO="Repository gates"
+	GO_LINT="Go / Lint and composition"
+	GO_FILES="Go / Generated files and contracts"
+	GO_BUILD="Go / Every shipping binary"
+	WEB_LINT="Web / Library lint and Storybook"
+	WEB_BOTH="Web / Client, embedded app and journey"
+	NIGHTLY="Nightly / Minimal, printer and Windows builds"
 
 	lane commit-style  fast none          5   -     "$REPO"    '"$MAKE" commit-style-check RANGE="$RANGE"'
-	lane capabilities  fast none          5   -     "$VERIFY"  '"$MAKE" capabilities-check'
-	lane resource-kinds fast none         5   -     "$VERIFY"  '"$MAKE" resource-kinds-check'
-	lane event-types   fast none          5   -     "$VERIFY"  '"$MAKE" event-types-check'
-	lane slots         fast none          5   -     "$VERIFY"  '"$MAKE" slots-check'
+	lane capabilities  fast none          5   -     "$GO_FILES"  '"$MAKE" capabilities-check'
+	lane resource-kinds fast none         5   -     "$GO_FILES"  '"$MAKE" resource-kinds-check'
+	lane event-types   fast none          5   -     "$GO_FILES"  '"$MAKE" event-types-check'
+	lane slots         fast none          5   -     "$GO_FILES"  '"$MAKE" slots-check'
 	lane changelog     fast none          10  -     "$REPO"    '"$MAKE" changelog-check RANGE="$RANGE"'
-	lane authz-vocab   fast none          10  -     "$VERIFY"  '"$MAKE" authz-vocabulary-check'
-	lane openapi       fast none          15  -     "$VERIFY"  '"$MAKE" openapi-check'
+	lane authz-vocab   fast none          10  -     "$GO_FILES"  '"$MAKE" authz-vocabulary-check'
+	lane openapi       fast none          15  -     "$GO_FILES"  '"$MAKE" openapi-check'
 	lane makefile      fast none          15  -     "$REPO"    '"$MAKE" makefile-check'
 	lane workflows     fast none          5   -     "$REPO"    '"$MAKE" workflows-check'
 	lane secrets       fast none          5   -     "$REPO"    '"$MAKE" secrets-check'
-	lane deadcode      fast none          15  -     "$CODES"   '"$MAKE" deadcode-check'
-	lane sdk           fast none          15  -     "$CODES"   '"$MAKE" sdk-check'
-	lane device-issues fast none          20  -     "$VERIFY"  '"$MAKE" device-issues-check'
-	lane extensions    fast none          20  solo  "$VERIFY"  '"$MAKE" extensions-check'
-	lane wire          fast node          20  -     "$CODES"   '"$MAKE" wire-check'
-	lane sdk-reference fast none          20  -     "$VERIFY"  '"$MAKE" sdk-reference-check'
-	lane config-ref    fast none          20  -     "$VERIFY"  '"$MAKE" config-reference-check'
-	lane device-models fast none          20  -     "$VERIFY"  '"$MAKE" device-models-check'
-	lane go-version    fast none          25  -     "$VERIFY"  '"$MAKE" go-version-check'
+	lane deadcode      fast none          15  -     "$GO_LINT"   '"$MAKE" deadcode-check'
+	lane sdk           fast none          15  -     "$GO_LINT"   '"$MAKE" sdk-check'
+	lane device-issues fast none          20  -     "$GO_FILES"  '"$MAKE" device-issues-check'
+	lane extensions    fast none          20  solo  "$GO_FILES"  '"$MAKE" extensions-check'
+	lane wire          fast node          20  -     "$GO_FILES"   '"$MAKE" wire-check'
+	lane sdk-reference fast none          20  -     "$GO_FILES"  '"$MAKE" sdk-reference-check'
+	lane config-ref    fast none          20  -     "$GO_FILES"  '"$MAKE" config-reference-check'
+	lane device-models fast none          20  -     "$GO_FILES"  '"$MAKE" device-models-check'
+	lane go-version    fast none          25  -     "$GO_FILES"  '"$MAKE" go-version-check'
 	lane arch          fast none          20  solo  "$REPO"    '"$MAKE" arch-check'
 	lane style         fast none          30  -     "$REPO"    '"$MAKE" style-check'
-	lane client-sdk    fast pnpm          30  solo  "$WEB_CLIENT" '"$MAKE" client-sdk-check'
-	lane error-codes   fast none          55  solo  "$CODES"   '"$MAKE" error-codes-check'
-	lane lint          fast none          60  -     "Backend / Lint" '"$MAKE" lint'
+	lane client-sdk    fast pnpm          30  solo  "$WEB_BOTH" '"$MAKE" client-sdk-check'
+	lane error-codes   fast none          55  solo  "$GO_FILES"   '"$MAKE" error-codes-check'
+	lane lint          fast none          60  -     "$GO_LINT" '"$MAKE" lint'
 
-	# One lane per CI unit test job, so a failure names the job to read.
-	lane shard-demo    fast none          10  -     "Backend / Unit tests (internal/app demo)" '"$MAKE" test-shard SHARD=demo'
-	lane shard-authz   fast none          10  -     "Backend / Unit tests (authz)"     '"$MAKE" test-shard SHARD=authz'
-	lane shard-httpapi fast none          20  -     "Backend / Unit tests (httpapi)"   '"$MAKE" test-shard SHARD=httpapi'
-	lane printer       fast none          20  printermodel "Backend / Unit tests (printer build)" '"$MAKE" test-printer'
-	lane sdk-unit      fast none          20  -     "Backend / Unit tests (sdk)"       '(cd sdk && go test -short -count=1 ./... && go test -count=1 -run TestStreaming ./storageapi/storageapitest/)'
+	# One lane per shard. A CI job runs one or more of them.
+	lane shard-demo    fast none          10  -     "Go / Tests (internal/app 1/2)" '"$MAKE" test-shard SHARD=demo'
+	lane shard-authz   fast none          10  -     "Go / Tests (everything else)" '"$MAKE" test-shard SHARD=authz'
+	lane shard-httpapi fast none          20  -     "Go / Tests (internal/app 2/2)" '"$MAKE" test-shard SHARD=httpapi'
+	lane printer       fast none          20  printermodel "$NIGHTLY" '"$MAKE" test-printer'
+	lane sdk-unit      fast none          20  -     "$GO_LINT" '(cd sdk && go test -short -count=1 ./... && go test -count=1 -run TestStreaming ./storageapi/storageapitest/)'
 	# Solo: the natsbind tests of packages/fractal failed to create a JetStream
 	# store beside other lanes and pass alone.
-	lane packages-unit fast none          110 solo  "Backend / Unit tests (modules under packages/)" 'for mod in packages/*/go.mod; do (cd "${mod%/go.mod}" && go test -short -count=1 ./...) || exit 1; done'
-	lane shard-internal fast none         45  -     "Backend / Unit tests (internal)"  '"$MAKE" test-shard SHARD=internal'
-	lane shard-app     fast none          60  -     "Backend / Unit tests (internal/app *)" '"$MAKE" test-shard SHARD=app'
-	lane shard-rest    fast none          90  -     "Backend / Unit tests (rest)"      '"$MAKE" test-shard SHARD=rest'
+	lane packages-unit fast none          110 solo  "Modules / packages and event sinks" '"$MAKE" test-packages'
+	lane shard-internal fast none         45  -     "Go / Tests (everything else)" '"$MAKE" test-shard SHARD=internal'
+	lane shard-app     fast none          60  -     "Go / Tests (internal/app *)" '"$MAKE" test-shard SHARD=app'
+	lane shard-rest    fast none          90  -     "Go / Tests (everything else)" '"$MAKE" test-shard SHARD=rest'
 
-	lane api-compat    full none          10  -     "$MATRIX"  '"$MAKE" api-check'
-	lane matrix        full none          20  -     "$MATRIX"  '"$MAKE" test-matrix-full'
-	lane vocab         full none          20  -     "$MATRIX"  '"$MAKE" vocab-check'
-	lane security      full govulncheck   20  -     "Backend / Security scan"          'govulncheck ./... && (cd sdk && govulncheck ./...)'
-	lane e2e           full none          25  -     "$MATRIX"  '"$MAKE" test-e2e'
+	lane api-compat    full none          10  -     "$GO_FILES"  '"$MAKE" api-check'
+	lane matrix        full none          20  -     "$GO_LINT"  '"$MAKE" test-matrix-full'
+	lane vocab         full none          20  -     "$GO_FILES"  '"$MAKE" vocab-check'
+	lane security      full govulncheck   20  -     "$GO_LINT" 'govulncheck ./... && (cd sdk && govulncheck ./...)'
 	# build and binary are one CI job in two steps. Under -j build is solo and
 	# runs after binary.
-	lane build         full none          30  solo  "Backend / Build"                  '"$MAKE" build-ci'
-	lane embedded-app  full pnpm          45  solo  "Web / Embedded binary" '"$MAKE" embedded-app-check'
-	lane printer-build full pnpm          60  solo  "Web / Embedded binary" '"$MAKE" build-printer PRINTER_MODEL=MK4S'
-	lane engines       full docker        50  compose "Backend / Unit tests (authz)"   '"$MAKE" test-engines'
-	lane adapters      full docker        60  compose "Backend / Event sink adapters"  '"$MAKE" test-adapters'
-	lane compose       full none          60  -     "$CODES"   '"$MAKE" compose-check'
-	lane docs          full "node docs-deps pnpm" 60 solo "Documentation (Starlight)" '(cd docs && pnpm run build) && "$MAKE" docs-check && git diff --exit-code -- docs/src/content/docs/mqtt-asyncapi.mdx docs/src/content/docs/sse-asyncapi.mdx'
-	lane example-spools full "pnpm curl chromium" 90 js "$WEB_EXAMPLES" '"$MAKE" example-spools-check'
-	lane journey       full "pnpm curl chromium" 90 js "Web / Journey" '"$MAKE" journey-check'
-	lane oidc-providers full "docker pnpm curl chromium" 150 solo "Web / Sign-in at *" '"$MAKE" oidc-providers-check'
-	lane sdk-install   full "docker pnpm" 95  "compose js" "Backend / Client packages through a registry" '"$MAKE" client-sdk-install-check'
+	lane build         full none          30  solo  "$GO_BUILD" '"$MAKE" build-ci'
+	lane embedded-app  full pnpm          45  solo  "$WEB_BOTH" '"$MAKE" embedded-app-check'
+	lane printer-build full pnpm          60  solo  "$NIGHTLY" '"$MAKE" build-printer PRINTER_MODEL=MK4S'
+	lane engines       full docker        50  compose "Go / Tests (everything else)" '"$MAKE" test-engines'
+	lane adapters      full docker        60  compose "Modules / packages and event sinks" '"$MAKE" test-adapters'
+	lane compose       full none          60  -     "$GO_LINT"   '"$MAKE" compose-check'
+	lane docs          full "node docs-deps pnpm" 60 solo "Documentation" '(cd docs && pnpm run generate:protocol-reference-pages) && "$MAKE" docs-check && git diff --exit-code -- docs/src/content/docs/mqtt-asyncapi.mdx docs/src/content/docs/sse-asyncapi.mdx'
+	lane example-spools full "pnpm curl chromium" 90 js "Modules / examples" '"$MAKE" example-spools-check'
+	lane journey       full "pnpm curl chromium" 90 js "$WEB_BOTH" '"$MAKE" journey-check'
+	lane oidc-providers full "docker pnpm curl chromium" 150 solo "Sign-in at *" '"$MAKE" oidc-providers-check'
+	lane sdk-install   full "docker pnpm" 95  "compose js" "Modules / client from a registry" '"$MAKE" client-sdk-install-check'
 	lane frontend      full "pnpm frontend-deps" 150 js "Web / Application" '"$MAKE" frontend-check'
-	lane minimal       full none          175 -     "Backend / Unit tests (minimal build, *)" '"$MAKE" test-minimal'
-	lane binary        full none          215 printermodel "Backend / Build"            '"$MAKE" binary-check'
-	lane client-ui-types full pnpm        20  js    "$WEB_CLIENT" '"$MAKE" client-ui-svelte-check'
-	lane client-ui-story full pnpm        15  js    "$WEB_CLIENT" '"$MAKE" client-ui-storybook'
+	lane minimal       full none          175 -     "$NIGHTLY" '"$MAKE" test-minimal'
+	lane binary        full none          215 printermodel "$GO_BUILD" '"$MAKE" binary-check'
+	lane client-ui-types full pnpm        20  js    "$WEB_LINT" '"$MAKE" client-ui-svelte-check'
+	lane client-ui-story full pnpm        15  js    "$WEB_LINT" '"$MAKE" client-ui-storybook'
 	lane frontend-story full "pnpm frontend-deps" 20 js "Web / Application" '"$MAKE" frontend-storybook'
-	lane client-ui-lint full pnpm         50  js    "Web / Component library lint" '"$MAKE" client-ui-lint'
-	lane client-ui-test full "pnpm chromium" 150 js "Web / Component library tests" '"$MAKE" client-ui-test'
-	lane docker        full docker        240 compose "Docker / Hardened image"        '"$MAKE" docker-check'
-	lane race          full race-engine   600 "$RACE_SHARES" "Backend / Race"          '"$MAKE" test-race'
+	lane client-ui-lint full pnpm         50  js    "$WEB_LINT" '"$MAKE" client-ui-lint'
+	lane client-ui-test full "pnpm chromium" 150 js "Web / Library tests" '"$MAKE" client-ui-test'
+	lane docker        full docker        240 compose "Container image and Home Assistant app" '"$MAKE" docker-check'
+	lane race          full race-engine   600 "$RACE_SHARES" "Nightly / Race" '"$MAKE" test-race'
 }
 
 # Printed on every run, including a run where every lane passed.
@@ -644,12 +648,10 @@ print_standing_gaps() {
 	echo "      there. The repair is the missing wait, never a wider budget."
 	echo ""
 	echo "  The race detector"
-	echo "      The unit test jobs on a pull request run without it. The"
-	echo "      Backend / Race jobs run every unit shard, the sdk module and the"
-	echo "      modules under packages/ under it on a push to main and every"
-	echo "      night, so CI finds a data race after a merge. The race lane here"
-	echo "      asks the same question over every module, and it needs a C"
-	echo "      compiler or Docker."
+	echo "      The unit test jobs on a pull request run without it. The Race"
+	echo "      jobs of nightly.yml run every unit shard under it, so CI finds"
+	echo "      a data race after a merge. The race lane here asks the same"
+	echo "      question over every module, and it needs a C compiler or Docker."
 	echo ""
 	echo "  What moves without a commit"
 	echo "      The network half of scripts/check-go-version.sh: CI runs it"

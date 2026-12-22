@@ -594,7 +594,7 @@ It builds the image and asserts it does not run as uid 0. It asserts the runtime
 every path in [Volumes and ownership](#volumes-and-ownership). It runs the image with no
 configuration file and proves `/api/v1/health`, `/api/v1/readiness`, `/openapi.json` and `/docs`
 all answer 200, and that `SIGTERM` stops it cleanly. Then it brings the compose stack up until the
-health check passes. The same checks run in CI as the **Docker / Hardened image** job.
+health check passes. The same checks run in CI, in the **Container image and Home Assistant app** job.
 
 A second, cheaper gate runs under `go test` and builds nothing. It reads the Dockerfile, the compose
 service and the command's source, and refuses four things:

@@ -1,6 +1,6 @@
 # Run `make` to see the list of available commands.
 
-.PHONY: help run demo-modules demo install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check oidc-providers-check preflight test-shard go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook fleet-stats-ui-build frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down
+.PHONY: help run demo-modules demo install-deps install-hooks generate-printer-config certificate-server certificate-prusa certificate-all server-up server-down server-restart status logs build sync-version build-config _build-full-binary build-full build-ci build-minimal _printer-build-inputs build-printer build-cross _build-cross-full _build-cross-minimal print-build-tags compose-build compose-check _ensure-pnpm clean clean-js clean-frontend clean-docs test test-unit test-race test-race-linux test-engines test-engines-down module-database-e2e upgrade-process-e2e test-adapters fixtures-up fixtures-down postgres-dev-up postgres-dev-down postgres-dev-reset test-matrix test-matrix-full test-e2e test-firmware mini404-smoke firmware-up test-printer test-minimal test-config test-full coverage coverage-integration journey-check oidc-providers-check preflight test-shard test-shards test-packages go-cache-warm ci-local ci-local-fast ci-local-list pre-commit lint lint-fix style-check arch-check workflows-check secrets-check makefile-check changelog-check changelog-new changelog-preview commit-style-check adr-new migration-new hooks-check go-version-check vuln-check binary-check deadcode-check sdk-check side-modules-check api-check api-accept vocab-check vocab-accept generate-error-codes error-codes-check generate-extensions extensions-check generate-capabilities capabilities-check generate-resource-kinds resource-kinds-check generate-authz-vocabulary authz-vocabulary-check generate-event-types event-types-check generate-slots slots-check generate-device-issues device-issues-check generate-device-models device-models-check generate-printer-error-codes generate-wire-protocol wire-check generate-openapi openapi-check docs install-docs-deps docs-site-check docs-links-check docs-tables-check docs-check generate-config-reference config-reference-check generate-sdk-reference sdk-reference-check docs-up docs-down _client-sdk-deps client-sdk-build generate-client-sdk client-sdk-check client-sdk-install-check fractal-client-build _client-ui-deps client-ui-build client-ui-lint client-ui-svelte-check client-ui-test client-ui-storybook client-ui-check _app-deps frontend-build frontend-storybook fleet-stats-ui-build frontend-check embed-app embedded-app-check clean-app registry-up registry-down registry-reset registry-publish registry-status registry-use scaffold-driver new-module example-spools-check docker-check docker-clean mockup-up mockup-status mockup-seed mockup-check mockup-down
 
 CONFIG_FILE ?= config/config.yaml
 EXTRA_BUILD_TAGS ?=
@@ -753,10 +753,11 @@ preflight: ## (windows) read the cable, the address, the firewall, the bind addr
 	echo "FAIL  neither pwsh nor powershell is on PATH, so $(PREFLIGHT_SCRIPT) did not run. It only works on Windows."; \
 	exit 1
 
-# CI splits the unit tests into six parallel jobs, called shards, because one
-# job over the whole tree took twenty minutes. The three slowest packages get a
-# shard each, the demo tests get one because they start a whole server, the
-# other packages under internal/ get one and every package outside it the last.
+# CI deals the unit tests out to parallel jobs in parts called shards, because
+# one job over the whole tree took twenty minutes. The three slowest packages
+# get a shard each, the demo tests get one because they start a whole server,
+# the other packages under internal/ get one and every package outside it the
+# last.
 
 # internal/app can take over fifteen minutes under the race detector on a CI
 # runner, so the default of ten is not enough. test-race uses the same value.
@@ -768,10 +769,9 @@ SHARD_TAGS := $(RACE_TAGS)
 
 # The internal shard is every package under internal/ that does not match this
 # pattern, and the rest shard every package outside internal/, so a package is
-# never in two shards or in none. Two shards rather than one, because building
-# over a hundred test binaries on a runner's two processors is most of their
-# time.
-SHARD_HEAVY_PATTERN := /(internal/app|internal/transport/http/httpapi|internal/authz)$$
+# never in two shards. internal/arch is in none, because `make arch-check` runs
+# it on every change.
+SHARD_HEAVY_PATTERN := /(internal/app|internal/arch|internal/transport/http/httpapi|internal/authz)$$
 
 # The app shard skips these test names and the demo shard runs only them.
 SHARD_DEMO_PATTERN := ^TestTheDemo|^TestTheIndexGoesWhereTheDemoDeclaresItsModules
@@ -781,9 +781,8 @@ SHARD_DEMO_PATTERN := ^TestTheDemo|^TestTheIndexGoesWhereTheDemoDeclaresItsModul
 SHARD ?=
 
 # BUILD=minimal runs the shard with the minimal build tags and no cgo, which is
-# what `make test-minimal` runs over the whole tree. CI runs the minimal build
-# as these shards, so it reads the same package lists as the unit and race
-# lanes. Empty builds with SHARD_TAGS.
+# what `make test-minimal` runs over the whole tree. Empty builds with
+# SHARD_TAGS.
 BUILD ?=
 
 # PART=k/n runs the k-th of n parts of the app shard: its test names, as
@@ -838,27 +837,48 @@ test-shard: ## (go) one shard of the unit suite, named by SHARD=app|demo|httpapi
 	echo "Shard $(SHARD): $$(echo $$PKGS | wc -w) package(s), tags: $$TAGS"; \
 	go test -short -count=1 -timeout $(TEST_TIMEOUT) -tags "$$TAGS" "$$@" $$PKGS
 
-# `Backend / Go build cache` in ci.yml compiles this once a day on main, and
-# every other Go job starts from what it compiled. On a runner's two
-# processors compiling is most of a Go job, so a job that finds its packages
-# built spends its time on the tests. It builds the test binaries of the unit,
-# minimal and untagged builds, the sdk's and every module's under the race
-# detector as the sdk job runs them, the registry probes under every
-# shipping tag set, and the export data internal/arch's session-assertion
-# gate type-checks against, and runs no test.
+# A CI job runs one or more shards, each as `make test-shard` runs it. One that
+# fails does not stop the next, and the last line names each that failed.
+SHARDS ?=
+
+test-shards: ## (go) several shards one after the other: SHARDS="app:1/2 demo", with BUILD and RACE as test-shard takes them
+	@if [ -z "$(SHARDS)" ]; then echo "FAIL  SHARDS is empty, so no test would run."; exit 1; fi; \
+	FAILED=""; \
+	for cell in $(SHARDS); do \
+		part=""; \
+		case "$$cell" in *:*) part="$${cell#*:}" ;; esac; \
+		"$(MAKE)" test-shard SHARD="$${cell%%:*}" PART="$$part" || FAILED="$$FAILED $$cell"; \
+	done; \
+	if [ -n "$$FAILED" ]; then echo "FAIL  shards:$$FAILED"; exit 1; fi; \
+	echo "OK    every shard passed: $(SHARDS)"
+
+# `go test ./...` from the root reaches no module below packages/.
+test-packages: ## (go) the tests of every Go module under packages/, under the race detector with RACE=1
+	@FAILED=""; \
+	for mod in packages/*/go.mod; do \
+		dir="$${mod%/go.mod}"; \
+		echo "->    $$dir"; \
+		( cd "$$dir" && go test -short -count=1 $(if $(filter 1,$(RACE)),-race) ./... ) || FAILED="$$FAILED $$dir"; \
+	done; \
+	if [ -n "$$FAILED" ]; then echo "FAIL  modules:$$FAILED"; exit 1; fi
+
+# go-cache.yml compiles this once a day on main, and every Go job of CI starts
+# from what it compiled. Every job restores all of it, so it holds only what
+# the jobs of a pull request build: the test binaries of the unit and untagged
+# builds, the sdk's and every module's under the race detector, the registry
+# probes under every shipping tag set, and the export data internal/arch's
+# session-assertion gate type-checks against. It runs no other test.
 go-cache-warm: ## (go) compile what the CI Go jobs compile, running no test
 	@echo "1. the unit tag set..."
 	@go test -run '^$$' -tags "$(SHARD_TAGS)" ./... > /dev/null
-	@echo "2. the minimal build..."
-	@TAGS="minimal $$(go run ./cmd/detect-build-tags --config "$(CONFIG_FILE)" --variant minimal --extra "$(EXTRA_BUILD_TAGS)")"; CGO_ENABLED=0 go test -run '^$$' -tags "$$TAGS" ./... > /dev/null
-	@echo "3. no tags..."
+	@echo "2. no tags..."
 	@go test -run '^$$' ./... > /dev/null
-	@echo "4. the sdk and the modules under packages/, under the race detector..."
+	@echo "3. the sdk and the modules under packages/, under the race detector..."
 	@cd sdk && go test -race -run '^$$' ./... > /dev/null
 	@for mod in packages/*/go.mod; do (cd "$${mod%/go.mod}" && go test -race -run '^$$' ./... > /dev/null) || exit 1; done
-	@echo "5. the registry probes under every shipping tag set..."
+	@echo "4. the registry probes under every shipping tag set..."
 	@go test -count=1 ./cmd/generate-error-codes/ ./cmd/generate-extensions/ > /dev/null
-	@echo "6. the export data of the session-assertion gate..."
+	@echo "5. the export data of the session-assertion gate..."
 	@CGO_ENABLED=0 go list -export -deps -tags "full $(FULL_TAGS)" ./internal/... ./adapters/... ./cmd/... > /dev/null
 	@echo "OK    the build cache holds what the Go jobs compile"
 

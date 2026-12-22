@@ -3,7 +3,7 @@
 #
 # Verifies that a built image runs as a non-root user AND that the runtime user
 # can actually write everywhere the server writes. Used by `make docker-check`
-# and by the "Docker / Hardened image" CI job.
+# and by the container image job of CI.
 #
 # Why both halves:
 #   A container compromise on uid 0 has full Linux capabilities inside the

@@ -1,5 +1,5 @@
 # The gates of the first-party extensions. They stay out of the root Makefile;
-# the Extensions job of .github/workflows/ci.yml runs them.
+# the Extension jobs of .github/workflows/ci.yml run them.
 #
 # Every folder here holding a module.yaml is an extension, found by a walk, so
 # adding one needs no edit to this file. `shape` holds each one to the same

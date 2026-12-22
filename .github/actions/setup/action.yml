@@ -1,0 +1,69 @@
+# The toolchains a job of ci.yml or nightly.yml needs. A job names what it
+# uses and gets nothing else, because each part costs seconds in every job.
+name: Set up the toolchains
+description: Go with its build cache, Node.js with pnpm, and Chromium for the browser tests
+
+inputs:
+  go:
+    description: >-
+      Empty for no Go. `shared` installs Go and restores the packages the Go
+      jobs compile, `binaries` the ones the cross-compiled binaries need.
+    default: ''
+  node:
+    description: >-
+      Empty for no Node.js. `web` sets pnpm up for the client packages, the web
+      app and the extensions, `docs` for the documentation site.
+    default: ''
+  chromium:
+    description: "`true` fetches the Chromium the browser tests run in. It needs `node: web`."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      if: inputs.go != ''
+      id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    # go-cache.yml writes one entry a day from main, and Go rebuilds only what
+    # changed since. No key here matches an entry in full, so the newest one
+    # with these dependencies is restored, else the newest one.
+    - name: Restore the Go build cache
+      if: inputs.go != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ inputs.go }}-${{ runner.os }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-newest
+        restore-keys: |
+          go-${{ inputs.go }}-${{ runner.os }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+          go-${{ inputs.go }}-${{ runner.os }}-go${{ steps.go.outputs.go-version }}-
+
+    - name: Set up pnpm
+      if: inputs.node != ''
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: ${{ inputs.node == 'docs' && 'docs/package.json' || 'packages/typescript/package.json' }}
+
+    # Every web job names the same lockfiles, so they share one entry.
+    - name: Set up Node.js
+      if: inputs.node != ''
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+        cache-dependency-path: ${{ inputs.node == 'docs' && 'docs/pnpm-lock.yaml' || '**/pnpm-lock.yaml' }}
+
+    # Playwright keeps one browser per version for the whole machine, and every
+    # web project pins the version the component library pins. The runner image
+    # carries the libraries Chromium needs.
+    - name: Fetch Chromium
+      if: inputs.chromium == 'true'
+      shell: bash
+      working-directory: packages/svelte
+      run: pnpm install --frozen-lockfile && pnpm exec playwright install chromium
