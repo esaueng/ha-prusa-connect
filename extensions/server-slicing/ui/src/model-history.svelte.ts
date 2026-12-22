@@ -78,6 +78,8 @@ export class ModelHistory {
   readonly #core: Pick<ModuleHost['client'], 'listJobs'>;
   readonly #file: string;
   readonly #controller = new AbortController();
+  /** The prints as they were last read. */
+  #read: readonly CorePrint[] | undefined;
   #timer: ReturnType<typeof setInterval> | undefined;
   #reading: Promise<void> | undefined;
 
@@ -106,7 +108,7 @@ export class ModelHistory {
 
   /** One read at a time: a slow server is not asked again meanwhile. */
   refresh(): Promise<void> {
-    this.#reading ??= this.#read().finally(() => {
+    this.#reading ??= this.#readBoth().finally(() => {
       this.#reading = undefined;
     });
 
@@ -126,7 +128,7 @@ export class ModelHistory {
     await this.refresh();
   }
 
-  async #read(): Promise<void> {
+  async #readBoth(): Promise<void> {
     const signal = this.#controller.signal;
     try {
       const { jobs } = await this.#api.listJobs(
@@ -134,12 +136,15 @@ export class ModelHistory {
         signal,
       );
       this.#hold(() => {
-        // The slices are drawn even when the prints cannot be read.
+        // The slices are drawn even when the prints cannot be read. The prints
+        // read last are matched again, as a file may have been replaced since.
         this.jobs = jobs;
+        this.prints = this.#read && printsOf(jobs, this.#read);
         this.load = 'ready';
       });
       const { prints, more } = await this.#printsSince(jobs, signal);
       this.#hold(() => {
+        this.#read = prints;
         this.prints = printsOf(jobs, prints);
         this.more = more;
         this.fault = undefined;

@@ -13,10 +13,12 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -48,6 +50,23 @@ type shelf struct {
 	// may is each subject's actions on the storages.
 	may    map[string][]string
 	writes int
+	// hold is called with the number of each write once its bytes are there,
+	// and before the writer knows.
+	hold func(write int)
+}
+
+func (s *shelf) setHold(hold func(write int)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hold = hold
+}
+
+func (s *shelf) written() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.writes
 }
 
 func newShelf() *shelf {
@@ -133,7 +152,12 @@ func (s *shelf) Write(_ context.Context, p storageapi.WriteParams, body io.Reade
 
 	s.mu.Lock()
 	s.writes++
+	hold, write := s.hold, s.writes
 	s.mu.Unlock()
+
+	if hold != nil {
+		hold(write)
+	}
 
 	sum := sha256.Sum256(data)
 
@@ -388,6 +412,45 @@ func setUp(t *testing.T, deps jobs.Deps) *world {
 	t.Cleanup(manager.Stop)
 
 	return &world{shelf: held, manager: manager, dir: dir, deps: deps, limits: limits}
+}
+
+// stockTwo puts two projects on the shelf, and lets bob write there too.
+func (w *world) stockTwo(t *testing.T) {
+	t.Helper()
+
+	w.shelf.put("arm.3mf", threeMF(t, "binary"))
+	w.shelf.put("leg.3mf", threeMF(t, "binary"))
+	w.shelf.set(bob, "read_storage", "write_storage")
+}
+
+// slice asks for a job that writes over whatever is at output.
+func (w *world) slice(t *testing.T, by, source, output string) string {
+	t.Helper()
+
+	job, err := w.manager.Submit(t.Context(), jobs.Request{
+		By: by, Source: jobs.Source{Storage: "shelf", Path: source},
+		Output: jobs.Target{Storage: "shelf", Path: output}, Overwrite: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return job.ID
+}
+
+// reopen starts the module again with the bounds of the world as they are now.
+func (w *world) reopen(t *testing.T) {
+	t.Helper()
+
+	w.manager.Stop()
+
+	manager, err := jobs.New(w.dir, w.deps, w.limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(manager.Stop)
+	w.manager = manager
 }
 
 // wait returns the job once it reaches a final state.
@@ -1021,33 +1084,17 @@ func TestAJobSaysWhenItsFileWasReplaced(t *testing.T) {
 	t.Parallel()
 
 	w := setUp(t, jobs.Deps{})
-	w.shelf.put("arm.3mf", threeMF(t, "binary"))
-	w.shelf.put("leg.3mf", threeMF(t, "binary"))
-	w.shelf.set(bob, "read_storage", "write_storage")
+	w.stockTwo(t)
 	w.manager.Start(t.Context())
 
-	slice := func(by, source, output string) jobs.Job {
-		t.Helper()
-
-		job, err := w.manager.Submit(t.Context(), jobs.Request{
-			By: by, Source: jobs.Source{Storage: "shelf", Path: source},
-			Output: jobs.Target{Storage: "shelf", Path: output}, Overwrite: true,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return w.wait(t, job.ID)
-	}
-
-	first := slice(alice, "arm.3mf", "sliced/part")
+	first := w.wait(t, w.slice(t, alice, "arm.3mf", "sliced/part"))
 	if first.State != jobs.Done || first.ReplacedAt != nil {
 		t.Fatalf("the first job ended as %+v", first)
 	}
 
-	other := slice(alice, "arm.3mf", "sliced/other")
-	second := slice(bob, "leg.3mf", "sliced/part")
-	slice(alice, "leg.3mf", "sliced/part")
+	other := w.wait(t, w.slice(t, alice, "arm.3mf", "sliced/other"))
+	second := w.wait(t, w.slice(t, bob, "leg.3mf", "sliced/part"))
+	last := w.wait(t, w.slice(t, alice, "leg.3mf", "sliced/part"))
 
 	if second.Result.Path != first.Result.Path {
 		t.Fatalf("the jobs wrote %q and %q", first.Result.Path, second.Result.Path)
@@ -1055,7 +1102,7 @@ func TestAJobSaysWhenItsFileWasReplaced(t *testing.T) {
 
 	listed, _ := w.manager.List(alice, false, jobs.Filter{File: jobs.File{Storage: "shelf", Path: "arm.3mf"}}, 0)
 	if len(listed) != 2 || listed[1].ID != first.ID || listed[1].ReplacedAt == nil ||
-		!listed[1].ReplacedAt.Equal(*second.FinishedAt) {
+		listed[1].ReplacedAt.Before(*first.FinishedAt) || listed[1].ReplacedAt.After(*second.FinishedAt) {
 		t.Errorf("the job whose file was replaced is listed as %+v", listed)
 	}
 
@@ -1063,8 +1110,164 @@ func TestAJobSaysWhenItsFileWasReplaced(t *testing.T) {
 		t.Errorf("the job whose file stands is listed as %+v", listed[0])
 	}
 
-	if again, _ := w.manager.Get(first.ID); again.ReplacedAt == nil {
+	if again, _ := w.manager.Wait(t.Context(), first.ID, 0, time.Second); again.ReplacedAt == nil {
 		t.Error("the job itself does not say that its file was replaced")
+	}
+
+	if last.ReplacedAt != nil {
+		t.Error("the job that wrote the file last says that it was replaced")
+	}
+}
+
+// Two jobs write one file at once. The one whose bytes are there in the end is
+// the one that was not replaced, whichever of them ends first.
+func TestJobsThatWriteOneFileTakeTurns(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{})
+	w.stockTwo(t)
+	w.limits.Workers = 2
+	w.reopen(t)
+
+	// The first write is held after its bytes arrived and before its job knows.
+	arrived, release := make(chan struct{}), make(chan struct{})
+	w.shelf.setHold(func(write int) {
+		if write == 1 {
+			close(arrived)
+			<-release
+		}
+	})
+
+	let := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(let)
+	w.manager.Start(t.Context())
+
+	first := w.slice(t, alice, "arm.3mf", "sliced/part")
+	<-arrived
+
+	second := w.slice(t, bob, "leg.3mf", "sliced/part")
+
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if job, _ := w.manager.Get(second); job.Stage == jobs.StageWriting || job.State.Final() {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the second job never came to write")
+		}
+	}
+
+	time.Sleep(50 * time.Millisecond)
+
+	if writes := w.shelf.written(); writes != 1 {
+		t.Errorf("%d jobs wrote the file at once", writes)
+	}
+
+	let()
+
+	if job := w.wait(t, first); job.ReplacedAt == nil {
+		t.Error("the job that wrote first does not say that its file was replaced")
+	}
+
+	if job := w.wait(t, second); job.State != jobs.Done || job.ReplacedAt != nil {
+		t.Errorf("the job that wrote last ended as %+v", job)
+	}
+}
+
+// The job that replaced the file is forgotten before the one it replaced,
+// because it was asked for first.
+func TestAJobStaysReplacedOnceTheOtherIsForgotten(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+
+	var runs atomic.Int32
+
+	w := setUp(t, jobs.Deps{
+		Run: func(ctx context.Context, spec runner.Spec, progress runner.Progress) (runner.Result, error) {
+			if runs.Add(1) == 1 {
+				<-release
+			}
+
+			return runner.Run(ctx, spec, progress)
+		},
+	})
+	w.stockTwo(t)
+	w.limits.Workers, w.limits.Keep = 2, 1
+	w.reopen(t)
+
+	let := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(let)
+	w.manager.Start(t.Context())
+
+	slow := w.slice(t, bob, "leg.3mf", "sliced/part")
+
+	for runs.Load() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	fast := w.wait(t, w.slice(t, alice, "arm.3mf", "sliced/part"))
+
+	let()
+
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, held := w.manager.Get(slow); !held {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("the job over the bound was not forgotten")
+		}
+	}
+
+	if job, held := w.manager.Get(fast.ID); !held || job.ReplacedAt == nil {
+		t.Errorf("the job that is left is %+v", job)
+	}
+
+	w.reopen(t)
+
+	if job, held := w.manager.Get(fast.ID); !held || job.ReplacedAt == nil {
+		t.Errorf("the job is read back as %+v", job)
+	}
+}
+
+// The jobs of a version that did not write the mark get it as they are read.
+func TestTheJobsOfAnOlderVersionAreMarked(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{})
+	w.stockTwo(t)
+	w.manager.Start(t.Context())
+
+	first := w.wait(t, w.slice(t, alice, "arm.3mf", "sliced/part"))
+	last := w.wait(t, w.slice(t, alice, "leg.3mf", "sliced/part"))
+
+	w.manager.Stop()
+
+	path := filepath.Join(w.dir, "jobs.json")
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	older := regexp.MustCompile(`"replaced_at":"[^"]+",?`).ReplaceAll(data, nil)
+	if len(older) == len(data) {
+		t.Fatal("the jobs were kept without the mark")
+	}
+
+	if err = os.WriteFile(path, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w.reopen(t)
+
+	if job, _ := w.manager.Get(first.ID); job.ReplacedAt == nil || !job.ReplacedAt.Equal(*last.FinishedAt) {
+		t.Errorf("the job whose file was replaced is read as %+v", job)
+	}
+
+	if job, _ := w.manager.Get(last.ID); job.ReplacedAt != nil {
+		t.Errorf("the job whose file stands is read as %+v", job)
 	}
 }
 

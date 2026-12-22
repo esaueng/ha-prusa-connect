@@ -257,13 +257,16 @@ type Job struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	// ReplacedAt is when a later job wrote its G-code over the file of this
-	// one, whoever asked for it. The jobs are compared for each answer, so
-	// this is never kept.
+	// ReplacedAt is when another job wrote its G-code over the file of this
+	// one, whoever asked for it. It stays when that job is forgotten.
 	ReplacedAt *time.Time `json:"replaced_at,omitempty"`
 
 	Error  *Problem `json:"error,omitempty"`
 	Result *Result  `json:"result,omitempty"`
+
+	// wrote is the file the job wrote its G-code to, known from the moment it
+	// was written.
+	wrote File
 }
 
 // A printer that stores files on FAT gives each long name an 8.3 short

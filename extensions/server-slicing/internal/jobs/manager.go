@@ -158,6 +158,9 @@ type Manager struct {
 	// changed holds a channel for each job a reader waits on. It is closed,
 	// and dropped, at the job's next change.
 	changed map[string]chan struct{}
+	// writing holds a channel for each file a worker writes now, closed when it
+	// is written.
+	writing map[File]chan struct{}
 	// waiting counts the readers waiting now, bounded by MaxWaiting.
 	waiting int
 
@@ -186,8 +189,8 @@ func New(dir string, deps Deps, limits Limits) (*Manager, error) {
 	m := &Manager{
 		deps: deps, limits: limits, dir: dir,
 		jobs: map[string]*Job{}, cancels: map[string]context.CancelFunc{}, canceled: map[string]bool{},
-		changed: map[string]chan struct{}{},
-		queue:   make(chan string, limits.MaxQueued),
+		changed: map[string]chan struct{}{}, writing: map[File]chan struct{}{},
+		queue: make(chan string, limits.MaxQueued),
 	}
 
 	for _, name := range []string{workDir, uploadsDir} {
@@ -218,9 +221,15 @@ func New(dir string, deps Deps, limits Limits) (*Manager, error) {
 				)
 			}
 
+			if job.Result != nil {
+				job.wrote = File{Storage: job.Result.Storage, Path: job.Result.Path}
+			}
+
 			m.jobs[job.ID] = job
 			m.order = append(m.order, job.ID)
 		}
+
+		markReplaced(held)
 	}
 
 	return m, nil
@@ -561,29 +570,7 @@ func (m *Manager) Get(id string) (Job, bool) {
 		return Job{}, false
 	}
 
-	return m.seen(job), true
-}
-
-// seen is a job as a caller reads it. The caller holds m.mu.
-func (m *Manager) seen(job *Job) Job {
-	out := *job
-
-	if job.Result == nil || job.FinishedAt == nil {
-		return out
-	}
-
-	for _, other := range m.jobs {
-		if other.Result == nil || other.FinishedAt == nil || !other.FinishedAt.After(*job.FinishedAt) ||
-			other.Result.Storage != job.Result.Storage || other.Result.Path != job.Result.Path {
-			continue
-		}
-
-		if out.ReplacedAt == nil || other.FinishedAt.Before(*out.ReplacedAt) {
-			out.ReplacedAt = other.FinishedAt
-		}
-	}
-
-	return out
+	return *job, true
 }
 
 // List answers the jobs of one person, or of everybody when all is set,
@@ -605,7 +592,7 @@ func (m *Manager) List(by string, all bool, filter Filter, limit int) ([]Job, in
 		total++
 
 		if limit <= 0 || len(out) < limit {
-			out = append(out, m.seen(job))
+			out = append(out, *job)
 		}
 	}
 
