@@ -129,6 +129,14 @@ func TestExtensionClassifiers(t *testing.T) {
 		!storageapi.IsSliceableExtension("a.obj") {
 		t.Error("stl/3mf/obj should be sliceable")
 	}
+	for _, name := range []string{"housing.step", "HOUSING.STP"} {
+		if err := storageapi.ValidateExtension(name, storageapi.DefaultAllowedExtensions); err != nil {
+			t.Errorf("a STEP model should be uploadable, got %v", err)
+		}
+		if !storageapi.IsSliceableExtension(name) {
+			t.Errorf("%s should be sliceable", name)
+		}
+	}
 	if storageapi.IsSliceableExtension("a.gcode") {
 		t.Error("gcode is not sliceable")
 	}

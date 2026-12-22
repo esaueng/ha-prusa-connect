@@ -36,7 +36,7 @@ var (
 // Lowercase, with the leading dot.
 var DefaultAllowedExtensions = []string{
 	".gcode", ".bgcode", ".gco", ".g",
-	".stl", ".3mf", ".obj",
+	".stl", ".3mf", ".obj", ".step", ".stp",
 	".bbf",
 	".png", ".jpg", ".jpeg", ".webp", ".gif",
 }
@@ -81,7 +81,7 @@ func IsPrintableExtension(name string) bool {
 // open.
 func IsSliceableExtension(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {
-	case ".stl", ".3mf", ".obj":
+	case ".stl", ".3mf", ".obj", ".step", ".stp":
 		return true
 	default:
 		return false
