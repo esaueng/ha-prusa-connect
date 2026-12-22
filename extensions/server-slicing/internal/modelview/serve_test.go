@@ -83,17 +83,17 @@ func client(t *testing.T, files storageapi.Files) *storageapi.Client {
 func TestAStorageThatDoesNotAnswerHoldsNoTurn(t *testing.T) {
 	t.Parallel()
 
-	file, err := os.ReadFile("../../ui/src/views/prepare-panel/testdata/block-and-peg-inch.step")
-	if err != nil {
-		t.Fatal(err)
+	file, unread := os.ReadFile("../../ui/src/views/prepare-panel/testdata/block-and-peg-inch.step")
+	if unread != nil {
+		t.Fatal(unread)
 	}
 
 	synctest.Test(t, func(t *testing.T) {
 		answer := stepReader(t).Serve(client(t, storage{held: file}))
 		ask := func(handle string) (any, error) {
-			asked, err := json.Marshal(fileapi.Params{Handle: handle, Name: "part.step", Size: int64(len(file))})
-			if err != nil {
-				t.Fatal(err)
+			asked, unwritten := json.Marshal(fileapi.Params{Handle: handle, Name: "part.step", Size: int64(len(file))})
+			if unwritten != nil {
+				t.Fatal(unwritten)
 			}
 
 			return answer(t.Context(), wirerpc.Call{Method: fileapi.MethodAnalyze, Params: asked})
@@ -101,7 +101,8 @@ func TestAStorageThatDoesNotAnswerHoldsNoTurn(t *testing.T) {
 
 		started := time.Now()
 
-		if _, err := ask("stuck"); !errors.Is(err, context.DeadlineExceeded) {
+		_, err := ask("stuck")
+		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("the answer is %v, want %v", err, context.DeadlineExceeded)
 		}
 
