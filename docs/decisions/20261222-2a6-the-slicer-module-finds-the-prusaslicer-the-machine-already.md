@@ -41,8 +41,8 @@ of the module is generated from.
 
 `TestThePrusaSlicerOfTheMachineIsFoundWithNoSetting` holds rules 1 to 3. The
 Home Assistant archive test installs the extension with no slicer setting and
-slices a cube with the vendor presets, on amd64 for a pull request and on both
-architectures before a release.
+slices a cube with the vendor presets. It runs on amd64 for a pull request and
+on both architectures before a release.
 
 ## rejected
 
