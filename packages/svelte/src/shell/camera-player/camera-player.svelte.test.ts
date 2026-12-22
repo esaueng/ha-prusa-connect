@@ -260,6 +260,66 @@ describe('CameraPlayer live', () => {
     expect(reads).toBe(before);
   });
 
+  // A dashboard left open with one camera live in one card.
+  it('never calls a camera silent on a tile while another plays it', async () => {
+    // The browser says what is on screen in its own time.
+    const later = setTimeout;
+    const settle = (): Promise<void> =>
+      new Promise((resolve) => later(resolve, 50));
+    vi.useFakeTimers({
+      toFake: [
+        'Date',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+      ],
+    });
+    try {
+      const frame = await picture();
+      const upstream = fakeUpstream();
+      let reads = 0;
+      const store = createCameras(
+        {
+          listCameras: () => Promise.resolve({ items: [cameraRow()] }),
+          watchCamera: () => Promise.resolve(''),
+          transport: stubUrlBuilder(undefined, () => {
+            reads += 1;
+
+            return Promise.resolve(new Response(frame));
+          }),
+        },
+        undefined,
+        { upstreamOf: () => upstream },
+      );
+      await store.load();
+      const feed = store.of(store.items[0]!);
+      const wall = await draw(feed, {
+        variant: 'tile',
+        playable: false,
+        everyMs: 15_000,
+      });
+      await settle();
+      expect(pill(wall.container)).toBe('Just now');
+      const card = await draw(feed, { startLive: true });
+      await settle();
+      const before = reads;
+
+      for (let second = 0; second < 180; second += 5) {
+        upstream.opened[0]?.onFrame(new Blob([frame]));
+        await vi.advanceTimersByTimeAsync(5000);
+        await settle();
+      }
+
+      expect(pill(card.container)).toBe('Live');
+      expect(pill(wall.container)).toMatch(/^(Just now|\d+s ago)$/);
+      expect(reads).toBe(before);
+      store.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says it is reconnecting, and keeps the last frame meanwhile', async () => {
     const frame = await picture();
     const source = running(() => Promise.resolve(undefined));

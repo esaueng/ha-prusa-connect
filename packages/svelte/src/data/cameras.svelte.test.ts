@@ -579,6 +579,83 @@ describe('Cameras pictures', () => {
     expect(reads.front).toBe(2);
   });
 
+  // A pane that does not play the camera beside one that does.
+  it('keeps every other pane current from the live view, at its own pace', async () => {
+    const camera = declaring(cameraOf('front', 'printer-1'), 5000);
+    const upstream = fakeUpstream();
+    const decode = vi.fn(() => Promise.resolve());
+    const { store, reads } = await watched([camera], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+      decode,
+    });
+    const { still, live } = store.of(camera);
+    still.hold();
+    still.hold(15_000);
+    await vi.advanceTimersByTimeAsync(0);
+    const release = live?.hold();
+    expect(reads.front).toBe(1);
+    decode.mockClear();
+
+    for (let at = 0; at < 200_000; at += 500) {
+      upstream.opened[0]?.onFrame(new Blob([String(at)]));
+      await vi.advanceTimersByTimeAsync(500);
+      if (at < 10_000) continue;
+      expect(Date.now() - (still.picture?.taken ?? 0)).toBeLessThan(6000);
+    }
+    expect(reads.front).toBe(1);
+    expect(still.status).toBe('shown');
+    // One picture for each round of the pace, however many panes and frames.
+    expect(decode.mock.calls.length).toBeLessThanOrEqual(200 / 5 + 200 / 15);
+
+    release?.();
+    await vi.advanceTimersByTimeAsync(5500);
+    expect(reads.front).toBe(2);
+  });
+
+  it('gives up a read on its way before the live view opens', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const order: string[] = [];
+    const upstream = fakeUpstream();
+    const { client } = stubClient([camera]);
+    const store = createCameras(
+      {
+        ...client,
+        transport: stubUrlBuilder(
+          undefined,
+          (_operation, _request, signal) =>
+            new Promise((_resolve, reject) => {
+              order.push('read');
+              signal?.addEventListener('abort', () => {
+                order.push('given up');
+                reject(new Error('aborted'));
+              });
+            }),
+        ),
+      },
+      undefined,
+      {
+        upstreamOf: () => ({
+          kind: 'pictures',
+          open: (events) => {
+            order.push('live');
+
+            return upstream.open(events);
+          },
+        }),
+      },
+    );
+    await store.load();
+    const { still, live } = store.of(camera);
+    still.hold();
+
+    live?.hold();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(order).toEqual(['read', 'given up', 'live']);
+    store.close();
+  });
+
   it('ends every view and read when its page leaves', async () => {
     const camera = cameraOf('front', 'printer-1');
     const upstream = fakeUpstream();

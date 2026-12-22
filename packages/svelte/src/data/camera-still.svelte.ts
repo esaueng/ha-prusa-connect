@@ -36,10 +36,7 @@ export interface StillSource {
    * at each multiple of it on the clock; without, at the camera's own pace.
    */
   hold(everyMs?: number): () => void;
-  /**
-   * Reads a new picture now, for a pane that draws the camera. While a live
-   * view is open, its newest frame is the new picture.
-   */
+  /** Reads a new picture now, for a pane that draws the camera. */
   refresh(): Promise<void>;
   /** Shows a picture from elsewhere, such as the last frame of a live view. */
   keep(blob: Blob, taken: number): Promise<void>;
@@ -62,8 +59,9 @@ export interface CameraStillOptions {
   /** Resolves once the picture at an address can be drawn, and rejects when it cannot. */
   readonly decode?: (url: string) => Promise<void>;
   /**
-   * The live view that is open on this camera now. No still is read beside it,
-   * because some cameras serve one reader.
+   * The live view that is open on this camera now. While there is one, every
+   * read takes its newest frame and asks the server nothing, because some
+   * cameras serve one reader. `turned` says when that changes.
    */
   readonly openLive?: () => OpenLive | undefined;
   /** Called when nobody looks at this camera any more. */
@@ -217,17 +215,26 @@ export class CameraStill implements StillSource {
     try {
       // A read on its way may carry a picture older than this call.
       await this.#flight;
-      const live = this.#openLive();
-      if (live !== undefined) await live.share();
       // The page may have been hidden, or the pane gone, while it waited.
-      else if (this.held && !this.#visibility.hidden) await this.#start();
+      if (this.held && !this.#visibility.hidden) await this.#start();
     } finally {
       this.#asked -= 1;
     }
   }
 
   async keep(blob: Blob, taken: number): Promise<void> {
+    // A live view that stalls has the same frame to give again.
+    if (this.#kept && this.#picture?.taken === taken) return;
     await this.#show(blob, taken, true);
+  }
+
+  /**
+   * The live view of the camera is about to open, or has ended. A read on its
+   * way is given up before it opens.
+   */
+  turned(): void {
+    if (this.#openLive() !== undefined) this.#rest();
+    this.#plan(true);
   }
 
   /** The camera announced a picture, so it is read at once. */
@@ -295,15 +302,7 @@ export class CameraStill implements StillSource {
   #start(): Promise<void> {
     if (this.#flight !== undefined) return this.#flight;
     this.#clear();
-    const pace = this.#paceMs();
-    if (pace === undefined) return Promise.resolve();
-    if (this.#openLive() !== undefined) {
-      this.#timer = this.#timers.set(() => {
-        this.#plan();
-      }, pace);
-
-      return Promise.resolve();
-    }
+    if (this.#paceMs() === undefined) return Promise.resolve();
     this.#readAt = Date.now();
     this.#again = false;
 
@@ -313,7 +312,12 @@ export class CameraStill implements StillSource {
       ending.abort(new Error('the picture took too long'));
     }, READ_LIMIT_MS);
 
-    const flight = this.#take(ending.signal).finally(() => {
+    // A view that has no frame yet says nothing of the camera.
+    const taking =
+      this.#openLive()
+        ?.share()
+        .catch(() => undefined) ?? this.#take(ending.signal);
+    const flight = taking.finally(() => {
       this.#timers.clear(limit);
       if (this.#flight !== flight) return;
       this.#flight = undefined;

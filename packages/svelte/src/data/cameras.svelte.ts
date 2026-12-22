@@ -297,6 +297,9 @@ export class Cameras {
         this.#stills.get(name) === still
           ? still.keep(picture, taken)
           : Promise.resolve(),
+      onTurn: () => {
+        if (this.#stills.get(name) === still) still.turned();
+      },
       ...(decodeFrame === undefined ? {} : { decodeFrame }),
       ...(timers === undefined ? {} : { timers }),
       ...(visibility === undefined ? {} : { visibility }),
@@ -308,8 +311,7 @@ export class Cameras {
 
   #openLiveOf(name: string): CameraLive | undefined {
     return LIVE_KINDS.map((kind) => this.#lives.get(liveKey(name, kind))).find(
-      (live) =>
-        live !== undefined && live.phase !== 'idle' && live.phase !== 'failed',
+      (live) => live?.open === true,
     );
   }
 
@@ -322,14 +324,15 @@ export class Cameras {
       const after = next.find((row) => row.name === name);
       const same = after?.device_id === before.device_id;
       if (same && !streamsOtherwise(before, after)) continue;
+      if (!same) {
+        this.#stills.get(name)?.forget();
+        this.#stills.delete(name);
+      }
       for (const kind of LIVE_KINDS) {
         const key = liveKey(name, kind);
         this.#lives.get(key)?.end();
         this.#lives.delete(key);
       }
-      if (same) continue;
-      this.#stills.get(name)?.forget();
-      this.#stills.delete(name);
     }
   }
 
