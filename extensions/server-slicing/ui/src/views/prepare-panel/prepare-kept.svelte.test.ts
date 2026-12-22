@@ -130,13 +130,13 @@ describe('the plate kept between visits', () => {
   });
 
   /** Leaves a bracket on the plate, then opens the page on another model. */
-  const openAnother = async () => {
+  const openAnother = async (read?: PrepareApi['read']) => {
     const plates = shelf();
     const first = await open(plates, 'local:parts/bracket.stl');
     await expect.element(status()).toMatchTextContent('1 part');
     await kept(plates, 1);
     await first.unmount();
-    await open(plates, 'local:parts/clip.stl');
+    await open(plates, 'local:parts/clip.stl', read);
     await expect
       .element(page.getByRole('dialog', { name: 'Open clip.stl' }))
       .toMatchTextContent('still holds 1 part');
@@ -161,6 +161,23 @@ describe('the plate kept between visits', () => {
     await userEvent.keyboard('{Control>}z{/Control}');
     await expect.poll(names).toEqual(['bracket.stl']);
   });
+
+  it.each([
+    ['is gone', () => Promise.reject(new Error('not found'))],
+    [
+      'cannot be read',
+      () => Promise.resolve(new File(['no mesh'], 'clip.stl')),
+    ],
+  ])(
+    'keeps the plate when the model of the new one %s',
+    async (_how, read: PrepareApi['read']) => {
+      const plates = await openAnother(read);
+      await page.getByRole('button', { name: 'Start a new plate' }).click();
+      await expect.element(page.getByTestId('file-faults')).toBeVisible();
+      expect(names()).toEqual(['bracket.stl']);
+      await kept(plates, 1);
+    },
+  );
 
   it('leaves the kept plate alone when the question is closed', async () => {
     await openAnother();

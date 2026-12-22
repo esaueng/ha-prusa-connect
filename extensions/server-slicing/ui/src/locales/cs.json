@@ -313,6 +313,7 @@
   "slicer.plate.notice.printing": "Tiskne se na {printer}",
   "slicer.plate.notice.saved": "Podložka uložena do {path}",
   "slicer.plate.notice.sliced": "Naslicováno do {path}",
+  "slicer.plate.notice.taken": "Tiskárna {printer} mezitím přijala jinou úlohu, takže se nic neodeslalo.",
   "slicer.plate.notice.canceled": "Slicování zrušeno",
   "slicer.progress.stage.queued": "Čeká na slicer",
   "slicer.progress.stage.reading": "Načítání projektu",

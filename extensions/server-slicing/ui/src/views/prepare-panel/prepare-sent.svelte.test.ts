@@ -31,9 +31,13 @@ const workspace = async (more: Pick<PrepareApi, 'signedIn'> = {}) => {
     ...testPrepare,
     ownPresets: new OwnPresetServer(),
     job: vi.fn(
-      () =>
-        new Promise<Job>((resolve) => {
+      (_id: string, signal: AbortSignal) =>
+        new Promise<Job>((resolve, reject) => {
           answer = resolve;
+          // As the client does, a request ends with its signal.
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
         }),
     ),
     print: vi.fn(testPrepare.print),
@@ -205,6 +209,8 @@ describe('a print whose page is left', () => {
     answer({ ...placedJob, state: 'running', revision: 2 });
     await settled();
     expect(api.job.mock.calls.length).toBe(1);
+    // The server stops the job too, which nobody would follow any more.
+    expect(api.cancel).toHaveBeenCalledTimes(1);
     await expect
       .element(page.getByText('The plate still goes to Henry'))
       .not.toBeInTheDocument();
