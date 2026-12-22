@@ -16,7 +16,8 @@ import (
 	"github.com/prusa3d/server-slicing/internal/catalog"
 )
 
-// FromLocal is the source of a binary the operator named in local_binaries.
+// FromLocal is the source of a binary already on the machine: one the operator
+// named in local_binaries, or one in a usual place.
 const FromLocal catalog.Source = "local"
 
 // Slicer is one PrusaSlicer this module can run.

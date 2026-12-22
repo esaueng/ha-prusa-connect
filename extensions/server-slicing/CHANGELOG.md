@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.23.0 - 2026-12-22
+
+### Added
+
+- A PrusaSlicer the machine already has is found when the module starts, with no `local_binaries` setting: one from a Debian, Ubuntu or Arch package, one in `/Applications`, or one in `C:\Program Files\Prusa3D`.
+
 ## 0.22.2 - 2026-12-20
 
 ### Changed

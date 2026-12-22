@@ -92,6 +92,47 @@ func TestTheServiceListsWhatItCanUse(t *testing.T) {
 	}
 }
 
+// A machine that has a PrusaSlicer of its own, such as one from a Debian
+// package, slices with it and nobody writes a setting. A place with no file is
+// no problem, and the same file or version is never listed twice.
+func TestThePrusaSlicerOfTheMachineIsFoundWithNoSetting(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name  string
+		named []string
+	}{
+		{name: "nothing is named"},
+		{name: "the operator named the same file", named: []string{fake(t)}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+
+			service, err := slicers.Open(slicers.Config{
+				Dir: dir, OS: runtime.GOOS, Arch: runtime.GOARCH, LocalBinaries: test.named,
+				MachineBinaries: []string{filepath.Join(dir, "missing"), fake(t)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			service.Load(t.Context())
+
+			view := service.View(false)
+
+			if len(view.Installed) != 1 || view.Installed[0].Source != install.FromLocal || view.Default != "2.9.6" {
+				t.Fatalf("the installed slicers are %+v, default %q", view.Installed, view.Default)
+			}
+
+			if len(view.Problems) != 0 {
+				t.Fatalf("a place with no file is reported as a problem: %+v", view.Problems)
+			}
+		})
+	}
+}
+
 func TestAPinNeedsAnInstalledVersionAndSurvivesARestart(t *testing.T) {
 	t.Parallel()
 
