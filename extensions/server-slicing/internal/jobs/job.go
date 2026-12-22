@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -219,12 +220,19 @@ const (
 	printerNameBytes = 167
 )
 
+// plateName is a plate the Slicing page saved for its slice: a file of the
+// page's own folder whose name ends with twelve random hex digits, so two
+// plates of one model never share it.
+var plateName = regexp.MustCompile(`^(Sliced/.+)-[0-9a-f]{12}$`)
+
 // OutputPath is the file a job writes: the folder of the stem, then a hash of
 // the target, a dash, the stem's own name and the extension of the format.
 // The same target always gives the same name, so overwrite still finds it.
 // The stem's name is cut so the whole name stays within printerNameBytes.
+// A plate of the Slicing page loses the digits that end its name: the hash
+// tells it from the others, and this is the name a printer shows.
 func OutputPath(target Target, format runner.Format) string {
-	folder, name := path.Split(target.Path)
+	folder, name := path.Split(plateName.ReplaceAllString(target.Path, "$1"))
 	sum := sha256.Sum256([]byte(target.Storage + "\x00" + target.Path))
 	prefix := hex.EncodeToString(sum[:])[:namePrefixBytes]
 	extension := format.Extension()
