@@ -28,6 +28,7 @@ const VENDOR = path.join(import.meta.dirname, '../vendor/remus-wasm-io');
 const FILES = [
   'LICENSE-APACHE',
   'NOTICE',
+  'THIRD-PARTY-NOTICES.txt',
   'remus_wasm_io.d.ts',
   'remus_wasm_io_bg.js',
   'remus_wasm_io_bg.wasm',

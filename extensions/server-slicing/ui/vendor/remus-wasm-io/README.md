@@ -6,8 +6,8 @@ editor reads STEP files with it, in `src/views/prepare-panel/step-remus.ts`.
 
 | file | where it comes from |
 |---|---|
-| `LICENSE-APACHE`, `NOTICE`, `remus_wasm_io.d.ts`, `remus_wasm_io_bg.js`, `remus_wasm_io_bg.wasm` | `crates/wasm-io/pkg` at the commit `SOURCE` names, unchanged |
-| `SHA256SUMS` | the SHA-256 of each of those five files |
+| `LICENSE-APACHE`, `NOTICE`, `THIRD-PARTY-NOTICES.txt`, `remus_wasm_io.d.ts`, `remus_wasm_io_bg.js`, `remus_wasm_io_bg.wasm` | `crates/wasm-io/pkg` at the commit `SOURCE` names, unchanged |
+| `SHA256SUMS` | the SHA-256 of each of those six files |
 | `SOURCE` | the repository, the commit and the folder |
 | `package.json`, `glue.d.ts`, `README.md` | written here. `package.json` declares no scripts |
 
@@ -44,11 +44,11 @@ not list.
 
 1. Choose a commit of Remus `main` whose `crates/wasm-io/pkg` holds the change
    you need, as 40 lowercase hex characters.
-2. Download the five files over the copies here:
+2. Download the six files over the copies here:
 
    ```sh
    commit=<40 hex>
-   for f in LICENSE-APACHE NOTICE remus_wasm_io.d.ts remus_wasm_io_bg.js remus_wasm_io_bg.wasm; do
+   for f in LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES.txt remus_wasm_io.d.ts remus_wasm_io_bg.js remus_wasm_io_bg.wasm; do
      curl -fsSL -o "vendor/remus-wasm-io/$f" \
        "https://raw.githubusercontent.com/esaueng/remus/$commit/crates/wasm-io/pkg/$f"
    done

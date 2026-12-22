@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.27.0 - 2026-12-22
+
+### Fixed
+
+- A STEP assembly from Shapr3D is added to the build plate, with each part where the assembly places it. The plate refused it with `unsupported STEP entity: MAPPED_ITEM`.
+
 ## 0.26.0 - 2026-12-22
 
 ### Added

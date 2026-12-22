@@ -2,7 +2,7 @@
 //
 // Remus publishes no package. A git dependency on its repository makes pnpm
 // prepare the whole repository, which runs its scripts, and pnpm-workspace.yaml
-// refuses every dependency script. So the five files of its committed
+// refuses every dependency script. So six files of its committed
 // wasm-io package are copied here byte for byte from one commit, and this file
 // holds them to that commit.
 //
@@ -10,7 +10,7 @@
 //                                             (offline, part of `check`)
 //   node scripts/remus-vendor.mjs verify      the files match the commit in
 //                                             SOURCE on GitHub
-//   node scripts/remus-vendor.mjs print-sums  print the SHA256SUMS the five
+//   node scripts/remus-vendor.mjs print-sums  print the SHA256SUMS the six
 //                                             files call for
 //
 // The script writes nothing. vendor/remus-wasm-io/README.md says how to copy
@@ -33,6 +33,7 @@ const BASE =
 const FILES = [
   'LICENSE-APACHE',
   'NOTICE',
+  'THIRD-PARTY-NOTICES.txt',
   'remus_wasm_io.d.ts',
   'remus_wasm_io_bg.js',
   'remus_wasm_io_bg.wasm',

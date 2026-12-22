@@ -514,7 +514,7 @@ file that holds only surfaces or only a tessellated shape has no solid and is
 refused too.
 
 Remus runs in a Web Worker, `ui/assets/step-worker-<hash>.js` in the bundle,
-of about 5.9 MB. The browser loads it for each STEP file and stops it when
+of about 6.4 MB. The browser loads it for each STEP file and stops it when
 the mesh arrives or the page closes, so the page stays responsive and Remus's
 memory is freed. The WebAssembly travels inside the worker's script, because
 a module reaches the network only through the SDK.
