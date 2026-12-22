@@ -1,4 +1,5 @@
 // One camera's live view: when it runs, what became of it, and its frames.
+import type { Frame } from './camera-still.svelte';
 import type { LiveKind, Upstream, UpstreamEvents } from './camera-upstream';
 import { documentVisibility, type PageVisibility } from './page-visibility';
 import { systemTimers, type Timers } from './timers';
@@ -42,7 +43,7 @@ export interface CameraLiveOptions {
   /** The gap the camera leaves between two frames, when it says. */
   readonly paceMs?: () => number | undefined;
   /** Takes the last frame of a view that ends, so the still under it is that frame. */
-  readonly onLast?: (picture: Blob, taken: number) => Promise<void>;
+  readonly onLast?: (frame: Frame, taken: number) => Promise<void>;
   /** Called before the view opens, and once it ended or failed. */
   readonly onTurn?: () => void;
   readonly timers?: Timers;
@@ -141,7 +142,7 @@ export class CameraLive implements LiveSource {
   readonly #upstream: Upstream;
   readonly #paceMs: () => number | undefined;
   readonly #onLast:
-    ((picture: Blob, taken: number) => Promise<void>) | undefined;
+    ((frame: Frame, taken: number) => Promise<void>) | undefined;
   readonly #onTurn: (() => void) | undefined;
   readonly #timers: Timers;
   readonly #visibility: PageVisibility;
@@ -275,9 +276,9 @@ export class CameraLive implements LiveSource {
 
   /** Hands the frame on screen to the still, with the time it arrived. */
   async share(): Promise<void> {
-    const taken = this.#frameAt;
-    const last = await this.grab();
-    if (last !== undefined) await this.#onLast?.(last, taken);
+    // Handed on before it is encoded, so the still knows the order in which
+    // the frames were taken.
+    await this.#onLast?.(this.grab(), this.#frameAt);
   }
 
   pin(): () => void {

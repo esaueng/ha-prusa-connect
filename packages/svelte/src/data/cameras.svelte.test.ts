@@ -656,6 +656,77 @@ describe('Cameras pictures', () => {
     store.close();
   });
 
+  // A video is encoded for the still, and one encode may take longer than the
+  // next.
+  it('ends on the last frame of a video, whichever is encoded first', async () => {
+    const camera = {
+      ...cameraOf('front', 'printer-1'),
+      stream: false,
+      watch: true,
+    };
+    const upstream = fakeUpstream('video');
+    const { store } = await watched([camera], { upstreamOf: () => upstream });
+    const { still, live } = store.of(camera);
+    const encodes: BlobCallback[] = [];
+    const toBlob = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((done) => {
+        encodes.push(done);
+      });
+    try {
+      const video = document.createElement('video');
+      Object.defineProperty(video, 'videoWidth', { value: 16 });
+      Object.defineProperty(video, 'videoHeight', { value: 9 });
+      still.hold();
+      await vi.advanceTimersByTimeAsync(0);
+      live?.hold();
+      live?.attach(video);
+      upstream.opened[0]?.onFrame();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(encodes).toHaveLength(1);
+
+      upstream.opened[0]?.onFrame();
+      upstream.opened[0]?.onEnd();
+      expect(encodes).toHaveLength(2);
+      const last = new Blob(['the last frame']);
+      encodes[1]?.(last);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(still.picture?.blob).toBe(last);
+      encodes[0]?.(new Blob(['the frame before']));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(still.picture?.blob).toBe(last);
+    } finally {
+      toBlob.mockRestore();
+      store.close();
+    }
+  });
+
+  it('starts no read as it closes, even when one is due', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const upstream = fakeUpstream();
+    const { store, reads } = await watched([camera], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+    });
+    const { still, live } = store.of(camera);
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    live?.hold();
+    upstream.opened[0]?.onFrame(new Blob(['live']));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reads.front).toBe(1);
+
+    // The clock went on, and the timer of the next read has not run yet.
+    vi.setSystemTime(Date.now() + 10_000);
+    store.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reads.front).toBe(1);
+    expect(upstream.running).toBe(0);
+    expect(still.picture).toBeUndefined();
+  });
+
   it('ends every view and read when its page leaves', async () => {
     const camera = cameraOf('front', 'printer-1');
     const upstream = fakeUpstream();

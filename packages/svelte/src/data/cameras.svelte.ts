@@ -92,6 +92,7 @@ export class Cameras {
   #flight: Promise<void> | undefined;
   // Counts the resets. A read that started before a reset records nothing.
   #resets = 0;
+  #closing = false;
 
   // One of each per camera, and a live view per kind of stream. What they hold is reactive, and which of
   // them exist is never drawn.
@@ -213,8 +214,10 @@ export class Cameras {
    * it as it leaves.
    */
   close(): void {
+    this.#closing = true;
     for (const live of this.#lives.values()) live.end();
     for (const still of this.#stills.values()) still.forget();
+    this.#closing = false;
   }
 
   /**
@@ -293,12 +296,13 @@ export class Cameras {
     const live = new CameraLive(upstream, {
       paceMs: () => this.#declaredOf(name),
       // A frame from before the camera changed printers has nowhere to go.
-      onLast: (picture, taken) =>
+      onLast: (frame, taken) =>
         this.#stills.get(name) === still
-          ? still.keep(picture, taken)
+          ? still.keep(frame, taken)
           : Promise.resolve(),
       onTurn: () => {
-        if (this.#stills.get(name) === still) still.turned();
+        // A still reads on after the view ends, unless the store ends it.
+        if (!this.#closing && this.#stills.get(name) === still) still.turned();
       },
       ...(decodeFrame === undefined ? {} : { decodeFrame }),
       ...(timers === undefined ? {} : { timers }),
