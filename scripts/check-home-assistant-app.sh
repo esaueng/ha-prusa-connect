@@ -174,6 +174,53 @@ check_buddy3d() {
 }
 check_buddy3d
 
+# The app slices with the PrusaSlicer of its image, with no slicer setting and
+# no download. The slice proves the executable runs in a container with no
+# display and that its own presets are found.
+slicing_namespace=com.github.aux.prusa3d.server-slicing
+slicing_url=$origin/api/v1/modules/$slicing_namespace
+curl -fsS -b "$work/cookies" "$origin/api/v1/modules/index" |
+  jq -ec '.items[] | select(.module == "github.com/prusa3d/server-slicing" and
+    .source == "/opt/modules/server-slicing" and .installed == false) |
+    {module,version,from:.source,approve:true,settings:{github_releases:false}}' |
+  curl -fsS -b "$work/cookies" -H 'Content-Type: application/json' \
+    --data-binary @- "$origin/api/v1/modules" |
+  jq -ec 'select(.running == true and .state == "ready") | {namespace,version,state}'
+
+check_slicing() {
+  local slicers job
+  for _ in $(seq 1 60); do
+    slicers=$(curl -fsS -b "$work/cookies" "$slicing_url/slicers" || true)
+    if jq -e '.default | startswith("2.")' <<< "$slicers" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 1
+  done
+  jq -ec '{default,problems} | select((.default | startswith("2.")) and .problems == [])' <<< "$slicers"
+  cp "$checkout/extensions/server-slicing/ui/src/preview/testdata/cube.stl" "$work/cube.stl"
+  curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
+    -H 'Content-Type: application/octet-stream' -T "$work/cube.stl" \
+    "$origin/api/v1/storages/local/content?path=cube.stl" >/dev/null
+  job=$(curl -fsS -b "$work/cookies" -H 'Content-Type: application/json' --data-binary '{
+    "source":{"storage":"local","path":"cube.stl"},
+    "presets":{"printer":"vendor:Original Prusa MK4S HF0.4 nozzle",
+      "print":"vendor:0.20mm SPEED @MK4S HF0.4","filament":"vendor:Prusament PLA @MK4S HF0.4"}}' \
+    "$slicing_url/jobs" | jq -er .id)
+  for _ in $(seq 1 120); do
+    curl -fsS -b "$work/cookies" "$slicing_url/jobs/$job" > "$work/slice.json"
+    if jq -e '.state == "done" or .state == "failed"' "$work/slice.json" >/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  jq -ec 'select(.state == "done" and .result.estimated_seconds > 0) |
+    {slicer,seconds:.result.estimated_seconds,grams:.result.filament_g}' "$work/slice.json" || {
+    jq -c '{state,error}' "$work/slice.json" >&2
+    return 1
+  }
+}
+check_slicing
+
 state_url=/api/v1/modules/$buddy3d_namespace/state
 curl -fsS -b "$work/cookies" "$origin$state_url" |
   jq -e '.items == []' >/dev/null

@@ -107,11 +107,15 @@ the camera on the network to play its WebRTC live view.
 
 ## Slice on the server
 
-The app includes the Server slicing extension, which adds the **Slicing** page
-and its build plate. Open **Settings > Extensions** and install **Server
-slicing**, or update it there when an installed one is older. The extension
-carries no PrusaSlicer. Its README in `extensions/server-slicing` says how to
-give it one.
+The app includes the Server slicing extension and a PrusaSlicer for it. Open
+**Settings > Extensions**, install **Server slicing** and approve it. The
+**Slicing** page then opens on a build plate, with the printer, print and
+filament presets of PrusaSlicer ready to use. Update the extension there when
+an installed one is older.
+
+The PrusaSlicer is the package of the Debian release the app is built on. The
+**⋯ > Slicers** page there can install another version beside it. GitHub
+publishes no Linux build after 2.8.1.
 
 ## Extensions the app carries
 
