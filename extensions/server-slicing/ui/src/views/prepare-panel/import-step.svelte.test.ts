@@ -32,6 +32,8 @@ import PreparePanel from './prepare-panel.svelte';
 
 // block-and-peg-inch.step: an AP214 file in inches with two bodies, a block
 // 1 × 0.5 × 0.25 in and a peg 0.25 in across and 0.5 in tall beside it.
+// mapped-pair-inch.step: those two bodies placed twice, 2 in apart, by an
+// assembly whose drawing maps their shape. Shapr3D writes each assembly so.
 // nist-ftc-11-ap203.stp: test case FTC 11 of the NIST MBE PMI project, an
 // AP203 part exported by a CAD system. NIST publishes it without restriction.
 // ball.step: a whole sphere 200 mm across, which makes about 100,000
@@ -91,6 +93,20 @@ describe('the STEP reader', () => {
     // 1.625 × 0.5 × 0.5 in: the block, and the peg 0.5 in beside it.
     expect(size(geometry)).toEqual([41.275, 12.7, 12.7]);
     geometry.dispose();
+  });
+
+  it('reads an assembly that also maps its parts into a drawing, each where it is placed', async () => {
+    const imported = await readMeshFile(
+      await loadFixture('mapped-pair-inch.step'),
+    );
+    expect(imported.bodies).toBe(4);
+    const geometry = only(imported);
+    try {
+      // The same 1.625 × 0.5 × 0.5 in, twice, the second 2 in behind.
+      expect(size(geometry)).toEqual([41.275, 63.5, 12.7]);
+    } finally {
+      geometry.dispose();
+    }
   });
 
   it('reads spaced complex rational B-spline curves and surfaces', async () => {

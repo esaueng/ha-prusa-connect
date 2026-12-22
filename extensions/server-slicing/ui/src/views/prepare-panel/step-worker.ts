@@ -1,6 +1,6 @@
 // The Remus half of the STEP reader, run in a Web Worker that
 // `import-step.ts` starts for each read and stops after it. The worker carries
-// 4.4 MB of WebAssembly that no other file needs, keeps the page responsive
+// 4.8 MB of WebAssembly that no other file needs, keeps the page responsive
 // while Remus tessellates, and gives all of Remus's memory back when it stops.
 //
 // Remus reads the exact B-rep geometry of the file, places every body where its
