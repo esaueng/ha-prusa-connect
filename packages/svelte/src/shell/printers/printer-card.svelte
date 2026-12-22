@@ -11,6 +11,7 @@
   import { displayedFilamentOf } from './filament-preferences';
   import {
     capabilityFor,
+    type LifecycleVerb,
     PRINTER_STATE_LABEL_KEY,
     PRINTER_STATE_PROGRESS_TONE,
     projectLifecycleVerb,
@@ -57,17 +58,18 @@
     onMenuOpenChange,
   }: PrinterCardProps = $props();
 
-  const PAUSE_PRINT = capabilityFor('pause_print');
-  const STOP_PRINT = capabilityFor('stop_print');
-
   // The row carries no capability list, so each verb is offered as if the
-  // printer had it and the state alone decides.
-  const available = (verb: 'pause_print' | 'stop_print') =>
+  // printer had it and the state alone decides. A host that sends no verb, or
+  // a reader who may only look, is offered none.
+  const available = (verb: LifecycleVerb): boolean =>
+    actions?.command !== undefined &&
+    row.observeOnly !== true &&
     projectLifecycleVerb(verb, {
       capabilities: [capabilityFor(verb)],
       state: row.state,
     }).kind === 'available';
   const canPause = $derived(available('pause_print'));
+  const canResume = $derived(available('resume_print'));
   const canStop = $derived(available('stop_print'));
 
   // One telemetry box and its reading.
@@ -107,13 +109,13 @@
     t('printers.progressLabel', { name: row.jobName ?? row.name }),
   );
 
-  // A host that supplies no action leaves the item inert.
-  const send = (verb: string): void => {
-    void actions?.command?.(row.id, verb);
+  const send = (verb: LifecycleVerb): void => {
+    void actions?.command?.(row.id, capabilityFor(verb));
   };
 
-  // The menu shuts as the item is picked, so the card holds the question.
+  // The menu shuts as the item is picked, so the card holds the questions.
   let removing = $state(false);
+  let stopping = $state(false);
 </script>
 
 {#snippet nozzleIcon()}
@@ -174,22 +176,31 @@
             {/if}
             <!-- A sibling of the stretched link and lifted above it. A
                  retired printer takes no command. -->
-            {#if !row.retired && (canPause || canStop || row.removable)}
+            {#if !row.retired && (canPause || canResume || canStop || row.removable)}
               <span class={[ABOVE_ROW_LINK, '-my-2.5']}>
                 <RowActions name={row.name} onOpenChange={onMenuOpenChange}>
                   {#if canPause}
                     <DropdownMenuItem
                       onSelect={() => {
-                        send(PAUSE_PRINT);
+                        send('pause_print');
                       }}
                     >
                       {t('printers.action.pause')}
                     </DropdownMenuItem>
                   {/if}
+                  {#if canResume}
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        send('resume_print');
+                      }}
+                    >
+                      {t('printerDetailStatus.command.resume')}
+                    </DropdownMenuItem>
+                  {/if}
                   {#if canStop}
                     <DropdownMenuItem
                       onSelect={() => {
-                        send(STOP_PRINT);
+                        stopping = true;
                       }}
                     >
                       {t('printers.action.stop')}
@@ -418,6 +429,19 @@
     {/if}
   </CardContent>
 </Card>
+
+<ConfirmDialog
+  open={stopping}
+  onOpenChange={(open: boolean) => {
+    stopping = open;
+  }}
+  title={t('printerDetailStatus.stop.title')}
+  description={t('printerDetailStatus.stop.detail')}
+  confirmLabel={t('printerDetailStatus.stop.confirm')}
+  onConfirm={() => {
+    send('stop_print');
+  }}
+/>
 
 <ConfirmDialog
   open={removing}

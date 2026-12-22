@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -36,6 +36,9 @@ const row = (over: Partial<PrinterRow> = {}): PrinterRow => ({
 });
 
 const everything = () => true;
+
+/** What the host does with a verb, which is what puts the verbs in the menu. */
+const taking = () => ({ command: vi.fn(() => Promise.resolve()) });
 
 const openActions = async (): Promise<string[]> => {
   await page.getByRole('button', { name: 'Actions for MK4S #1234' }).click();
@@ -140,7 +143,9 @@ describe('PrinterCard', () => {
   });
 
   it('offers removal of a printer the reader may remove', async () => {
-    await render(PrinterCard, { props: { row: row(), shows: everything } });
+    await render(PrinterCard, {
+      props: { row: row(), shows: everything, actions: taking() },
+    });
 
     expect(await openActions()).toEqual([
       'Pause',
@@ -151,7 +156,11 @@ describe('PrinterCard', () => {
 
   it('offers no removal of a printer the reader may not remove', async () => {
     await render(PrinterCard, {
-      props: { row: row({ removable: false }), shows: everything },
+      props: {
+        row: row({ removable: false }),
+        shows: everything,
+        actions: taking(),
+      },
     });
 
     expect(await openActions()).toEqual(['Pause', 'Stop print']);
@@ -159,9 +168,72 @@ describe('PrinterCard', () => {
 
   it('offers neither Pause nor Stop for a printer that is ready', async () => {
     await render(PrinterCard, {
-      props: { row: row({ state: 'READY' }), shows: everything },
+      props: {
+        row: row({ state: 'READY' }),
+        shows: everything,
+        actions: taking(),
+      },
     });
 
+    expect(await openActions()).toEqual(['Remove printer']);
+  });
+
+  it('pauses a print, and resumes one that is paused', async () => {
+    const actions = taking();
+    const shown = await render(PrinterCard, {
+      props: { row: row(), shows: everything, actions },
+    });
+    await openActions();
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+    expect(actions.command).toHaveBeenLastCalledWith(
+      'p1',
+      'core.command.pause_print',
+    );
+
+    await shown.rerender({ row: row({ state: 'PAUSED' }) });
+    expect(await openActions()).toEqual([
+      'Resume',
+      'Stop print',
+      'Remove printer',
+    ]);
+    await page.getByRole('menuitem', { name: 'Resume' }).click();
+    expect(actions.command).toHaveBeenLastCalledWith(
+      'p1',
+      'core.command.resume_print',
+    );
+  });
+
+  // A stopped print cannot be taken up again, so a slip of the finger asks.
+  it('asks before it stops a print', async () => {
+    const actions = taking();
+    await render(PrinterCard, {
+      props: { row: row(), shows: everything, actions },
+    });
+    await openActions();
+    await page.getByRole('menuitem', { name: 'Stop print' }).click();
+    const question = page.getByRole('alertdialog');
+    await expect.element(question).toBeVisible();
+    expect(actions.command).not.toHaveBeenCalled();
+
+    await question.getByRole('button', { name: 'Stop print' }).click();
+    expect(actions.command).toHaveBeenCalledExactlyOnceWith(
+      'p1',
+      'core.command.stop_print',
+    );
+  });
+
+  it('offers no command to a reader who may only look, or where none is sent', async () => {
+    const shown = await render(PrinterCard, {
+      props: {
+        row: row({ observeOnly: true }),
+        shows: everything,
+        actions: taking(),
+      },
+    });
+    expect(await openActions()).toEqual(['Remove printer']);
+    await shown.unmount();
+
+    await render(PrinterCard, { props: { row: row(), shows: everything } });
     expect(await openActions()).toEqual(['Remove printer']);
   });
 
