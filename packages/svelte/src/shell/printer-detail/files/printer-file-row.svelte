@@ -24,6 +24,18 @@
   import PrinterFileRow from './printer-file-row.svelte';
   import type { PrinterFileEntry, PrinterFileRowContext } from './types';
 
+  // One size on a phone-width pane, as in the list of Storage, and none where
+  // the pane has room for the name alone.
+  const PHONE_PREVIEW =
+    '@max-sm/printer-file-listing:size-printer-print-preview @max-3xs/printer-file-listing:hidden';
+
+  // A phone-width pane has room for the box and a badge, and little more. The
+  // steps in are half as wide there and end at the second folder, and a badge
+  // without room wraps.
+  const BADGE =
+    'shrink-0 @max-sm/printer-file-listing:shrink @max-sm/printer-file-listing:wrap-anywhere @max-sm/printer-file-listing:whitespace-normal';
+  const step = (count: number) => `calc(var(--spacing) * ${String(count)})`;
+
   let {
     entry,
     depth,
@@ -42,14 +54,27 @@
   const children = $derived(open ? row.childrenOf(entry) : undefined);
 </script>
 
+<!-- A picture leaves a phone-width pane too little room for the name on one
+     line, so the whole name stands beside it over several. -->
+{#snippet rowName(className?: string)}
+  <ClippedName
+    name={row.nameOf(entry)}
+    wraps
+    class={[
+      '@max-sm/printer-file-listing:block @max-sm/printer-file-listing:leading-tight @max-sm/printer-file-listing:wrap-anywhere @max-sm/printer-file-listing:whitespace-pre-wrap',
+      className,
+    ]}
+  />
+{/snippet}
+
 {#snippet badges()}
   <!-- The row's own Flash button drops its label in a narrow container. -->
   {#if row.isFirmware(entry)}
-    <Badge variant="outline" class="shrink-0">
+    <Badge variant="outline" class={BADGE}>
       {t('printerDetail.files.badge.firmware')}
     </Badge>
   {:else if row.isModel(entry)}
-    <Badge variant="outline" class="shrink-0">
+    <Badge variant="outline" class={BADGE}>
       {t('printerDetailFiles.badge.modelOnly')}
     </Badge>
   {/if}
@@ -72,8 +97,9 @@
   </TableCell>
   <TableCell>
     <div
-      class="flex items-center gap-3 font-semibold"
-      style="padding-inline-start: calc(var(--spacing) * {depth * 4})"
+      class="flex items-center gap-3 ps-(--indent) font-semibold @max-sm/printer-file-listing:ps-(--phone-indent)"
+      style:--indent={step(depth * 4)}
+      style:--phone-indent={step(Math.min(depth, 2) * 2)}
     >
       {#if row.discloses() && entry.folder}
         <!-- The row's own press walks into the folder. -->
@@ -103,12 +129,7 @@
         thumbnailUrl={row.thumbnailOf(entry)}
         glyphSrc={entry.folder ? folderIcon : fileIcon}
         size={entry.folder ? 'md' : 'wide'}
-        class={entry.folder
-          ? '@max-sm/printer-file-listing:hidden'
-          : [
-              fileRowPreview(thumbnailSize),
-              '@max-sm/printer-file-listing:hidden',
-            ]}
+        class={[PHONE_PREVIEW, !entry.folder && fileRowPreview(thumbnailSize)]}
       />
       {#if entry.folder}
         <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a ROW_LINK button, the documented composition for a row that opens a folder -->
@@ -117,13 +138,14 @@
           class={['flex-1 text-start', ROW_LINK]}
           onclick={() => row.onOpenFolder(entry.path)}
         >
-          <ClippedName name={row.nameOf(entry)} />
+          {@render rowName()}
         </button>
       {:else}
         <!-- A badge goes under the name once the name is down to its tail,
-             so a narrow column never trades the name for the badge. -->
+             so a narrow column never trades the name for the badge. A name
+             over several lines has no such floor and takes the whole line. -->
         <div class="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <ClippedName name={row.nameOf(entry)} class="flex-1" />
+          {@render rowName('flex-1 @max-sm/printer-file-listing:basis-full')}
           {@render badges()}
         </div>
       {/if}
@@ -144,8 +166,11 @@
   <TableCell class="text-end">
     <div class="flex items-center justify-end gap-1">
       {#if children !== undefined}
-        <!-- Only an expanded folder carries a count. -->
-        <span class="shrink-0 text-xs text-muted-foreground">
+        <!-- Only an expanded folder carries a count, and only where the
+             pane has room for it. -->
+        <span
+          class="shrink-0 text-xs text-muted-foreground @max-sm/printer-file-listing:hidden"
+        >
           {t('printerDetailFiles.tree.items', { count: children.length })}
         </span>
       {/if}
