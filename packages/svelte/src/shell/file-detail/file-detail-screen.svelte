@@ -260,16 +260,16 @@
     ...(moduleTabs ?? []),
   ]);
 
-  // A screen that does not keep the open tab keeps it here.
-  let chosen = $state('contents');
-  const asked = $derived(tab ?? chosen);
+  // The host's tab, or the one picked here while the host names none. The pick
+  // is forgotten once the host names a tab, so Back leads to the contents.
+  let asked = $derived(tab ?? 'contents');
   // A tab that is not on this page, such as a module's for another file type,
   // opens the contents.
   const active = $derived(
     tabs.some((row) => row.id === asked) ? asked : 'contents',
   );
   const choose = (id: string): void => {
-    chosen = id;
+    if (tab === undefined) asked = id;
     onTabChange?.(id);
   };
 </script>

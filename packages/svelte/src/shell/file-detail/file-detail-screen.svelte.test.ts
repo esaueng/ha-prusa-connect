@@ -105,6 +105,25 @@ describe('FileDetailScreen', () => {
     expect(onTabChange).toHaveBeenCalledWith('prints');
   });
 
+  // The app keeps the open tab in the address and names none for the contents.
+  it('goes back to the contents when the app stops naming a tab', async () => {
+    const { rerender } = await render(FileDetailScreen, {
+      props: props({ onTabChange: vi.fn(), prints }),
+    });
+    const tabOf = (name: string) => page.getByRole('tab', { name });
+
+    await tabOf('Prints').click();
+    await expect
+      .element(tabOf('Prints'))
+      .toHaveAttribute('aria-selected', 'true');
+    await rerender({ tab: 'prints' });
+    await rerender({ tab: undefined });
+
+    await expect
+      .element(tabOf('Contents'))
+      .toHaveAttribute('aria-selected', 'true');
+  });
+
   // A module tab for another file type, or a link to one that was removed.
   it('opens the contents for a tab the page does not have', async () => {
     await render(FileDetailScreen, {

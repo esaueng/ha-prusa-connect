@@ -7,7 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import { SlotRegistry } from '@prusa/connect-ui/slots';
 
 import { appContext } from '../../test/app-context';
-import { empty, json, type Routes } from '../../test/stub';
+import { type Answer, empty, json, type Routes } from '../../test/stub';
 import WithSlots from '../../test/with-slots.svelte';
 import FileDetail from './file-detail.svelte';
 
@@ -301,6 +301,38 @@ describe('the prints of a file', () => {
     await ctx.jobs.load();
 
     expect(reads.count).toBe(1);
+  });
+
+  // The store is shared, so a reading may be on its way as the tab opens. Its
+  // answer can be from before the print.
+  it('reads the transfers again after a reading that began earlier', async () => {
+    let answer: (rows: Answer) => void = () => undefined;
+    const early = new Promise<Answer>((resolve) => {
+      answer = resolve;
+    });
+    let reads = 0;
+    const ctx = appContext(
+      {
+        ...printed,
+        'GET /api/v1/devices/a/transfers': () => {
+          reads += 1;
+
+          return reads === 1 ? early : json(200, sends);
+        },
+      },
+      { params, search: '?tab=prints' },
+    );
+    void ctx.transfers('a').load();
+
+    await render(FileDetail, { props: { ctx } });
+    await vi.waitFor(() => {
+      expect(ctx.jobs.loaded).toBe(true);
+    });
+    answer(json(200, { items: [] }));
+
+    await expect
+      .element(page.getByRole('link', { name: /Alpha$/u }))
+      .toBeVisible();
   });
 
   it('reads nothing for the prints before their tab is open', async () => {
