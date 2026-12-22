@@ -92,7 +92,8 @@ export class Cameras {
   #flight: Promise<void> | undefined;
   // Counts the resets. A read that started before a reset records nothing.
   #resets = 0;
-  #closing = false;
+  // Set when the page that built the store has left it.
+  #closed = false;
 
   // One of each per camera, and a live view per kind of stream. What they hold is reactive, and which of
   // them exist is never drawn.
@@ -214,10 +215,10 @@ export class Cameras {
    * it as it leaves.
    */
   close(): void {
-    this.#closing = true;
+    this.#closed = true;
+    // A view that ends lets its still read on, so the stills close first.
+    for (const still of this.#stills.values()) still.close();
     for (const live of this.#lives.values()) live.end();
-    for (const still of this.#stills.values()) still.forget();
-    this.#closing = false;
   }
 
   /**
@@ -231,6 +232,7 @@ export class Cameras {
     this.close();
     this.#stills.clear();
     this.#lives.clear();
+    this.#closed = false;
     this.#items = [];
     this.#loading = false;
     this.#loaded = false;
@@ -265,6 +267,7 @@ export class Cameras {
       },
     );
     this.#stills.set(name, still);
+    if (this.#closed) still.close();
 
     return still;
   }
@@ -295,14 +298,11 @@ export class Cameras {
     const still = this.#stillOf(camera);
     const live = new CameraLive(upstream, {
       paceMs: () => this.#declaredOf(name),
-      // A frame from before the camera changed printers has nowhere to go.
-      onLast: (frame, taken) =>
-        this.#stills.get(name) === still
-          ? still.keep(frame, taken)
-          : Promise.resolve(),
+      // A still that was closed, such as when its camera changed printers,
+      // takes nothing.
+      onLast: (frame, taken) => still.keep(frame, taken),
       onTurn: () => {
-        // A still reads on after the view ends, unless the store ends it.
-        if (!this.#closing && this.#stills.get(name) === still) still.turned();
+        still.turned();
       },
       ...(decodeFrame === undefined ? {} : { decodeFrame }),
       ...(timers === undefined ? {} : { timers }),
@@ -329,7 +329,7 @@ export class Cameras {
       const same = after?.device_id === before.device_id;
       if (same && !streamsOtherwise(before, after)) continue;
       if (!same) {
-        this.#stills.get(name)?.forget();
+        this.#stills.get(name)?.close();
         this.#stills.delete(name);
       }
       for (const kind of LIVE_KINDS) {
@@ -373,7 +373,7 @@ export class Cameras {
     this.#loading = true;
     try {
       const page = await readCameras(this.#client, this.#deviceId);
-      if (resets !== this.#resets) return;
+      if (resets !== this.#resets || this.#closed) return;
       const items = page.items ?? [];
       this.#reconcile(items);
       this.#items = items;

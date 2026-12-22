@@ -147,6 +147,9 @@ export class CameraStill implements StillSource {
   #shown = 0;
   // Counts the times it was let go. A picture from before is not shown after.
   #era = 0;
+  // Set once and for good. `#start` is the one way to a read and `#show` the
+  // one way to a picture, and neither goes on after it.
+  #closed = false;
   #unwatch: (() => void) | undefined;
 
   constructor(
@@ -231,8 +234,10 @@ export class CameraStill implements StillSource {
   async keep(frame: Frame, taken: number): Promise<void> {
     const turn = this.#nextTurn();
     const blob = frame instanceof Blob ? frame : await frame;
-    // A live view that stalls has the same frame to give again.
-    if (blob === undefined || blob === this.#picture?.blob) return;
+    // A live view that stalls has the same frame to give again, and a video
+    // encodes it anew each time, so its time tells and not its bytes.
+    const again = this.#kept && this.#picture?.taken === taken;
+    if (blob === undefined || again) return;
     await this.#show(blob, taken, true, turn);
   }
 
@@ -265,6 +270,15 @@ export class CameraStill implements StillSource {
     this.#readAt = undefined;
     this.#stamp = undefined;
     this.#kept = false;
+  }
+
+  /**
+   * Ends the still for good. A pane that still holds it, a read or a frame on
+   * its way, and a live view that ends later all find it closed.
+   */
+  close(): void {
+    this.#closed = true;
+    this.forget();
   }
 
   // Sets the next read. With `soon`, a pane was just opened or the page was
@@ -310,7 +324,7 @@ export class CameraStill implements StillSource {
   #start(): Promise<void> {
     if (this.#flight !== undefined) return this.#flight;
     this.#clear();
-    if (this.#paceMs() === undefined) return Promise.resolve();
+    if (this.#closed || this.#paceMs() === undefined) return Promise.resolve();
     this.#readAt = Date.now();
     this.#again = false;
 
@@ -378,6 +392,7 @@ export class CameraStill implements StillSource {
     live: boolean,
     { era, place } = this.#nextTurn(),
   ): Promise<boolean> {
+    if (this.#closed || era !== this.#era) return true;
     const url = URL.createObjectURL(blob);
     try {
       await this.#decode(url);
