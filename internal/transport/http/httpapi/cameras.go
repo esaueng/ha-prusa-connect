@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -616,7 +617,13 @@ func writeSnapshot(hctx huma.Context, shot CameraSnapshot, ifModifiedSince strin
 // never ends, so one deadline over the whole of it would cut off every viewer.
 // A deadline per frame ends only the viewer that has stopped reading.
 func relayFrames(hctx huma.Context, view CameraStream, log *slog.Logger, closing <-chan struct{}) {
-	defer func() { _ = view.Body.Close() }()
+	end := sync.OnceFunc(func() { _ = view.Body.Close() })
+	defer end()
+
+	done := make(chan struct{})
+	defer close(done)
+
+	go endWithViewer(hctx.Context(), closing, done, end)
 
 	_, raw := humachi.Unwrap(hctx)
 	control := http.NewResponseController(raw)
@@ -671,14 +678,30 @@ func relayFrames(hctx huma.Context, view CameraStream, log *slog.Logger, closing
 		select {
 		case <-hctx.Context().Done():
 			return
-		// A draining listener waits on every response in flight, and a live
-		// view never ends on its own. Without this case a shutdown would wait
-		// out its whole budget.
 		case <-closing:
 			return
 		default:
 		}
 	}
+}
+
+// endWithViewer ends a live view when its viewer leaves or the server drains,
+// and returns without ending it once done closes.
+//
+// A camera that sends nothing holds the relay's read for as long as it stays
+// quiet, so the relay cannot see either by itself. Some cameras serve one
+// viewer, and the next one would be refused until then. A draining listener
+// waits on every response in flight, and a live view never ends on its own, so
+// a shutdown would wait out its whole budget.
+func endWithViewer(ctx context.Context, closing, done <-chan struct{}, end func()) {
+	select {
+	case <-ctx.Done():
+	case <-closing:
+	case <-done:
+		return
+	}
+
+	end()
 }
 
 // relayChunk is the copy buffer. One buffer for the life of the connection,

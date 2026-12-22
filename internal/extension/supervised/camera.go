@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/extension/supervisor"
@@ -246,12 +247,36 @@ func (c *Camera) Open(ctx context.Context, format cameraapi.Format) (cameraapi.S
 }
 
 // supervisedFrames is one viewer's stream. It keeps the supervised span open
-// until the viewer stops reading.
+// until the viewer stops reading. Close may be called while a Read waits on the
+// camera, and what that Read then answers is no failure of the camera.
 type supervisedFrames struct {
 	camera  *Camera
 	body    io.ReadCloser
 	release func(error)
+
+	mu      sync.Mutex
+	closing bool
 	failed  error
+}
+
+// fail remembers the first failure of a stream nobody has closed.
+func (s *supervisedFrames) fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.closing && s.failed == nil {
+		s.failed = err
+	}
+}
+
+// failure is what the span ends with. Nothing is remembered after it.
+func (s *supervisedFrames) failure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.closing = true
+
+	return s.failed
 }
 
 // Read forwards to the driver's reader, remembering the first real failure.
@@ -259,14 +284,14 @@ func (s *supervisedFrames) Read(p []byte) (n int, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			err = supervisor.Recovered(s.camera.instance, "open", rec)
-			s.failed = err
+			s.fail(err)
 			s.release(err)
 		}
 	}()
 
 	n, err = s.body.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) {
-		s.failed = err
+		s.fail(err)
 	}
 
 	return n, err
@@ -281,12 +306,14 @@ func (s *supervisedFrames) Close() (err error) {
 		}
 	}()
 
+	failed := s.failure()
+
 	err = s.body.Close()
-	if err != nil && s.failed == nil {
-		s.failed = err
+	if failed == nil {
+		failed = err
 	}
 
-	s.release(s.failed)
+	s.release(failed)
 
 	return err
 }
