@@ -135,6 +135,22 @@ describe('Cameras', () => {
     expect(store.items.map((row) => row.name)).toEqual(['front']);
   });
 
+  it('stops waiting for a camera once the person signed in changes', async () => {
+    const { client, calls } = stubClient([]);
+    const clock = fakeClock();
+    const store = createCameras(client, 'printer-1', { timers: clock });
+    const settled = store.loadUntil(() => false);
+    await vi.waitFor(() => {
+      expect(clock.pending).toBe(1);
+    });
+
+    store.reset();
+    await settled;
+
+    expect(calls.list).toBe(1);
+    expect(clock.pending).toBe(0);
+  });
+
   it('gives up after its tries when the camera never comes', async () => {
     const { client, calls } = stubClient([]);
     const clock = fakeClock();
