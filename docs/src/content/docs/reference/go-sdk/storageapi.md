@@ -432,7 +432,7 @@ ErrDenied reports a call the host refused: a principal the host did not give thi
 ```go
 var DefaultAllowedExtensions = []string{
     ".gcode", ".bgcode", ".gco", ".g",
-    ".stl", ".3mf", ".obj",
+    ".stl", ".3mf", ".obj", ".step", ".stp",
     ".bbf",
     ".png", ".jpg", ".jpeg", ".webp", ".gif",
 }

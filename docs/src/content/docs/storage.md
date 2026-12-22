@@ -86,7 +86,7 @@ rename.
 
 | The key is | Then |
 |---|---|
-| omitted | the default list applies: `.gcode .bgcode .gco .g .stl .3mf .obj .bbf .png .jpg .jpeg .webp .gif` |
+| omitted | the default list applies: `.gcode .bgcode .gco .g .stl .3mf .obj .step .stp .bbf .png .jpg .jpeg .webp .gif` |
 | `[]`, an explicit empty list | the allowlist is off and any extension is accepted |
 | a list of your own | only those, matched without case, with the leading dot |
 
