@@ -10,7 +10,26 @@ export type PrintSettings = components['schemas']['PrintSettings'];
 export type ProfileSettings = components['schemas']['ProfileSettings'];
 export type Supports = NonNullable<PrintSettings['supports']>;
 
-export const LAYER_HEIGHTS_MM = [0.1, 0.15, 0.2, 0.28] as const;
+/**
+ * The layer heights the Simple mode offers for each nozzle, in mm. The
+ * highest is the one Prusa's own presets of that nozzle use, which is under
+ * the 75 % of the nozzle that PrusaSlicer takes as the limit.
+ */
+const LAYER_HEIGHTS_MM: readonly (readonly [number, readonly number[]])[] = [
+  [0.25, [0.05, 0.07, 0.12, 0.15]],
+  [0.3, [0.08, 0.12, 0.16, 0.2]],
+  [0.4, [0.1, 0.15, 0.2, 0.28]],
+  [0.5, [0.15, 0.2, 0.25, 0.3]],
+  [0.6, [0.15, 0.2, 0.3, 0.4]],
+  [0.8, [0.2, 0.3, 0.4, 0.55]],
+];
+
+/** The layer heights for a nozzle: the ones of the nearest size, or 0.4 mm's. */
+export const layerHeightsFor = (nozzleMM = 0.4): readonly number[] =>
+  LAYER_HEIGHTS_MM.reduce((best, one) =>
+    Math.abs(one[0] - nozzleMM) < Math.abs(best[0] - nozzleMM) ? one : best,
+  )[1];
+
 export const SUPPORTS: readonly Supports[] = [
   'off',
   'build_plate',

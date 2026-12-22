@@ -23,7 +23,7 @@
   import type { Translate } from '../../api';
   import {
     BRIM_MM,
-    LAYER_HEIGHTS_MM,
+    layerHeightsFor,
     type PrintSettings,
     SUPPORTS,
   } from '../../plate/print-settings';
@@ -31,6 +31,7 @@
 
   let {
     shown,
+    nozzleMM,
     presetBrimMM,
     destinations,
     storage,
@@ -40,6 +41,8 @@
   }: {
     /** What the job slices with, after every change. */
     shown: PrintSettings;
+    /** The nozzle of the printer preset, which bounds the layer height. */
+    nozzleMM?: number | undefined;
     /** The brim of the presets, which the switch turns back on. */
     presetBrimMM: number | undefined;
     destinations: readonly Destination[];
@@ -53,7 +56,7 @@
   const layers = $derived(
     [
       ...new Set([
-        ...LAYER_HEIGHTS_MM,
+        ...layerHeightsFor(nozzleMM),
         ...(shown.layer_height_mm === undefined ? [] : [shown.layer_height_mm]),
       ]),
     ].sort((a, b) => a - b),

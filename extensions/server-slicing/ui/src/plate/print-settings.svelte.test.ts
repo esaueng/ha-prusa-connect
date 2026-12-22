@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changeOf,
   checkedSettings,
+  layerHeightsFor,
   readChoices,
   writeChoices,
 } from './print-settings';
@@ -105,5 +106,20 @@ describe('the choices kept for a printer', () => {
       }),
     ).toEqual({});
     expect(checkedSettings('layer_height_mm')).toEqual({});
+  });
+});
+
+describe('the layer heights offered', () => {
+  it('stay under three quarters of the nozzle', () => {
+    for (const nozzle of [0.25, 0.3, 0.4, 0.5, 0.6, 0.8]) {
+      const heights = layerHeightsFor(nozzle);
+      expect(heights).toHaveLength(4);
+      expect(Math.max(...heights)).toBeLessThanOrEqual(nozzle * 0.75);
+    }
+  });
+
+  it('are those of the nearest nozzle, and of 0.4 mm when none is known', () => {
+    expect(layerHeightsFor(1)).toEqual(layerHeightsFor(0.8));
+    expect(layerHeightsFor()).toEqual(layerHeightsFor(0.4));
   });
 });

@@ -15,7 +15,7 @@ import {
   type ImportedVolume,
   type MeshPart,
 } from '../views/prepare-panel/mesh-import';
-import { arrange, ARRANGE_GROW, findFree } from './arrange';
+import { arrange, ARRANGE_GAP_MM, ARRANGE_GROW, findFree } from './arrange';
 import { grown, outlineOf, outlinesMeet, shadowsMeet } from './outline';
 import {
   NO_PAINT,
@@ -63,6 +63,7 @@ import {
   type ModifierType,
   MODIFIER_TYPES,
   orient,
+  type Rect,
   rotated,
   type Settings,
   type Solid,
@@ -304,6 +305,49 @@ const collide = (a: Part, b: Part): boolean => {
   );
 };
 
+const movedBy = (
+  part: Part,
+  by: readonly [number, number] | undefined,
+): Part => (by ? { ...part, x: part.x + by[0], y: part.y + by[1] } : part);
+
+/**
+ * How far a plate moves to go from the middle of one bed to the middle of
+ * another: only when a part stands outside the new bed and every part fits
+ * once moved. Parts that fit as they are stay where they were put.
+ */
+const shiftOnto = (
+  parts: readonly Part[],
+  before: STLBed | undefined,
+  bed: STLBed,
+): readonly [number, number] | undefined => {
+  if (!before || parts.every((part) => insideBed(part, bed))) return undefined;
+  const [fromX, fromY] = bedCentre(before);
+  const [toX, toY] = bedCentre(bed);
+  const by = [toX - fromX, toY - fromY] as const;
+  return parts.every((part) => insideBed(movedBy(part, by), bed))
+    ? by
+    : undefined;
+};
+
+/**
+ * Where a part goes that the bed has no room for: the nearest free spot
+ * beside the bed, so it is seen apart from the others and marked as outside.
+ */
+const besideBed = (
+  size: Part['size'],
+  taken: readonly Rect[],
+  bed: STLBed,
+): [number, number] => {
+  const start = bed.max_x + size.halfX + ARRANGE_GAP_MM;
+  const right = Math.max(
+    start,
+    ...taken
+      .filter((rect) => rect.maxX > bed.max_x)
+      .map((rect) => rect.maxX + size.halfX + ARRANGE_GAP_MM),
+  );
+  return [right, bedCentre(bed)[1]];
+};
+
 export class Plate {
   #parts = $state.raw<readonly Part[]>([]);
   #selected = $state.raw<readonly string[]>([]);
@@ -342,6 +386,14 @@ export class Plate {
   });
   #gesture: { before: readonly Part[]; modifier?: ModifierRef } | undefined;
   #revision = $state(0);
+  /** The highest number given to a plate so far. */
+  #lastRevision = 0;
+  /**
+   * The number of each plate the store has held. Undo and Redo put back the
+   * very list they recorded, so the plate gets its own number again and a
+   * slice made of it is found again.
+   */
+  readonly #revisions = new WeakMap<readonly Part[], number>();
   #next = 1;
   /**
    * The number of the next modifier. Modifier ids are never used twice, so a
@@ -350,6 +402,10 @@ export class Plate {
    */
   #nextModifier = 1;
   #mirrorDropped = 0;
+  /** The parts added while no bed was known, which wait for a place on one. */
+  #adrift: readonly string[] = [];
+  /** The bed the parts were last placed for. */
+  #settledOn: STLBed | undefined;
   /** Every mesh the plate took, so dispose frees one that only Undo held. */
   readonly #meshes: BufferGeometry[] = [];
 
@@ -413,8 +469,9 @@ export class Plate {
   }
 
   /**
-   * Counts every change to the parts, so two plates that differ in anything,
-   * however little, never share a number. A slice is matched to the plate by it.
+   * Numbers every change to the parts, so two plates that differ in anything,
+   * however little, never share a number. A slice is matched to the plate by
+   * it. A plate Undo or Redo puts back has the number it had.
    */
   get revision(): number {
     return this.#revision;
@@ -548,7 +605,7 @@ export class Plate {
       const { local, size, centre, floor } = orient(geometry, rotation);
       let at: [number, number] = centre;
       if (!imported.preservePlacement && bed)
-        at = findFree(size, taken, bed) ?? bedCentre(bed);
+        at = findFree(size, taken, bed) ?? besideBed(size, taken, bed);
       const { paint, dropped } = paintOf(source);
       if (dropped) this.#mirrorDropped += 1;
       const part: Part = {
@@ -572,11 +629,50 @@ export class Plate {
       };
       taken.push(footprintOf(part));
       placed.push(part);
+      if (!imported.preservePlacement && !bed)
+        this.#adrift = [...this.#adrift, part.id];
     }
 
     this.#setParts([...this.#parts, ...placed]);
     this.#selected = placed.map((part) => part.id);
     return undefined;
+  }
+
+  /**
+   * Fits the plate to the bed as it is now, for the page to call once it
+   * knows the bed for certain. A part added before any bed was known goes to
+   * a free spot, as `add` would have put it. When the bed changed and holds
+   * the parts only once they move with its centre, they move together, so
+   * their places beside each other stay. It is no step of Undo: the steps
+   * move too.
+   */
+  settle(): void {
+    const bed = this.#bedOf();
+    if (!bed) return;
+    const before = this.#settledOn;
+    this.#settledOn = bed;
+    const adrift = this.#adrift;
+    this.#adrift = [];
+    const settled = this.#parts.filter((part) => !adrift.includes(part.id));
+    const shift = shiftOnto(settled, before, bed);
+    const taken = settled.map((part) => footprintOf(movedBy(part, shift)));
+    const shifts: Record<string, readonly [number, number]> = {};
+    if (shift) for (const part of settled) shifts[part.id] = shift;
+    for (const part of this.#parts) {
+      if (!adrift.includes(part.id)) continue;
+      const [x, y] =
+        findFree(part.size, taken, bed) ?? besideBed(part.size, taken, bed);
+      const by = [x - part.x, y - part.y] as const;
+      shifts[part.id] = by;
+      taken.push(footprintOf(movedBy(part, by)));
+    }
+    if (Object.keys(shifts).length === 0) return;
+    const moved = (parts: readonly Part[]): readonly Part[] =>
+      parts.map((part) => movedBy(part, shifts[part.id]));
+    this.#gesture = undefined;
+    this.#history = this.#history.map(moved);
+    this.#future = this.#future.map(moved);
+    this.#setParts(moved(this.#parts));
   }
 
   /**
@@ -1559,8 +1655,9 @@ export class Plate {
   /** Replaces the parts and moves the revision on, unless nothing changed. */
   #setParts(parts: readonly Part[]): void {
     if (samePlate(parts, this.#parts)) return;
+    this.#revisions.set(this.#parts, this.#revision);
     this.#parts = parts;
-    this.#revision += 1;
+    this.#revision = this.#revisions.get(parts) ?? ++this.#lastRevision;
     if (!this.#gesture) this.#resting = parts;
   }
 

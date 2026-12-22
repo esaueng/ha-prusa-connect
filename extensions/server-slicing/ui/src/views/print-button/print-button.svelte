@@ -76,14 +76,15 @@
   });
 
   const busy = $derived(step !== 'idle');
+  // Without the Print queue module there is no queue to add to, so the button
+  // says what the plate waits for: to print.
+  const queues = $derived(
+    decision.action === 'queue' && decision.block !== 'queueInstall',
+  );
   const label = $derived(
     busy
       ? t(`slicer.plate.step.${step}`)
-      : t(
-          decision.action === 'queue'
-            ? 'slicer.plate.queue'
-            : 'slicer.plate.print',
-        ),
+      : t(queues ? 'slicer.plate.queue' : 'slicer.plate.print'),
   );
 </script>
 
@@ -103,9 +104,9 @@
       onclick={onPrint}
     >
       {#if !busy}
-        {#if decision.action === 'queue'}<ListPlus
+        {#if queues}<ListPlus aria-hidden="true" />{:else}<Play
             aria-hidden="true"
-          />{:else}<Play aria-hidden="true" />{/if}
+          />{/if}
       {/if}
       {label}
       {#if estimate !== undefined && !busy}

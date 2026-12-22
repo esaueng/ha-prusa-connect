@@ -106,7 +106,7 @@ const modelOf = async (blob: Blob): Promise<string> => {
 };
 
 describe('the painting of a part', () => {
-  it('is one step of Undo, and moves the plate on to a new revision', () => {
+  it('is one step of Undo, and gives the plate a revision of its own', () => {
     const { plate, id } = onePart();
     const revision = plate.revision;
     paintAt(plate, id, 'supports', [0, 0, -10], 4);
@@ -122,7 +122,7 @@ describe('the painting of a part', () => {
 
     plate.undo();
     expect(plate.parts[0]?.paint).toBeUndefined();
-    expect(plate.revision).toBe(revision + 2);
+    expect(plate.revision).toBe(revision);
   });
 
   it('stays where it was painted when the part moves, turns, scales and lies flat', () => {
