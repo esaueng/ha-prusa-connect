@@ -74,8 +74,20 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `github_releases` | bool | `true` | Offer the PrusaSlicer releases that GitHub publishes, read from its API every six hours. |
 | `github_token` | secret | `` | A GitHub token for reading the releases, which raises the limit of 60 requests an hour. |
 | `manifest_url` | string | `` | An https address or an absolute path of a manifest of builds you host. Empty offers none. |
-| `local_binaries` | list | `[]` | Absolute paths of PrusaSlicer executables already on this machine. |
+| `local_binaries` | list | `[]` | Absolute paths of more PrusaSlicer executables on this machine. One in the usual place is found without this. |
 | `stl_profiles` | object | `{}` | Saved STL profiles. Each key names a profile and each value is the text of a PrusaSlicer config export. |
+
+A PrusaSlicer the machine already has is found with no setting. The module
+looks for the executable in these places when it starts:
+
+| system | place |
+|---|---|
+| Linux | `/usr/bin/prusa-slicer`, where the Debian, Ubuntu and Arch packages put it, and `/usr/local/bin/prusa-slicer` |
+| macOS | `/Applications/PrusaSlicer.app` and `/Applications/Original Prusa Drivers/PrusaSlicer.app` |
+| Windows | `C:\Program Files\Prusa3D\PrusaSlicer` |
+
+On Debian, `apt-get install --no-install-recommends prusa-slicer` is enough.
+The program runs with no display.
 
 ### Saved profiles for STL files
 

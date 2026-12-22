@@ -13,7 +13,7 @@ codeowner: Prusa Research
 # The kind the one instance is declared under. It offers the service runtime,
 # which a module with a process half needs.
 kind: sink
-version: 0.22.2
+version: 0.23.0
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # The major version of the protocol between this process and the host.
 contract_major: 1
@@ -111,7 +111,7 @@ options:
   - key: local_binaries
     type: list
     default: "[]"
-    summary: Absolute paths of PrusaSlicer executables already on this machine.
+    summary: Absolute paths of more PrusaSlicer executables on this machine. One in the usual place is found without this.
   - key: stl_profiles
     type: object
     default: "{}"

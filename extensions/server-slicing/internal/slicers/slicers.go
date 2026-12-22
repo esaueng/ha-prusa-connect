@@ -49,8 +49,11 @@ type Config struct {
 	ManifestURL string
 	// LocalBinaries are executables on this machine the operator named.
 	LocalBinaries []string
-	Client        *http.Client
-	Log           *slog.Logger
+	// MachineBinaries are where this machine may have a PrusaSlicer of its
+	// own. A path with no file is no problem.
+	MachineBinaries []string
+	Client          *http.Client
+	Log             *slog.Logger
 }
 
 // Problem is something the operator wrote that the service could not use.
@@ -128,25 +131,30 @@ func (s *Service) Load(ctx context.Context) {
 	}
 
 	for _, binary := range s.cfg.LocalBinaries {
-		version, err := install.Probe(ctx, binary, nil)
+		held, err := probeLocal(ctx, binary)
 		if err != nil {
 			problems = append(problems, Problem{What: binary, Error: err.Error()})
 
 			continue
 		}
 
-		channel := catalog.Stable
-		if !version.Stable() {
-			channel = catalog.Prerelease
+		local = append(local, held)
+	}
+
+	for _, binary := range s.machineBinaries() {
+		held, err := probeLocal(ctx, binary)
+		if err != nil {
+			problems = append(problems, Problem{What: binary, Error: err.Error()})
+
+			continue
 		}
 
-		local = append(
-			local,
-			install.Slicer{
-				Version: version, Channel: channel, Source: install.FromLocal, Binary: binary,
-				Bytes: install.DiskBytes(binary),
-			},
-		)
+		// The operator's own choice of a version wins over the machine's.
+		if !slices.ContainsFunc(local, func(named install.Slicer) bool {
+			return named.Version.Compare(held.Version) == 0
+		}) {
+			local = append(local, held)
+		}
 	}
 
 	for _, problem := range problems {
@@ -156,6 +164,24 @@ func (s *Service) Load(ctx context.Context) {
 	s.mu.Lock()
 	s.operator, s.local, s.problems = operator, local, problems
 	s.mu.Unlock()
+}
+
+// probeLocal asks an executable already on this machine which version it is.
+func probeLocal(ctx context.Context, binary string) (install.Slicer, error) {
+	version, err := install.Probe(ctx, binary, nil)
+	if err != nil {
+		return install.Slicer{}, err
+	}
+
+	channel := catalog.Stable
+	if !version.Stable() {
+		channel = catalog.Prerelease
+	}
+
+	return install.Slicer{
+		Version: version, Channel: channel, Source: install.FromLocal, Binary: binary,
+		Bytes: install.DiskBytes(binary),
+	}, nil
 }
 
 func (s *Service) readManifest(ctx context.Context) (catalog.Manifest, error) {

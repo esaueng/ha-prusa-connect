@@ -65,7 +65,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "server-slicing"
-	release = extension.Version("0.22.2")
+	release = extension.Version("0.23.0")
 )
 
 // mebibyte is the unit the settings count memory in.
@@ -215,7 +215,8 @@ func (m *module) configure(ctx context.Context, sent settings.Settings, grants w
 		Dir: grants.Data, OS: runtime.GOOS, Arch: runtime.GOARCH, GitHub: values.GitHubReleases,
 		GitHubToken: values.GitHubToken,
 		ManifestURL: values.ManifestURL, LocalBinaries: values.LocalBinaries,
-		Client: install.NewHTTPClient(), Log: m.log,
+		MachineBinaries: slicers.MachineBinaries(runtime.GOOS),
+		Client:          install.NewHTTPClient(), Log: m.log,
 	})
 	if err != nil {
 		cancel()
