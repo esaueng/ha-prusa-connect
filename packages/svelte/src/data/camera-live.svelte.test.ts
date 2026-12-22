@@ -7,6 +7,7 @@ import {
 } from './camera-live.svelte';
 import type { LiveKind } from './camera-upstream';
 import {
+  fakeDecodeFrame,
   type FakeUpstream,
   fakeUpstream,
   fakeVisibility,
@@ -14,6 +15,13 @@ import {
 } from './stubs';
 
 const FRAME = new Blob(['a frame']);
+/** A part of the stream that is no picture. */
+const BROKEN = new Blob(['broken']);
+
+const decodeFrame = (picture: Blob): Promise<ImageBitmap> =>
+  picture === BROKEN
+    ? Promise.reject(new Error('not a picture'))
+    : fakeDecodeFrame();
 
 const liveOf = (
   options: CameraLiveOptions = {},
@@ -23,7 +31,11 @@ const liveOf = (
 
   return {
     upstream,
-    live: new CameraLive(upstream, { paceMs: () => 200, ...options }),
+    live: new CameraLive(upstream, {
+      paceMs: () => 200,
+      decodeFrame,
+      ...options,
+    }),
   };
 };
 
@@ -54,6 +66,68 @@ describe('CameraLive', () => {
     await stream(upstream, 200);
     expect(live.phase).toBe('live');
     expect(live.showing).toBe(true);
+  });
+
+  it('is not live from a picture that cannot be drawn', async () => {
+    const { live, upstream } = liveOf();
+    live.hold();
+
+    for (let second = 0; second < 14; second += 1) {
+      upstream.opened[0]?.onFrame(BROKEN);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(live.phase).toBe('connecting');
+    expect(live.showing).toBe(false);
+    expect(await live.grab()).toBeUndefined();
+
+    // Nothing was drawn in the time a first frame has, however much arrived.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(upstream.running).toBe(0);
+  });
+
+  it('counts as stalled when only broken pictures arrive', async () => {
+    const { live, upstream } = liveOf();
+    live.hold();
+    await stream(upstream, 1000);
+
+    for (let second = 0; second < 6; second += 1) {
+      upstream.opened[0]?.onFrame(BROKEN);
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    expect(live.phase).toBe('reconnecting');
+  });
+
+  it('draws the frame after a broken one', async () => {
+    const { live, upstream } = liveOf();
+    live.hold();
+
+    upstream.opened[0]?.onFrame(BROKEN);
+    upstream.opened[0]?.onFrame(FRAME);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(live.phase).toBe('live');
+  });
+
+  it('is not live from a frame that is ready after its connection closed', async () => {
+    let ready: (() => void) | undefined;
+    const { live, upstream } = liveOf({
+      decodeFrame: () =>
+        new Promise((resolve) => {
+          ready = () => {
+            resolve(fakeDecodeFrame());
+          };
+        }),
+    });
+    live.hold();
+    upstream.opened[0]?.onFrame(FRAME);
+    upstream.opened[0]?.onEnd();
+
+    ready?.();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(live.phase).toBe('connecting');
+    expect(live.showing).toBe(false);
   });
 
   it('shares one connection between panes, and through a change of pane', async () => {
@@ -274,7 +348,9 @@ describe('CameraLive elements', () => {
   };
 
   it('draws each picture on every canvas that asks for it', async () => {
-    const { live, upstream } = liveOf();
+    const { live, upstream } = liveOf({
+      decodeFrame: (picture) => createImageBitmap(picture),
+    });
     const release = live.hold();
     const canvas = document.createElement('canvas');
     const detach = live.attach(canvas);

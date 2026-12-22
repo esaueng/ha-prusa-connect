@@ -8,7 +8,7 @@ import { systemTimers, type Timers } from './timers';
  *
  * - `idle`: nobody watches, or the page is hidden
  * - `connecting`: no frame has arrived yet
- * - `live`: frames arrive
+ * - `live`: frames arrive, and they can be drawn
  * - `reconnecting`: they stopped, and the view is being opened again
  * - `failed`: it was given up. `retry` starts again
  */
@@ -45,6 +45,16 @@ export interface CameraLiveOptions {
   readonly onLast?: (picture: Blob, taken: number) => Promise<void>;
   readonly timers?: Timers;
   readonly visibility?: PageVisibility;
+  /** Decodes one picture of a stream, and rejects when it is none. */
+  readonly decodeFrame?: (picture: Blob) => Promise<ImageBitmap>;
+}
+
+/** A picture of the stream that has not been decoded yet. */
+interface Arrival {
+  readonly picture: Blob;
+  readonly at: number;
+  /** The connection it came on. */
+  readonly view: number;
 }
 
 /** The view opened, and no frame ever came or none came any more. */
@@ -103,6 +113,12 @@ const blobOf = (canvas: HTMLCanvasElement): Promise<Blob | undefined> =>
     );
   });
 
+const paint = (canvas: HTMLCanvasElement, bitmap: ImageBitmap): void => {
+  if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
+  if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+};
+
 /** What a video shows now. The copy is made before this returns. */
 const frameOf = (video: HTMLVideoElement): Promise<Blob | undefined> => {
   if (video.videoWidth === 0) return Promise.resolve(undefined);
@@ -126,6 +142,7 @@ export class CameraLive implements LiveSource {
     ((picture: Blob, taken: number) => Promise<void>) | undefined;
   readonly #timers: Timers;
   readonly #visibility: PageVisibility;
+  readonly #decodeFrame: (picture: Blob) => Promise<ImageBitmap>;
 
   #phase = $state<LivePhase>('idle');
   #fault = $state.raw<unknown>(undefined);
@@ -147,8 +164,12 @@ export class CameraLive implements LiveSource {
   #frameAt = 0;
   // The gaps between the camera's last frames, none across two views.
   #gaps: number[] = [];
-  #newest: Blob | undefined;
+  // The newest picture that arrived, and the last one that was drawn.
+  #arrival: Arrival | undefined;
+  #drawn: { picture: Blob; bitmap: ImageBitmap } | undefined;
   #drawing = false;
+  // Counts the connections. A picture of a closed one is not drawn.
+  #view = 0;
   #unwatch: (() => void) | undefined;
 
   constructor(upstream: Upstream, options: CameraLiveOptions = {}) {
@@ -157,6 +178,8 @@ export class CameraLive implements LiveSource {
     this.#onLast = options.onLast;
     this.#timers = options.timers ?? systemTimers;
     this.#visibility = options.visibility ?? documentVisibility;
+    this.#decodeFrame =
+      options.decodeFrame ?? ((picture) => createImageBitmap(picture));
   }
 
   get kind(): LiveKind {
@@ -218,8 +241,8 @@ export class CameraLive implements LiveSource {
     const video = this.#video;
     if (node instanceof HTMLVideoElement) {
       if (node.srcObject !== (video ?? null)) node.srcObject = video ?? null;
-    } else if (this.#newest !== undefined) {
-      void this.#draw();
+    } else if (this.#drawn !== undefined) {
+      paint(node, this.#drawn.bitmap);
     }
 
     return () => {
@@ -231,7 +254,7 @@ export class CameraLive implements LiveSource {
   }
 
   async grab(): Promise<Blob | undefined> {
-    if (this.kind === 'pictures') return this.#newest;
+    if (this.kind === 'pictures') return this.#drawn?.picture;
     for (const node of this.#nodes) {
       if (node instanceof HTMLVideoElement && node.videoWidth > 0) {
         return frameOf(node);
@@ -239,6 +262,13 @@ export class CameraLive implements LiveSource {
     }
 
     return undefined;
+  }
+
+  /** Hands the frame on screen to the still, with the time it arrived. */
+  async share(): Promise<void> {
+    const taken = this.#frameAt;
+    const last = await this.grab();
+    if (last !== undefined) await this.#onLast?.(last, taken);
   }
 
   pin(): () => void {
@@ -291,7 +321,15 @@ export class CameraLive implements LiveSource {
         if (current) this.#video = stream;
       },
       onFrame: (picture) => {
-        if (current) this.#frame(picture);
+        if (!current) return;
+        const at = Date.now();
+        if (picture === undefined) {
+          this.#frame(at);
+
+          return;
+        }
+        this.#arrival = { picture, at, view: this.#view };
+        void this.#draw();
       },
       onEnd: (reason) => {
         if (current) this.#lost(reason);
@@ -316,18 +354,15 @@ export class CameraLive implements LiveSource {
     }, ms);
   }
 
-  #frame(picture: Blob | undefined): void {
-    const now = Date.now();
+  // A frame that arrived `at` was decoded. Only that makes a view live and
+  // starts the wait for the next one: bytes that are no picture show nothing.
+  #frame(at: number): void {
     if (this.#since !== undefined) {
-      this.#gaps = [...this.#gaps, now - this.#frameAt].slice(-GAPS_KEPT);
+      this.#gaps = [...this.#gaps, at - this.#frameAt].slice(-GAPS_KEPT);
     }
-    this.#since ??= now;
-    this.#frameAt = now;
-    if (picture !== undefined) {
-      this.#newest = picture;
-      void this.#draw();
-    }
-    if (this.#tries > 0 && now - this.#since >= STEADY_MS) this.#tries = 0;
+    this.#since ??= at;
+    this.#frameAt = at;
+    if (this.#tries > 0 && at - this.#since >= STEADY_MS) this.#tries = 0;
     this.#phase = 'live';
     this.#showing = true;
     this.#expect(this.#stallMs());
@@ -371,6 +406,8 @@ export class CameraLive implements LiveSource {
     if (this.#showing && this.#phase === 'live') this.#leave();
     this.#close?.();
     this.#close = undefined;
+    this.#view += 1;
+    this.#arrival = undefined;
     this.#phase = next;
   }
 
@@ -378,15 +415,14 @@ export class CameraLive implements LiveSource {
   // screen until it has, so the picture never jumps back to an older one.
   #leave(): void {
     const taken = this.#frameAt;
-    void this.grab()
-      .then((last) =>
-        last === undefined ? undefined : this.#onLast?.(last, taken),
-      )
+    void this.share()
       .catch(() => undefined)
       .finally(() => {
-        if (this.#phase === 'live') return;
+        // A view that opened again since has a newer frame on screen.
+        if (this.#phase === 'live' || this.#frameAt !== taken) return;
         this.#showing = false;
-        this.#newest = undefined;
+        this.#drawn?.bitmap.close();
+        this.#drawn = undefined;
       });
   }
 
@@ -395,24 +431,27 @@ export class CameraLive implements LiveSource {
   async #draw(): Promise<void> {
     if (this.#drawing) return;
     this.#drawing = true;
-    try {
-      let drawn: Blob | undefined;
-      while (this.#newest !== undefined && this.#newest !== drawn) {
-        drawn = this.#newest;
-        const bitmap = await createImageBitmap(drawn);
-        for (const node of this.#nodes) {
-          if (!(node instanceof HTMLCanvasElement)) continue;
-          if (node.width !== bitmap.width) node.width = bitmap.width;
-          if (node.height !== bitmap.height) node.height = bitmap.height;
-          node.getContext('2d')?.drawImage(bitmap, 0, 0);
-        }
+    for (;;) {
+      const next = this.#arrival;
+      if (next === undefined) break;
+      this.#arrival = undefined;
+      const bitmap = await this.#decodeFrame(next.picture).catch(
+        () => undefined,
+      );
+      // One that cannot be drawn is skipped, and the next one follows.
+      if (bitmap === undefined) continue;
+      if (next.view !== this.#view) {
         bitmap.close();
+        continue;
       }
-    } catch {
-      // A picture that cannot be drawn is skipped. The next one follows.
-    } finally {
-      this.#drawing = false;
+      for (const node of this.#nodes) {
+        if (node instanceof HTMLCanvasElement) paint(node, bitmap);
+      }
+      this.#drawn?.bitmap.close();
+      this.#drawn = { picture: next.picture, bitmap };
+      this.#frame(next.at);
     }
+    this.#drawing = false;
   }
 
   #clear(): void {
