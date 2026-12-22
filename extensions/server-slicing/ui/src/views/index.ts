@@ -5,6 +5,7 @@ export { JobListing } from './job-listing';
 export { JobRows } from './job-rows';
 export { JobState } from './job-state';
 export { JobTable } from './job-table';
+export { ModelSlicesTab } from './model-slices';
 export { ReleaseActions } from './release-actions';
 export { ReleaseDetail } from './release-detail';
 export { ReleaseDialog } from './release-dialog';

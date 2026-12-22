@@ -55,7 +55,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.24.0 |
+| version | 0.25.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
@@ -76,6 +76,7 @@ It connects outside Prusa Connect to:
 - **Slicing**: a page of its own, with an entry in the sidebar
 - **Open in slicer**: an item in the action menu of each file in storage, for `.stl`, `.3mf`, `.step`, `.stp`
 - **Slice without opening**: an item in the action menu of each file in storage, for `.3mf`
+- **Slices and prints**: a tab of its own on a file's page, for `.stl`, `.3mf`, `.step`, `.stp`
 
 ## What it needs {#what-it-needs}
 

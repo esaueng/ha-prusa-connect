@@ -1,7 +1,7 @@
 // The plate the workspace keeps in the browser: a reload, which opens the
 // workspace again, puts back the parts the person left, where they left them.
 import { page, userEvent } from 'vitest/browser';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 import { readKeptPlate } from '../../plate/kept-plate';
@@ -113,6 +113,28 @@ describe('the plate kept between visits', () => {
     await expect
       .element(page.getByRole('button', { name: 'Undo' }))
       .toBeDisabled();
+  });
+
+  // A model's page lists the slices of the model by these.
+  it('names the models of Storage it slices, after a reload too', async () => {
+    const plates = shelf();
+    const first = await open(plates, 'local:parts/bracket.stl');
+    await expect.element(status()).toMatchTextContent('1 part');
+    await kept(plates, 1);
+    await first.unmount();
+
+    const submit = vi.fn(testPrepare.submit);
+    const second = await open(plates, undefined, undefined, { submit });
+    await expect.element(status()).toMatchTextContent('1 part');
+    // A file of this computer has no place in Storage to name.
+    await pick(second.container, modelFile('own.stl'));
+    await expect.element(status()).toMatchTextContent('2 parts');
+    await page.getByRole('button', { name: 'Slice', exact: true }).click();
+
+    await expect.poll(() => submit.mock.calls.length).toBe(1);
+    expect(submit.mock.calls[0]?.[0].models).toEqual([
+      { storage: 'local', path: 'parts/bracket.stl' },
+    ]);
   });
 
   it('puts back the plate once, with its changes, when the page opens on the same model again', async () => {

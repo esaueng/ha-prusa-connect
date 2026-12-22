@@ -16,6 +16,7 @@ import type {
   Translate,
 } from '../api';
 import english from '../locales/en.json';
+import type { ModelPrint } from '../model-history.svelte';
 import type { Load, SlicerView } from '../store.svelte';
 
 // The module's English texts, read the way the host reads them, so a plural
@@ -331,6 +332,48 @@ export const everybodysJobs: JobList = {
     by: index % 2 ? 'user:bob' : 'user:alice',
   })),
 };
+
+const printOf = (
+  id: string,
+  jobIndex: number,
+  more: Partial<ModelPrint['print']>,
+): ModelPrint => {
+  const job = someJobs.jobs[jobIndex];
+  if (!job) throw new Error(`no fake job ${String(jobIndex)}`);
+
+  return {
+    job,
+    print: {
+      id,
+      device_id: 'henry',
+      device_job_id: id,
+      display_name: 'brackets.bgcode',
+      path: '/usb/brackets.bgcode',
+      progress: 100,
+      started: '2026-10-26T22:00:00Z',
+      state: 'FINISHED',
+      time_remaining_ms: 0,
+      ...more,
+    },
+  };
+};
+
+/** The prints of the one G-code in `someJobs`, newest first. */
+export const somePrints: readonly ModelPrint[] = [
+  printOf('p3', 2, {
+    progress: 40,
+    started: '2026-10-28T08:00:00Z',
+    state: 'PRINTING',
+  }),
+  printOf('p2', 2, {
+    device_id: 'gone',
+    ended: '2026-10-27T09:10:00Z',
+    outcome: 'cancelled',
+    started: '2026-10-27T09:00:00Z',
+    state: 'STOPPED',
+  }),
+  printOf('p1', 2, { ended: '2026-10-26T23:11:00Z', outcome: 'finished' }),
+];
 
 export const noJobs: JobList = { all: false, total: 0, jobs: [] };
 

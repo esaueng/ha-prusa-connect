@@ -121,6 +121,7 @@ describe('slicing and printing the plate', () => {
       {
         storage: 'local',
         path: name,
+        models: [],
         presets: SELECTION,
         overrides: { fill_density: '30%' },
       },

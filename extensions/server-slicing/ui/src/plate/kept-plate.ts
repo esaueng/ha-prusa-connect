@@ -57,6 +57,7 @@ export interface KeptModifier {
 export interface KeptPart {
   readonly id: string;
   readonly name: string;
+  readonly origin?: string;
   readonly mesh: string;
   readonly rotation: readonly number[];
   readonly local: readonly number[];
@@ -113,6 +114,7 @@ export const keptPlateOf = (
   parts: parts.map((part) => ({
     id: part.id,
     name: part.name,
+    ...(part.origin === undefined ? {} : { origin: part.origin }),
     mesh: meshId(part.geometry),
     rotation: [...part.rotation.elements],
     local: [...part.local.elements],
@@ -204,6 +206,7 @@ const isPart = (value: unknown): value is KeptPart =>
   typeof value.id === 'string' &&
   PART_ID.test(value.id) &&
   typeof value.name === 'string' &&
+  (value.origin === undefined || typeof value.origin === 'string') &&
   typeof value.mesh === 'string' &&
   isMatrix(value.rotation) &&
   isMatrix(value.local) &&
@@ -340,6 +343,7 @@ export const partsOfKept = (
     parts.push({
       id: kept.id,
       name: kept.name,
+      ...(kept.origin === undefined ? {} : { origin: kept.origin }),
       geometry,
       rotation: new Matrix4().fromArray(kept.rotation),
       local: new Matrix4().fromArray(kept.local),
