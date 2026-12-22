@@ -92,7 +92,7 @@ func (f *frame) size() vec { return f.high.sub(f.low) }
 // canvas is the picture while it is drawn: how near the surface at each point
 // is, and how bright.
 type canvas struct {
-	near  []float32
+	near  []float64
 	light []float32
 	// scale turns millimetres into points, and the middle of the frame is in
 	// the middle of the picture.
@@ -107,13 +107,13 @@ func newCanvas(seen *frame) (*canvas, error) {
 	}
 
 	drawn := &canvas{
-		near: make([]float32, side*side), light: make([]float32, side*side),
+		near: make([]float64, side*side), light: make([]float32, side*side),
 		scale: side * (1 - 2*margin) / wide,
 		midU:  (seen.fromU + seen.toU) * half, midV: (seen.fromV + seen.toV) * half,
 	}
 
 	for at := range drawn.near {
-		drawn.near[at] = float32(math.Inf(-1))
+		drawn.near[at] = math.Inf(-1)
 	}
 
 	return drawn, nil
@@ -167,7 +167,7 @@ func (c *canvas) fill(ctx context.Context, one triangle) error {
 				continue
 			}
 
-			near := float32(depth[0] + second*(depth[1]-depth[0]) + third*(depth[2]-depth[0]))
+			near := depth[0] + second*(depth[1]-depth[0]) + third*(depth[2]-depth[0])
 			if at := row*side + column; near > c.near[at] {
 				c.near[at], c.light[at] = near, bright
 			}
@@ -198,7 +198,7 @@ func (c *canvas) png() ([]byte, error) {
 			for down := range samples {
 				for across := range samples {
 					at := (y*samples+down)*side + x*samples + across
-					if !math.IsInf(float64(c.near[at]), -1) {
+					if !math.IsInf(c.near[at], -1) {
 						covered++
 						bright += c.light[at]
 					}
