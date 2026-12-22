@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -11,6 +11,7 @@ import {
 } from '../../domain';
 import { expectNoViolations } from '../../test/axe';
 import { fakeDevice } from '../../test/fakes';
+import { expectListingFits } from '../../test/listing-fit';
 import {
   jobsRead,
   nothingPrinted,
@@ -19,6 +20,7 @@ import {
   stillReading,
 } from './fixtures';
 import JobsScreen from './jobs-screen.svelte';
+import type { JobsSource } from './types';
 
 /** The send button, which names how many printers it sends to once one is ticked. */
 const PRINT = /^Print( on \d+ printers?)?$/;
@@ -85,6 +87,35 @@ const menu = async (fileName: string): Promise<void> => {
 
 const header = (name: string) =>
   page.getByRole('columnheader', { name: new RegExp(name) });
+
+/** The heads drawn over the columns. The picture and the actions have none. */
+const heads = (): string[] =>
+  page
+    .getByRole('columnheader')
+    .elements()
+    .filter((head) => !head.classList.contains('sr-only'))
+    .map((head) => head.textContent.trim());
+
+const LONG_FILE = 'enclosure_frame_final_v6_verified_assembly_left.gcode';
+const UNBROKEN_FILE = 'enclosureframefinalverifiedassemblyleftsupport.gcode';
+
+/** The same prints, with no place to break the longest names at. */
+const unbroken = (): JobsSource => {
+  const read = jobsRead();
+
+  return {
+    ...read,
+    printers: read.printers.map((printer) => ({
+      ...printer,
+      name: 'PrusaXLMultiToolWorkshopLeftBenchRow',
+      jobs: printer.jobs?.map((job) =>
+        job.display_name === LONG_FILE
+          ? { ...job, display_name: UNBROKEN_FILE }
+          : job,
+      ),
+    })),
+  };
+};
 
 describe('JobsScreen', () => {
   // Wide enough for the seven columns the table's container query asks for.
@@ -187,7 +218,7 @@ describe('JobsScreen', () => {
 
   // Rows already are the narrow layout, so a table that turned into rows on a
   // narrow screen would leave the two views looking the same.
-  it('keeps the table where the columns do not fit, scrolled sideways', async () => {
+  it('keeps the table on a phone', async () => {
     await page.viewport(420, 900);
     await render(JobsScreen, { props: { jobs: jobsRead(), store } });
 
@@ -201,6 +232,143 @@ describe('JobsScreen', () => {
     expect(dataRows()[0]?.querySelector('a')?.getAttribute('href')).toBe(
       '/jobs/prn-rack-3%3A42',
     );
+  });
+
+  it('fits the pane from a large phone to a laptop', async () => {
+    const { container } = await render(JobsScreen, {
+      props: { jobs: unbroken(), store },
+    });
+
+    await expectListingFits(container, UNBROKEN_FILE);
+  });
+
+  it('shows a long name whole where a line has no room for it', async () => {
+    const { container } = await render(JobsScreen, {
+      props: { jobs: jobsRead(), store },
+    });
+    const name = [
+      ...container.querySelectorAll('[data-slot="clipped-name"]'),
+    ].find((each) => each.textContent === LONG_FILE)!;
+    // The name without its last letters: one box where it is clipped, and one
+    // for each line it runs over.
+    const lines = () => name.firstElementChild!.getClientRects().length;
+
+    expect(lines()).toBe(1);
+
+    // The smallest phone, a tablet and a small laptop.
+    for (const width of [360, 560, 1100]) {
+      await page.viewport(width, 900);
+      const scroller = container.querySelector('table')!.parentElement!;
+
+      expect.soft(lines(), `a window of ${String(width)}`).toBeGreaterThan(1);
+      expect
+        .soft(scroller.scrollWidth, `a window of ${String(width)}`)
+        .toBeLessThanOrEqual(scroller.clientWidth);
+    }
+  });
+
+  it('draws the columns the pane has room for', async () => {
+    await render(JobsScreen, { props: { jobs: jobsRead(), store } });
+    const picture = () =>
+      document
+        .querySelector('tbody [data-slot="file-thumbnail"]')!
+        .getClientRects().length > 0;
+
+    for (const [width, pictured, columns] of [
+      [310, false, ['File']],
+      [420, false, ['File', 'State']],
+      [560, true, ['File', 'State']],
+      [620, true, ['File', 'State']],
+      [680, true, ['File', 'State', 'Started']],
+      [780, true, ['File', 'State', 'Started', 'Progress']],
+      [900, true, ['File', 'State', 'Started', 'Duration', 'Progress']],
+      [
+        1100,
+        true,
+        ['File', 'Printer', 'State', 'Started', 'Duration', 'Progress'],
+      ],
+    ] as const) {
+      await page.viewport(width, 900);
+      expect.soft(heads(), `a window of ${String(width)}`).toEqual(columns);
+      expect.soft(picture(), `a window of ${String(width)}`).toBe(pictured);
+
+      // A head and the cells under it go together.
+      const cells = [
+        ...document.querySelectorAll('tbody tr:first-child td'),
+      ].filter((cell) => cell.getClientRects().length > 0);
+      expect
+        .soft(cells, `a window of ${String(width)}`)
+        .toHaveLength(columns.length + (pictured ? 2 : 1));
+
+      // The state is in one place at a time.
+      const states = [
+        ...document.querySelectorAll(
+          'tbody tr:first-child [data-slot="badge"]',
+        ),
+      ].filter((badge) => badge.getClientRects().length > 0);
+      expect.soft(states, `a window of ${String(width)}`).toHaveLength(1);
+    }
+  });
+
+  it('has the state under the file where text is enlarged on a phone', async () => {
+    document.documentElement.style.fontSize = '24px';
+    onTestFinished(() => {
+      document.documentElement.style.fontSize = '';
+    });
+    const { container } = await render(JobsScreen, {
+      props: { jobs: jobsRead(), store },
+    });
+    const scroller = container.querySelector('table')!.parentElement!;
+    const state = page.getByRole('table').getByText('Finished').first();
+
+    // In the narrower one a badge on one line has no room either.
+    for (const width of [360, 280]) {
+      await page.viewport(width, 900);
+      await expect.element(state).toBeVisible();
+      expect(
+        state
+          .element()
+          .closest('td')!
+          .querySelector('[data-slot="clipped-name"]'),
+      ).not.toBeNull();
+      expect
+        .soft(scroller.scrollWidth, `a window of ${String(width)}`)
+        .toBeLessThanOrEqual(scroller.clientWidth);
+    }
+
+    await page.viewport(360, 900);
+    await inPanel('Fields', 'State');
+    await expect.poll(() => state.query()).toBeNull();
+  });
+
+  it('names the printer under the file until it has a column', async () => {
+    await render(JobsScreen, { props: { jobs: jobsRead(), store } });
+    const printer = page
+      .getByRole('table')
+      .getByRole('link', { name: 'MK4S, print farm rack 3' })
+      .first();
+    const nextToFile = () =>
+      printer
+        .element()
+        .closest('td')!
+        .querySelector('[data-slot="clipped-name"]') !== null;
+
+    await page.viewport(900, 900);
+    await expect.element(printer).toBeVisible();
+    expect(nextToFile()).toBe(true);
+    await expect
+      .element(printer)
+      .toHaveAttribute('href', expect.stringContaining('prn-rack-3'));
+
+    await page.viewport(1100, 900);
+    await expect.element(printer).toBeVisible();
+    expect(nextToFile()).toBe(false);
+
+    // Put away, it is gone from both places.
+    await inPanel('Fields', 'Printer');
+    await expect.poll(() => printer.query()).toBeNull();
+    await page.viewport(900, 900);
+    expect(printer.query()).toBeNull();
   });
 
   it('draws its own skeleton while the first answer is on its way', async () => {
@@ -349,6 +517,15 @@ describe('JobsScreen', () => {
     expect(
       page.getByRole('menuitem', { name: /Print again/ }).elements(),
     ).toHaveLength(0);
+  });
+
+  it('has nothing axe refuses on a tablet', async () => {
+    await page.viewport(560, 900);
+    const { container } = await render(JobsScreen, {
+      props: { jobs: jobsRead(), store },
+    });
+
+    await expectNoViolations(container);
   });
 
   it('has nothing axe refuses', async () => {

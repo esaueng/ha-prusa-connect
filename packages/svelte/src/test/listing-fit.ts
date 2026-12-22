@@ -4,7 +4,8 @@ import { page } from 'vitest/browser';
 /**
  * Windows from a large phone to a small laptop. A list of files can be under
  * its upload card in the narrower ones and beside it in the wider ones, so the
- * width of its pane goes up, falls back and goes up again.
+ * width of its pane goes up, falls back and goes up again. A list alone on its
+ * page only gets wider.
  */
 const WINDOWS = [420, 470, 520, 580, 620, 680, 720, 1040, 1160, 1280];
 
