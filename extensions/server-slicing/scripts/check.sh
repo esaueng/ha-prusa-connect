@@ -197,14 +197,9 @@ step "the typed client builds" sh -c "cd '$CLIENT_DIR' && pnpm run build"
 step "the browser half installs" sh -c "cd '$UI_DIR' && pnpm install --frozen-lockfile"
 
 # The browser tests run in the Chromium of the browser half's own playwright,
-# so that is the copy installed. On a GitHub runner, which is Linux, the
-# libraries Chromium needs are installed with it.
-PLAYWRIGHT_FLAGS=
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Linux ]; then
-	PLAYWRIGHT_FLAGS=--with-deps
-fi
+# so that is the copy installed.
 step "Chromium for the browser tests installs" sh -c \
-	"cd '$UI_DIR' && pnpm exec playwright install $PLAYWRIGHT_FLAGS chromium"
+	"cd '$UI_DIR' && pnpm exec playwright install chromium"
 step "the browser half lints, type-checks and its tests pass in Chromium" sh -c \
 	"cd '$UI_DIR' && pnpm run check"
 step "the browser half's Storybook builds" sh -c "cd '$UI_DIR' && pnpm run build-storybook"

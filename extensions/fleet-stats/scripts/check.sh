@@ -70,14 +70,9 @@ fi
 step "the bundle installs" sh -c "cd '$UI_DIR' && pnpm install --frozen-lockfile"
 
 # The tests run in the Chromium of the bundle's own playwright, so that is the
-# copy installed. On a GitHub runner, which is Linux, the libraries Chromium
-# needs are installed with it.
-PLAYWRIGHT_FLAGS=
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ "$(uname -s)" = Linux ]; then
-	PLAYWRIGHT_FLAGS=--with-deps
-fi
+# copy installed.
 step "Chromium for the tests installs" sh -c \
-	"cd '$UI_DIR' && pnpm exec playwright install $PLAYWRIGHT_FLAGS chromium"
+	"cd '$UI_DIR' && pnpm exec playwright install chromium"
 step "the bundle lints, type-checks and its tests pass in Chromium" sh -c \
 	"cd '$UI_DIR' && pnpm run check"
 step "the release builds and installs into a scratch core" \
