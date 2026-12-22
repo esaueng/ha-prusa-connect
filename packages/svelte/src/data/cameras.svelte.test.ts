@@ -16,6 +16,7 @@ import {
   fakeClock,
   fakeDecodeFrame,
   fakeUpstream,
+  fakeVisibility,
   hubEvent,
   StubApiError,
   stubUrlBuilder,
@@ -725,6 +726,191 @@ describe('Cameras pictures', () => {
     expect(reads.front).toBe(1);
     expect(upstream.running).toBe(0);
     expect(still.picture).toBeUndefined();
+  });
+
+  it('leaves the picture alone when a stalled video gives its frame again', async () => {
+    const camera = {
+      ...cameraOf('front', 'printer-1'),
+      stream: false,
+      watch: true,
+    };
+    const upstream = fakeUpstream('video');
+    const decode = vi.fn(() => Promise.resolve());
+    const { store } = await watched([camera], {
+      upstreamOf: () => upstream,
+      decode,
+    });
+    const { still, live } = store.of(camera);
+    // Each encode of one frame gives bytes of its own.
+    const toBlob = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((done) => {
+        done(new Blob(['the frame']));
+      });
+    try {
+      const video = document.createElement('video');
+      Object.defineProperty(video, 'videoWidth', { value: 16 });
+      Object.defineProperty(video, 'videoHeight', { value: 9 });
+      still.hold();
+      await vi.advanceTimersByTimeAsync(0);
+      live?.hold();
+      live?.attach(video);
+      upstream.opened[0]?.onFrame();
+      await vi.advanceTimersByTimeAsync(2000);
+      const shown = still.picture;
+      const decodes = decode.mock.calls.length;
+      expect(toBlob).toHaveBeenCalledOnce();
+
+      upstream.opened[0]?.onEnd();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(toBlob).toHaveBeenCalledTimes(2);
+      expect(decode).toHaveBeenCalledTimes(decodes);
+      expect(still.picture).toBe(shown);
+    } finally {
+      toBlob.mockRestore();
+      store.close();
+    }
+  });
+
+  // A page that leaves closes its cameras before its tiles let go of them.
+  describe('once closed, with a tile still held', () => {
+    /** A store whose server answers when the test says so, whatever was aborted. */
+    const closing = async (
+      options: Parameters<typeof createCameras>[2] = {},
+    ) => {
+      const answers: (() => void)[] = [];
+      const visibility = fakeVisibility();
+      const camera = cameraOf('front', 'printer-1');
+      const rows = [camera, cameraOf('side', 'printer-1')];
+      const { client } = stubClient(rows);
+      const store = createCameras(
+        {
+          ...client,
+          transport: stubUrlBuilder(
+            undefined,
+            () =>
+              new Promise((resolve) => {
+                answers.push(() => {
+                  resolve(answered);
+                });
+              }),
+          ),
+        },
+        undefined,
+        { decode: () => Promise.resolve(), visibility, ...options },
+      );
+      await store.load();
+      const { still, live } = store.of(camera);
+      still.hold();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers).toHaveLength(1);
+
+      return { store, still, live, answers, visibility, rows };
+    };
+
+    /** Everything that could still start a read, and time for all of it. */
+    const quiet = async ({
+      still,
+      answers,
+      visibility,
+    }: Awaited<ReturnType<typeof closing>>): Promise<void> => {
+      await vi.advanceTimersByTimeAsync(60_000);
+      visibility.set(true);
+      visibility.set(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      for (const answer of answers) answer();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answers).toHaveLength(1);
+      expect(still.picture).toBeUndefined();
+      expect(still.status).toBe('waiting');
+    };
+
+    it('drops a refresh that waits for a read on its way', async () => {
+      const page = await closing();
+      const asked = page.still.refresh();
+
+      page.store.close();
+      page.answers[0]?.();
+      await asked;
+
+      await quiet(page);
+      expect(page.still.refreshing).toBe(false);
+    });
+
+    it('answers a refresh asked for later with nothing', async () => {
+      const page = await closing();
+      page.answers[0]?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.still.picture).toBeDefined();
+
+      page.store.close();
+      const asked = page.still.refresh();
+      await vi.advanceTimersByTimeAsync(0);
+      page.answers[1]?.();
+      await asked;
+
+      await quiet(page);
+    });
+
+    it('shows no picture that is answered later', async () => {
+      const page = await closing();
+
+      page.store.close();
+      page.answers[0]?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(page.still.picture).toBeUndefined();
+
+      await quiet(page);
+    });
+
+    it('shows no picture that is decoded later', async () => {
+      let ready: (() => void) | undefined;
+      const page = await closing({
+        decode: () =>
+          new Promise((resolve) => {
+            ready = resolve;
+          }),
+      });
+      page.answers[0]?.();
+      await vi.advanceTimersByTimeAsync(0);
+
+      page.store.close();
+      ready?.();
+
+      await quiet(page);
+    });
+
+    it('shows no frame of a live view that is encoded later', async () => {
+      const page = await closing();
+      let encoded: ((blob: Blob) => void) | undefined;
+      const before = page.still.keep(
+        new Promise((resolve) => {
+          encoded = resolve;
+        }),
+        Date.now(),
+      );
+
+      page.store.close();
+      encoded?.(new Blob(['live']));
+      await before;
+      await page.still.keep(new Blob(['live']), Date.now());
+
+      await quiet(page);
+    });
+
+    it('reads no camera a list names later', async () => {
+      const page = await closing();
+      const listed = page.store.load();
+      page.rows[0] = cameraOf('front', 'printer-2');
+
+      page.store.close();
+      await listed;
+      await page.store.load();
+      for (const row of page.rows) page.store.of(row).still.hold();
+
+      await quiet(page);
+    });
   });
 
   it('ends every view and read when its page leaves', async () => {
