@@ -55,7 +55,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.22.2 |
+| version | 0.23.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
@@ -101,7 +101,7 @@ An operator writes them under `config:` in the extension's entry of the configur
 | `github_releases` | bool | `true` | Offer the PrusaSlicer releases that GitHub publishes, read from its API every six hours. |
 | `github_token` | secret | none | A GitHub token for reading the releases, which raises the limit of 60 requests an hour. |
 | `manifest_url` | string | none | An https address or an absolute path of a manifest of builds you host. Empty offers none. |
-| `local_binaries` | list | `[]` | Absolute paths of PrusaSlicer executables already on this machine. |
+| `local_binaries` | list | `[]` | Absolute paths of more PrusaSlicer executables on this machine. One in the usual place is found without this. |
 | `stl_profiles` | object | `{}` | Saved STL profiles. Each key names a profile and each value is the text of a PrusaSlicer config export. |
 
 ## Routes {#routes}

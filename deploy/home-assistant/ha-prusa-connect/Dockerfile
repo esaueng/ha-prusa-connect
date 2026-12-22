@@ -4,9 +4,10 @@ FROM debian:trixie-slim@sha256:3a39a0592364683e6bab97937b72cad5a8fa6dcbbee90edb3
 # sends none of its own (adapters/camera/streamstill). The Server slicing
 # extension finds PrusaSlicer in /usr/bin and slices with it
 # (ADR-20261222-2a6). It runs from the command line only, so the fonts,
-# translations, icons and samples its window needs stay out of the image.
+# translations and samples its window needs stay out of the image. The icons
+# stay in: the install script of the icon theme needs its files.
 RUN printf 'path-exclude=%s\n' \
-        '/usr/share/fonts/*' '/usr/share/icons/*' '/usr/share/locale/*' \
+        '/usr/share/fonts/*' '/usr/share/locale/*' \
         '/usr/share/doc/*' '/usr/share/man/*' '/usr/share/opencascade/data/*' \
         '/usr/share/PrusaSlicer/localization/*' \
         > /etc/dpkg/dpkg.cfg.d/ha-prusa-connect \
