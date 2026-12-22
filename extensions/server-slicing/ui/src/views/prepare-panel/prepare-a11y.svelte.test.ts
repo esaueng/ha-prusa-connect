@@ -259,11 +259,12 @@ describe('the build plate on a phone', () => {
   const barsOnScreen = (): void => {
     const width = document.documentElement.clientWidth;
     const bars = ['plate-toolbar', 'plate-tools', 'plate-status'];
+    // The Preview has no tools.
     for (const control of bars.flatMap((part) => [
-      ...page
+      ...(page
         .getByTestId(part)
-        .element()
-        .querySelectorAll<HTMLElement>('button, input'),
+        .query()
+        ?.querySelectorAll<HTMLElement>('button, input') ?? []),
     ])) {
       const box = control.getBoundingClientRect();
       if (box.width === 0) continue;
@@ -280,6 +281,47 @@ describe('the build plate on a phone', () => {
     const tolerance = page.getByLabelText('STEP mesh (mm)', { exact: true });
     await expect.element(tolerance).toBeVisible();
     barsOnScreen();
+  });
+
+  it('draws no control of the top bar over another, and the name of the printer whole', async () => {
+    const name = 'CoreOne DEMO-01';
+    const remember = memory();
+    remember.write(PRINTER_KEY, charlie.id);
+    await page.viewport(390, 780);
+    await render(PreparePanel, {
+      props: {
+        api: { ...testPrepare, ownPresets: new OwnPresetServer() },
+        hasSlicer: true,
+        devices: [{ ...charlie, name }, henry, xl],
+        remember,
+        source: 'local:parts/bracket.stl',
+        t,
+      },
+    });
+    const bar = page.getByTestId('plate-toolbar');
+    const clear = (): void => {
+      barsOnScreen();
+      const boxes = [...bar.element().querySelectorAll('button')]
+        .map((button) => button.getBoundingClientRect())
+        .filter((box) => box.width > 0);
+      for (const [at, a] of boxes.entries())
+        for (const b of boxes.slice(at + 1))
+          expect(
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1,
+          ).toBe(false);
+      const label = bar.getByText(name, { exact: true }).element();
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    };
+    await expect
+      .element(page.getByTestId('plate-status'))
+      .toMatchTextContent('1 part');
+    clear();
+    await sliceOnly();
+    await expect
+      .element(page.getByRole('radio', { name: 'Preview' }))
+      .toBeChecked();
+    clear();
   });
 
   for (const width of [390, 760])

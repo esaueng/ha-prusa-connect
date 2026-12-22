@@ -24,11 +24,14 @@
   let {
     printers,
     chosen,
+    narrow = false,
     t,
     onChoose,
   }: {
     printers: readonly PrinterChoice[];
     chosen: string | undefined;
+    /** The plate is as narrow as a phone's, so the button fills its row. */
+    narrow?: boolean;
     t: Translate;
     onChoose: (id: string) => void;
   } = $props();
@@ -63,7 +66,10 @@
         {...props}
         variant="ghost"
         size="md"
-        class="min-w-0"
+        class={[
+          'min-w-0 shrink!',
+          narrow && 'flex-1 basis-60 justify-end! px-2!',
+        ]}
         data-part="printer-picker"
       >
         <span class="sr-only">{t('slicer.plate.printer')}</span>

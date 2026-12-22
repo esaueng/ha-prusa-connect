@@ -172,10 +172,12 @@
     </ToggleGroup>
   {/if}
 
+  <!-- A narrow plate gives the printer and the settings a row of their own, in
+       both views, so the printer keeps its name. -->
   <div
     class={[
       'ms-auto flex min-w-0 items-center justify-end gap-1',
-      narrow && 'flex-1 basis-64',
+      narrow && 'flex-1 basis-96 flex-wrap',
     ]}
   >
     {@render trailing?.()}
