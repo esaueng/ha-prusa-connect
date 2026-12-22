@@ -390,6 +390,57 @@ func TestTheCameraRelayArmsAWriteDeadlinePerFrame(t *testing.T) {
 		"the write deadline was not armed once per frame")
 }
 
+// A camera that has gone quiet holds the read of its stream. A viewer that
+// leaves meanwhile ends that stream, because a camera that serves one viewer
+// refuses the next until it does.
+func TestAViewerThatLeavesAQuietCameraEndsItsStream(t *testing.T) {
+	t.Parallel()
+
+	reader, writer := io.Pipe()
+	body := &signalCloser{ReadCloser: reader, closed: make(chan struct{})}
+	fleet := &stubCameras{view: CameraStream{
+		Body:      body,
+		MediaType: "multipart/x-mixed-replace; boundary=frame",
+	}}
+
+	listener := httptest.NewServer(serverWithCameras(t, fleet).Handler())
+	t.Cleanup(listener.Close)
+	t.Cleanup(func() { _ = writer.Close() })
+
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listener.URL+camerasPath+"/front/stream", nil)
+	require.NoError(t, err)
+
+	answer, err := listener.Client().Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = answer.Body.Close() }()
+
+	leave()
+
+	select {
+	case <-body.closed:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "the camera's stream is still open after its viewer left")
+	}
+}
+
+// signalCloser tells a test when the transport closed the driver's stream.
+type signalCloser struct {
+	io.ReadCloser
+
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *signalCloser) Close() error {
+	c.once.Do(func() { close(c.closed) })
+
+	return c.ReadCloser.Close()
+}
+
 // countArmed is how many real deadlines were set, the zero time left out.
 func countArmed(set []time.Time) int {
 	armed := 0
