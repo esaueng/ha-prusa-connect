@@ -562,9 +562,11 @@ a STEP file.
 
 A file over its limit, or one that takes longer than 15 seconds, shows no
 picture. The server keeps each answer until the file changes. The wait for
-another STEP file and for the first compile is not part of the 15 seconds. A
-call ends after 21 seconds in any case, also when the storage does not answer,
-and the server then asks again the next time.
+another STEP file and for the first compile is not part of the 15 seconds.
+
+A call ends after 21 seconds, also when the storage does not answer, and the
+server then asks again the next time. Only a first compile goes on for longer,
+because its result serves the next STEP file.
 
 An STL and an OBJ name no unit. The size takes them to be in millimetres, with
 the height along Z, as PrusaSlicer does. Many programs write an OBJ with the
