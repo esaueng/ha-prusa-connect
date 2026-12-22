@@ -37,10 +37,10 @@ const (
 	// there is no frame yet instead of timing out. The take goes on and
 	// answers the next caller.
 	Wait = 8 * time.Second
-	// Stale is how old the last image may be and still answer a caller who
-	// stops waiting for a slow take. A camera that needs longer than Wait to
-	// give a frame then still has pictures, each a take behind, with the time
-	// it was taken.
+	// Stale is how old the last image may be and still answer after a failed
+	// take, or a caller who stops waiting for a slow one. A camera that needs
+	// longer than Wait to give a frame, or that misses one take, then still
+	// has pictures, with the time each was taken.
 	Stale = time.Minute
 	// margin is how long before its own deadline a caller stops waiting.
 	margin = time.Second
@@ -105,10 +105,11 @@ func New(stream Stream) (*Stills, error) {
 }
 
 // Snapshot is the newest image, taken now when the last take is older than
-// Fresh. A failed take answers ErrTake, which is a cameraapi.ErrNoFrame, until
-// it too is older than Fresh. A caller stops waiting after Wait, shortly before
-// its ctx would end, or when it ends, and hears that there is no frame yet; the
-// take goes on for the next caller, within Timeout.
+// Fresh. A failed take is kept as long: it answers the last image while that is
+// younger than Stale, and otherwise ErrTake, which is a cameraapi.ErrNoFrame. A
+// caller stops waiting after Wait, shortly before its ctx would end, or when it
+// ends, and gets the last image or hears that there is no frame yet; the take
+// goes on for the next caller, within Timeout.
 func (s *Stills) Snapshot(ctx context.Context) (cameraapi.Snapshot, error) {
 	s.mu.Lock()
 
@@ -116,7 +117,7 @@ func (s *Stills) Snapshot(ctx context.Context) (cameraapi.Snapshot, error) {
 		last := s.last
 		s.mu.Unlock()
 
-		return last.shot, last.err
+		return s.answer(last)
 	}
 
 	if s.current == nil {
@@ -137,16 +138,25 @@ func (s *Stills) Snapshot(ctx context.Context) (cameraapi.Snapshot, error) {
 
 	select {
 	case <-current.done:
-		return current.shot, current.err
+		return s.answer(current)
 	case <-timer.C:
-		return s.meanwhile(errors.New("the frame is still being taken"))
+		return s.meanwhile(fmt.Errorf("%w: the frame is still being taken", cameraapi.ErrNoFrame))
 	case <-ctx.Done():
-		return s.meanwhile(ctx.Err())
+		return s.meanwhile(fmt.Errorf("%w: %w", cameraapi.ErrNoFrame, ctx.Err()))
 	}
 }
 
-// meanwhile answers a caller who stops waiting for a take: the last image
-// when it is younger than Stale, and otherwise no frame.
+// answer is what a finished take answers.
+func (s *Stills) answer(done *flight) (cameraapi.Snapshot, error) {
+	if done.err != nil {
+		return s.meanwhile(done.err)
+	}
+
+	return done.shot, nil
+}
+
+// meanwhile answers a caller no new image reached: the last image when it is
+// younger than Stale, and otherwise why.
 func (s *Stills) meanwhile(why error) (cameraapi.Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -155,7 +165,7 @@ func (s *Stills) meanwhile(why error) (cameraapi.Snapshot, error) {
 		return s.good, nil
 	}
 
-	return cameraapi.Snapshot{}, fmt.Errorf("%w: %w", cameraapi.ErrNoFrame, why)
+	return cameraapi.Snapshot{}, why
 }
 
 // take runs one take and publishes its result.

@@ -212,6 +212,41 @@ func TestATakeAnswersUntilItIsStale(t *testing.T) {
 	}
 }
 
+// A take that fails does not take the picture away: the last image answers, with
+// the time it was taken, until it is older than Stale.
+func TestAFailedTakeAnswersTheLastImage(t *testing.T) {
+	fail := false
+	now := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	stills := fakeStills(h264(), &now, func(context.Context, string, []string, io.Reader, int) ([]byte, error) {
+		if fail {
+			return nil, errors.New("no key frame")
+		}
+
+		return frame, nil
+	})
+
+	first, err := stills.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now, fail = now.Add(Fresh), true
+
+	// The first call takes and fails, and the second is answered within Fresh.
+	for range 2 {
+		shot, failed := stills.Snapshot(t.Context())
+		if failed != nil || !slices.Equal(shot.Bytes, frame) || !shot.Taken.Equal(first.Taken) {
+			t.Fatalf("Snapshot after a failed take = %v at %v, %v; want the last image", shot.Bytes, shot.Taken, failed)
+		}
+	}
+
+	now = first.Taken.Add(Stale)
+
+	if _, err = stills.Snapshot(t.Context()); !errors.Is(err, ErrTake) {
+		t.Fatalf("Snapshot after Stale = %v; want the failure", err)
+	}
+}
+
 // Callers during a take share it, and one whose request ends stops waiting.
 func TestCallersShareOneTakeAndMayLeave(t *testing.T) {
 	var takes atomic.Int32
