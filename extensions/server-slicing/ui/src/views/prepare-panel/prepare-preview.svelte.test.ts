@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
+import { sliceOnly } from '../../test/workspace';
 import { fixtureSource } from '../../preview/fixtures';
 import { fixtureJob } from '../../preview/preview-fixtures';
 import type { PrepareApi } from './prepare-api';
@@ -41,13 +42,6 @@ const workspace = (more: Partial<PrepareApi> = {}) => {
 
 const mode = (name: string) => page.getByRole('radio', { name });
 const status = () => page.getByTestId('plate-status');
-
-const sliceOnly = async (): Promise<void> => {
-  await page
-    .getByRole('button', { name: 'More ways to finish the plate' })
-    .click();
-  await page.getByRole('menuitem', { name: 'Slice only' }).click();
-};
 
 describe('the workspace’s Preview', () => {
   it('opens once the plate is sliced, with the slice’s figures in the status line', async () => {

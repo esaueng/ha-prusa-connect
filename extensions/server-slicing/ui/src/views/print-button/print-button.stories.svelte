@@ -17,7 +17,6 @@
       canSave: true,
       t,
       onPrint: none,
-      onSliceOnly: none,
       onDownload: none,
       onSaveStl: none,
     },
@@ -29,6 +28,7 @@
   name="Slicing on its own"
   args={{ autoSlice: true, onAutoSlice: none }}
 />
+<Story name="Not sliced yet" args={{ primary: false }} />
 <Story name="Print with the time" args={{ estimate: 12_300 }} />
 <Story name="Slicing" args={{ step: 'slicing' }} />
 <Story name="Sending" args={{ step: 'sending', estimate: 12_300 }} />

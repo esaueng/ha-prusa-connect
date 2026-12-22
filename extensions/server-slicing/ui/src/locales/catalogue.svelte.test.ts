@@ -46,7 +46,7 @@ const keysInUse = (): Map<string, string> => {
 
 it('reads the source files', () => {
   expect(Object.keys(sources).length).toBeGreaterThan(20);
-  expect(keysInUse().get('slicer.plate.undo')).toMatch(
+  expect(keysInUse().get('slicer.plate.add')).toMatch(
     /plate-toolbar\.svelte$/u,
   );
 });

@@ -45,6 +45,7 @@ import {
   presetOperations,
   XL,
 } from '../../test/presets';
+import { openSettings, sliceOnly } from '../../test/workspace';
 import { readMeshFile } from './mesh-import';
 import PreparePanel from './prepare-panel.svelte';
 
@@ -77,19 +78,6 @@ const props = (api: PrepareApi, more: Record<string, unknown> = {}) => ({
 });
 
 const status = () => page.getByTestId('plate-status');
-
-/** Slices without printing, from the menu beside Print. */
-const sliceOnly = async (): Promise<void> => {
-  await page
-    .getByRole('button', { name: 'More ways to finish the plate' })
-    .click();
-  await page.getByRole('menuitem', { name: 'Slice only' }).click();
-};
-
-const openSettings = async (): Promise<void> => {
-  await page.getByTestId('settings-toggle').click();
-  await expect.element(page.getByTestId('settings-drawer')).toBeVisible();
-};
 
 const pickPrint = async (name: string): Promise<void> => {
   await page.getByRole('combobox', { name: 'Print preset' }).click();
@@ -439,13 +427,14 @@ describe('the build-plate workspace', () => {
     await expect.element(status()).toMatchTextContent('1 part');
   });
 
-  it('scales the selected part from the toolbar and blocks a part grown past the volume', async () => {
+  it('scales the selected part by a typed percent and blocks a part grown past the volume', async () => {
     const api = recording();
     await page.viewport(1440, 900);
     await render(PreparePanel, { props: props(api) });
     await expect.element(status()).toMatchTextContent('1 part');
     const print = page.getByRole('button', { name: 'Print', exact: true });
-    const scale = page.getByLabelText('Scale (%)');
+    await page.getByRole('radio', { name: 'Scale' }).click();
+    const scale = page.getByLabelText('Scale Z (%)');
     await expect.element(scale).toHaveValue(100);
 
     // The box is 30 mm tall and the bed 270 mm, so ten times is too tall.
@@ -478,14 +467,11 @@ describe('the build-plate workspace', () => {
     await render(PreparePanel, { props: props(api, { remember }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('settings-toggle').click();
+    await openSettings();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
     await page.getByRole('button', { name: 'One wall more' }).click();
 
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
       support_material: '1',
@@ -507,7 +493,7 @@ describe('the build-plate workspace', () => {
 
     await page.getByTestId('printer-picker').click();
     await page.getByRole('menuitemradio', { name: /Charlie/u }).click();
-    await page.getByTestId('settings-toggle').click();
+    await openSettings();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
     await page.getByRole('button', { name: 'One wall more' }).click();
     await expect
@@ -527,10 +513,7 @@ describe('the build-plate workspace', () => {
       props: props(api, { remember: again.remembered }),
     });
     await expect.element(status()).toMatchTextContent('Charlie');
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
       support_material: '1',
@@ -556,10 +539,7 @@ describe('the build-plate workspace', () => {
 
     release();
     await expect.element(status()).toMatchTextContent('Charlie');
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
       perimeters: '5',
@@ -585,7 +565,7 @@ describe('the build-plate workspace', () => {
     await render(PreparePanel, { props: props(api, { remember: remembered }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('settings-toggle').click();
+    await openSettings();
     await page.getByRole('radio', { name: 'Everywhere' }).click();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(core.writes).toEqual([]);
@@ -598,10 +578,7 @@ describe('the build-plate workspace', () => {
             .changes,
       )
       .toEqual({ support_material: '1', perimeters: '5' });
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({
       support_material: '1',
@@ -628,9 +605,12 @@ describe('the build-plate workspace', () => {
       .getByRole('button', { name: 'More ways to finish the plate' })
       .click();
     await expect
-      .element(page.getByRole('menuitem', { name: 'Slice only' }))
+      .element(page.getByRole('menuitem', { name: 'Download G-code' }))
       .toHaveAttribute('aria-disabled', 'true');
     await userEvent.keyboard('{Escape}');
+    await expect
+      .element(page.getByRole('button', { name: 'Slice', exact: true }))
+      .toBeDisabled();
 
     release();
     await expect.element(status()).toMatchTextContent('Xavier');
@@ -674,7 +654,7 @@ describe('the build-plate workspace', () => {
     await render(PreparePanel, { props: props(api, { remember: remembered }) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    await page.getByTestId('settings-toggle').click();
+    await openSettings();
     await expect
       .element(page.getByTestId('settings-drawer'))
       .toMatchTextContent('1 setting changed');
@@ -690,10 +670,7 @@ describe('the build-plate workspace', () => {
         filament: undefined,
         changes: {},
       });
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].overrides).toEqual({});
   });
@@ -867,10 +844,7 @@ describe('what the review found', () => {
     await expect
       .element(status())
       .toMatchTextContent('Xavier · bed 360 × 360 mm');
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     expect(api.submit.mock.calls[0]?.[0].presets).toEqual({
       printer: XL,
@@ -1275,28 +1249,26 @@ describe('what the second re-check found', () => {
 });
 
 describe('the objects of the plate', () => {
-  it('lists the objects beside a wide plate, and slices each with its own settings', async () => {
+  it('lists the objects once asked for, and slices each with its own settings', async () => {
     const api = recording();
     await page.viewport(1440, 900);
     await render(PreparePanel, { props: props(api) });
     await expect.element(status()).toMatchTextContent('1 part');
 
-    const toggle = page.getByTestId('objects-toggle');
-    await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+    await page.getByTestId('objects-toggle').click();
     const list = page.getByTestId('object-list');
     await list.getByTestId('object-select').first().click();
     await page.getByTestId('add-setting').click();
     await page.getByRole('option', { name: 'Infill', exact: true }).click();
-    const infill = page.getByLabelText('Infill', { exact: true });
+    const infill = page
+      .getByRole('complementary', { name: 'Objects' })
+      .getByLabelText('Infill', { exact: true });
     await infill.fill('35');
     infill.element().dispatchEvent(new Event('change', { bubbles: true }));
     await page.getByTestId('add-modifier').click();
     await page.getByRole('menuitem', { name: 'Box' }).nth(2).click();
 
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     const [storage, name, body] = api.save.mock.calls[0] ?? [];
     expect(storage).toBe('local');
@@ -1316,18 +1288,23 @@ describe('the objects of the plate', () => {
       .not.toBeInTheDocument();
   });
 
-  it('keeps the list closed beside a narrow plate until it is asked for', async () => {
+  it('counts the objects on the button that opens and closes their list', async () => {
     await page.viewport(700, 900);
     await render(PreparePanel, { props: props(recording()) });
     await expect.element(status()).toMatchTextContent('1 part');
     const toggle = page.getByTestId('objects-toggle');
     await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(toggle).toHaveTextContent('Objects 1');
     await expect
       .element(page.getByTestId('object-list'))
       .not.toBeInTheDocument();
     await toggle.click();
     await expect.element(page.getByTestId('object-list')).toBeVisible();
     await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+    await toggle.click();
+    await expect
+      .element(page.getByTestId('object-list'))
+      .not.toBeInTheDocument();
   });
 });
 

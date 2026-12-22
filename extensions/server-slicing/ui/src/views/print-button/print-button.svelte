@@ -1,18 +1,12 @@
 <!--
   The button that finishes the plate. It prints on an idle printer, or adds
   the plate to the queue of a busy one, and shows the print time once the
-  plate as it is now has been sliced. Its menu slices without printing,
-  downloads the G-code or saves the placed STL.
+  plate as it is now has been sliced. Until then Slice, which stands before
+  it, is the `primary` one. Its menu downloads the G-code, saves the placed
+  STL and has the plate sliced on its own.
 -->
 <script lang="ts">
-  import {
-    ChevronDown,
-    Download,
-    Layers,
-    ListPlus,
-    Play,
-    Save,
-  } from '@lucide/svelte';
+  import { ChevronDown, Download, ListPlus, Play, Save } from '@lucide/svelte';
   import { formatDuration } from '@prusa/connect-ui/i18n';
   import {
     Button,
@@ -33,6 +27,7 @@
     decision,
     estimate,
     step,
+    primary = true,
     canSlice,
     canSave,
     autoSlice = false,
@@ -40,7 +35,6 @@
     t,
     onCheckQueue,
     onPrint,
-    onSliceOnly,
     onDownload,
     onSaveStl,
     onAutoSlice,
@@ -48,7 +42,10 @@
     decision: PrintDecision;
     /** The print time of the plate as it is, in seconds, from a finished slice. */
     estimate: number | undefined;
+    /** What the print is waiting for, or idle while none was asked for. */
     step: FlowStep;
+    /** Print is the next thing to do: the plate is sliced. */
+    primary?: boolean;
     /** The plate can be sliced, whatever the printer is doing. */
     canSlice: boolean;
     /** The plate can be saved as an STL. */
@@ -60,7 +57,6 @@
     t: Translate;
     onCheckQueue?: ((signal: AbortSignal) => void) | undefined;
     onPrint: () => void;
-    onSliceOnly: () => void;
     onDownload: () => void;
     onSaveStl: () => void;
     onAutoSlice?: ((on: boolean) => void) | undefined;
@@ -76,6 +72,10 @@
   });
 
   const busy = $derived(step !== 'idle');
+  // A button that is off is not the next thing to do.
+  const variant = $derived(
+    primary && (busy || decision.block === undefined) ? 'default' : 'secondary',
+  );
   // Without the Print queue module there is no queue to add to, so the button
   // says what the plate waits for: to print.
   const queues = $derived(
@@ -95,9 +95,11 @@
   data-part="print-button"
 >
   <!-- Print and its menu stay together. -->
-  <div class="flex items-stretch gap-px">
+  <div class="flex flex-1 items-stretch gap-px">
     <Button
       size="field"
+      class="flex-1"
+      {variant}
       pending={busy}
       disabled={decision.block !== undefined}
       aria-describedby={decision.block === undefined ? undefined : describedBy}
@@ -122,14 +124,12 @@
           <Button
             {...props}
             size="icon-lg"
+            {variant}
             label={t('slicer.plate.printOptions')}><ChevronDown /></Button
           >
         {/snippet}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!canSlice || busy} onSelect={onSliceOnly}>
-          <Layers />{t('slicer.plate.sliceOnly')}
-        </DropdownMenuItem>
         <DropdownMenuItem disabled={!canSlice || busy} onSelect={onDownload}>
           <Download />{t('slicer.plate.downloadGcode')}
         </DropdownMenuItem>

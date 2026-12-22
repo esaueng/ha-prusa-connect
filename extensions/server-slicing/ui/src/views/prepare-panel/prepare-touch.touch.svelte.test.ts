@@ -80,6 +80,7 @@ describe('the plate under a finger', () => {
     await open();
     const { part, empty } = places();
     await tap(part);
+    await page.getByRole('button', { name: 'Position (mm)' }).click();
     await expect.element(page.getByLabelText('Position X (mm)')).toBeVisible();
     const x = valueOf('Position X (mm)');
     const before = await picture();
@@ -109,6 +110,7 @@ describe('the plate under a finger', () => {
     await open();
     const { part, empty } = places();
     await tap(part);
+    await page.getByRole('button', { name: 'Position (mm)' }).click();
     await expect.element(page.getByLabelText('Position X (mm)')).toBeVisible();
     const x = valueOf('Position X (mm)');
     // Unselected, the part shows no handles, and a finger on it takes it.

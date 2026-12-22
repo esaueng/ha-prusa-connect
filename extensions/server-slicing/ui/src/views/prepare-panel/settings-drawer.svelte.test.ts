@@ -7,6 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import { t } from '../../test/fakes';
 import { StateBackend } from '../../test/module-state';
 import { CORE_ONE, OwnPresetServer, refusalOf } from '../../test/presets';
+import { sliceOnly } from '../../test/workspace';
 import { readChoices, choicesKey } from '../../plate/print-settings';
 import {
   movedId,
@@ -53,13 +54,6 @@ const props = (api: PrepareApi, more: Record<string, unknown> = {}) => ({
 
 const drawer = () => page.getByTestId('settings-drawer');
 const status = () => page.getByTestId('plate-status');
-
-const sliceOnly = async (): Promise<void> => {
-  await page
-    .getByRole('button', { name: 'More ways to finish the plate' })
-    .click();
-  await page.getByRole('menuitem', { name: 'Slice only' }).click();
-};
 
 /** The field of one setting, once the drawer draws it. */
 const field = async (key: string) => {
@@ -214,21 +208,18 @@ describe('the settings drawer', () => {
     expect(remember.read(OLD_INDEX_KEY)).toBe('[]');
   });
 
-  it('stays closed in Simple mode until opened, and keeps the mode chosen', async () => {
+  it('stands open beside a wide plate until it is closed, and keeps that and the mode chosen', async () => {
     const remember = memory();
     await page.viewport(1440, 900);
     const shown = await render(PreparePanel, {
       props: props(recording(), { remember }),
     });
     await expect.element(status()).toMatchTextContent('1 part');
-    await expect.element(drawer()).not.toBeInTheDocument();
+    await expect.element(drawer()).toHaveAttribute('data-mode', 'simple');
     const toggle = page.getByTestId('settings-toggle');
-    await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
     // The toggle names the layer, the material and the infill.
     await expect.element(toggle).toMatchTextContent('0.2 mm · PLA · 15 %');
-
-    await toggle.click();
-    await expect.element(drawer()).toHaveAttribute('data-mode', 'simple');
     await expect
       .element(page.getByRole('radio', { name: 'Everywhere' }))
       .toBeVisible();
@@ -237,14 +228,33 @@ describe('the settings drawer', () => {
     await expect
       .element(page.getByRole('button', { name: 'Layers and perimeters' }))
       .toBeVisible();
-    await shown.unmount();
-
-    // The drawer opens again in Advanced, without a press.
-    await render(PreparePanel, { props: props(recording(), { remember }) });
-    await expect.element(drawer()).toHaveAttribute('data-mode', 'advanced');
     await page.getByRole('button', { name: 'Close the settings' }).click();
     await expect.element(drawer()).not.toBeInTheDocument();
     expect(remember.read('plate.drawer')).toBe('closed');
+    await shown.unmount();
+
+    // The next visit starts as this one was left.
+    await render(PreparePanel, { props: props(recording(), { remember }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect.element(drawer()).not.toBeInTheDocument();
+    await toggle.click();
+    await expect.element(drawer()).toHaveAttribute('data-mode', 'advanced');
+    expect(remember.read('plate.drawer')).toBe('open');
+  });
+
+  it('opens over a narrow plate only when asked, whatever a wide one was left as', async () => {
+    const remember = memory();
+    remember.write('plate.drawer', 'open');
+    await page.viewport(700, 900);
+    await render(PreparePanel, { props: props(recording(), { remember }) });
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect.element(drawer()).not.toBeInTheDocument();
+    await page.getByTestId('settings-toggle').click();
+    await expect.element(drawer()).toBeVisible();
+    await page.getByRole('button', { name: 'Close the settings' }).click();
+    await expect.element(drawer()).not.toBeInTheDocument();
+    // How a wide plate opens is not changed by it.
+    expect(remember.read('plate.drawer')).toBe('open');
   });
 
   it('finds a setting of either preset, in any mode, by its words', async () => {

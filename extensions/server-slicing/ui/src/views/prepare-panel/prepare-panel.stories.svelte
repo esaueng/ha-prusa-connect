@@ -127,16 +127,9 @@
     canvasElement: HTMLElement;
   }) => {
     const screen = within(canvasElement);
-    const print = await screen.findByRole('button', { name: 'Print' });
-    await waitFor(() => expect(print).toBeEnabled());
-    await userEvent.click(
-      screen.getByRole('button', { name: 'More ways to finish the plate' }),
-    );
-    await userEvent.click(
-      await within(document.body).findByRole('menuitem', {
-        name: 'Slice only',
-      }),
-    );
+    const slice = await screen.findByRole('button', { name: 'Slice' });
+    await waitFor(() => expect(slice).toBeEnabled());
+    await userEvent.click(slice);
     await screen.findByRole('region', { name: 'Sliced G-code' });
   };
 
@@ -172,7 +165,7 @@
         );
     };
 
-  /** Picks a tool of the top bar on a model from Storage. */
+  /** Picks a tool of the plate on a model from Storage. */
   const openTool =
     (name: string) =>
     async ({ canvasElement }: { canvasElement: HTMLElement }) => {

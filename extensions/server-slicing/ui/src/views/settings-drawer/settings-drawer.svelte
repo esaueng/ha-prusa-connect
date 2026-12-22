@@ -94,7 +94,7 @@
 
 <aside
   {id}
-  class="drawer absolute inset-y-0 end-0 z-10 grid min-h-0 w-96 max-w-full border-s border-border bg-card @4xl/plate:static"
+  class="drawer absolute inset-y-0 end-0 z-10 grid min-h-0 w-116 max-w-full shrink-0 border-s border-border bg-card @4xl/plate:static"
   aria-label={t('slicer.settings.title')}
   data-part="settings-drawer"
   data-mode={shown}

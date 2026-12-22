@@ -9,6 +9,7 @@ import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
+import { sliceOnly } from '../../test/workspace';
 import { makeSTL } from './model';
 import type { PrepareApi } from './prepare-api';
 import { charlie, henry, memory, testPrepare, xl } from './prepare-fixtures';
@@ -148,14 +149,12 @@ describe('cut, split and mirror on the plate', () => {
 
   it('mirrors the part and slices it with the mirror in its placement', async () => {
     const api = await open();
+    await page.getByRole('radio', { name: 'Scale' }).click();
     await page.getByRole('button', { name: 'Mirror along X' }).click();
     await expect
       .element(page.getByRole('button', { name: 'Undo' }))
       .toBeEnabled();
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.save.mock.calls.length).toBe(1);
     const body = api.save.mock.calls[0]?.[2];
     if (!body) throw new Error('No project was saved');

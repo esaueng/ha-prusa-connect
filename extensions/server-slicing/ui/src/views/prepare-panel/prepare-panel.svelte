@@ -1,11 +1,12 @@
 <!--
-  The build-plate workspace the Slicing page opens on: one row of tools over a
-  3D view of the chosen printer's bed, and a status line under it. Parts are
-  added from files or from Storage, placed, laid flat and arranged, then
-  sliced on this server and sent to the printer.
+  The build-plate workspace the Slicing page opens on: one row over it for the
+  view, the models and the printer, the tools beside a 3D view of the chosen
+  printer's bed, the print settings at its end, and a bar under it that slices
+  and prints. Parts are added from files or from Storage, placed, laid flat
+  and arranged, then sliced on this server and sent to the printer.
 -->
 <script lang="ts">
-  import { FileUp, PanelLeft, TriangleAlert, X } from '@lucide/svelte';
+  import { FileUp, ListTree, TriangleAlert, X } from '@lucide/svelte';
   import {
     describeFault,
     type FaultText,
@@ -104,6 +105,7 @@
   import { PaintPanel } from '../paint-panel';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
+  import { PlateTools } from '../plate-tools';
   import { PrintButton } from '../print-button';
   import { PresetActions } from '../preset-actions';
   import { NO_SLICER, PresetPickers } from '../preset-pickers';
@@ -112,6 +114,7 @@
   import { SimpleSettings } from '../simple-settings';
   import { PreviewStats } from '../preview-stats';
   import { PrinterPicker } from '../printer-picker';
+  import { SliceButton } from '../slice-button';
   import { SlicePreview } from '../slice-preview';
   import { SliceProgress } from '../slice-progress';
   import { CutPanel } from '../cut-panel';
@@ -182,13 +185,14 @@
    * choice, so the width is read here.
    */
   let narrow = $state(false);
+  /** The settings stand beside the plate, rather than over it. */
+  let wide = $state(false);
   /** The settings drawer was opened by its toggle, so it takes the focus. */
   let drawerFocus = $state(false);
-  /**
-   * The object list beside the plate. It opens on a wide workspace and stays
-   * closed on a narrow one, where it would cover the plate, until asked for.
-   */
-  let objectsOpen = $state(false);
+  /** The settings are open over a plate too narrow to stand beside. */
+  let drawerOver = $state(false);
+  /** The object list is open over a plate too narrow to stand beside. */
+  let objectsOver = $state(false);
   /** The fields of the transform panel, which a narrow plate opens on asking. */
   let transformOpen = $state(false);
   /** The plate the job on show in Preview was sliced from, by its signature. */
@@ -347,12 +351,24 @@
   const mode = $derived(
     MODES.find((one) => one === remember.read(MODE_KEY)) ?? 'simple',
   );
-  // The drawer is closed in Simple mode and open in the others, until the
-  // person opens or closes it.
+  // Beside the plate the settings are open until the person closes them, and
+  // the page remembers that. Over a narrow plate they open only when asked.
   const drawerOpen = $derived(
-    (remember.read(DRAWER_KEY) ?? (mode === 'simple' ? 'closed' : 'open')) ===
-      'open',
+    wide ? remember.read(DRAWER_KEY) !== 'closed' : drawerOver,
   );
+  const openDrawer = (open: boolean): void => {
+    if (wide) remember.write(DRAWER_KEY, open ? 'open' : 'closed');
+    else drawerOver = open;
+  };
+  // The object list is closed until it is asked for, and kept the same way.
+  const OBJECTS_KEY = 'plate.objects';
+  const objectsOpen = $derived(
+    wide ? remember.read(OBJECTS_KEY) === 'open' : objectsOver,
+  );
+  const openObjects = (open: boolean): void => {
+    if (wide) remember.write(OBJECTS_KEY, open ? 'open' : 'closed');
+    else objectsOver = open;
+  };
   // The volume the parts must stand in: the printer's, placed where the
   // printer preset's bed starts, and no larger than the preset's bed, which
   // is what the slicer checks against.
@@ -1006,6 +1022,12 @@
     else plateArea?.focus();
   };
 
+  /** Looks straight down at the bed, or from an angle. */
+  const look = (down: boolean): void => {
+    top = down;
+    scene?.view(down);
+  };
+
   const browse = (): void => {
     document.getElementById(`${id}-model`)?.click();
   };
@@ -1301,7 +1323,7 @@
   });
 
   /**
-   * The one object the transform tools change: the object being edited while
+   * The one object the tools change: the object being edited while
    * it alone is selected, no modifier of it is, and the view shows it.
    */
   const transformed = $derived.by(() => {
@@ -1315,6 +1337,18 @@
       ? plate.mode
       : undefined,
   );
+
+  /** The tool whose values stand beside the tools, when it has any to show. */
+  const toolShown = $derived.by(() => {
+    const { mode } = plate;
+    if (view !== 'prepare' || plate.parts.length === 0) return undefined;
+    if (mode === 'measure' || mode === 'paint') return mode;
+    if (mode === 'layflat') return undefined;
+    // One scale is typed for several selected objects at once.
+    if (mode === 'scale' && !plate.modifier && plate.selected.length > 1)
+      return mode;
+    return transformed ? mode : undefined;
+  });
 
   $effect(() => {
     const part = transformed;
@@ -1350,14 +1384,20 @@
     scene?.brush({ kind: brush.cursor, radius: brush.radius });
   });
 
-  // A plate under 40 rem, a phone's width, gets the compact tools.
+  // A plate under 40 rem, a phone's width, gets the compact tools. From 56
+  // rem on, the container size the layout switches at (@4xl), the settings
+  // stand beside it.
   $effect(() => {
     if (!root) return;
     const element = root;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const observer = new ResizeObserver(() => {
+    const measured = (): void => {
       narrow = element.clientWidth < 40 * rem;
-    });
+      wide = element.clientWidth >= 56 * rem;
+    };
+    // Read before the first picture, so nothing opens or moves after it.
+    measured();
+    const observer = new ResizeObserver(measured);
     observer.observe(element);
     return () => {
       observer.disconnect();
@@ -1366,7 +1406,7 @@
 
   /** Closes the settings drawer and gives the focus back to its toggle. */
   const closeDrawer = (): void => {
-    remember.write(DRAWER_KEY, 'closed');
+    openDrawer(false);
     drawerFocus = false;
     const toggle = root?.querySelector('[data-part="settings-toggle"]');
     if (toggle instanceof HTMLElement) toggle.focus();
@@ -1385,11 +1425,9 @@
     const { signal } = controller;
     void presetStore.load(signal);
     void own.load(signal, presetChoiceKeys());
-    // The list opens where it leaves the plate room: the workspace is at
-    // least as wide as the container size its layout switches at (@4xl).
+    // A phone's plate stays in view until a tool's values are asked for.
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    objectsOpen = (root?.clientWidth ?? 0) >= 56 * rem;
-    transformOpen = objectsOpen;
+    transformOpen = (root?.clientWidth ?? 0) >= 40 * rem;
     const from = source;
     void api
       .destinations(signal)
@@ -1449,36 +1487,16 @@
 >
   <PlateToolbar
     {plate}
-    {brush}
     {top}
     adding={loading}
     {links}
     {t}
     onAdd={browse}
-    onView={(next: boolean) => {
-      top = next;
-      scene?.view(next);
-    }}
-    onArrange={arrangeParts}
-    onCopy={copy}
-    onSplit={split}
+    onView={look}
     editing={view === 'prepare'}
     {narrow}
   >
     {#snippet leading()}
-      {#if view === 'prepare'}
-        <Button
-          variant="ghost"
-          size="icon-md"
-          label={t('slicer.objects.toggle')}
-          aria-expanded={objectsOpen}
-          aria-controls="{id}-objects"
-          data-part="objects-toggle"
-          onclick={() => {
-            objectsOpen = !objectsOpen;
-          }}><PanelLeft /></Button
-        >
-      {/if}
       <WorkspaceMode
         {view}
         available={flow.latest !== undefined}
@@ -1489,6 +1507,27 @@
           else view = 'prepare';
         }}
       />
+      {#if view === 'prepare'}
+        <Button
+          variant="ghost"
+          size="md"
+          class={{ 'px-2.5!': narrow }}
+          aria-expanded={objectsOpen}
+          aria-controls="{id}-objects"
+          data-part="objects-toggle"
+          onclick={() => {
+            openObjects(!objectsOpen);
+          }}
+        >
+          <ListTree aria-hidden="true" />
+          <span class="@max-4xl/plate:sr-only"
+            >{t('slicer.objects.toggle')}</span
+          >
+          {#if plate.parts.length > 0}
+            <span class="font-mono text-xs">{plate.parts.length}</span>
+          {/if}
+        </Button>
+      {/if}
     {/snippet}
     {#snippet trailing()}
       {#if stepUsed}
@@ -1514,55 +1553,28 @@
           </div>
           <span
             id="{id}-tolerance-note"
-            class="text-xs whitespace-nowrap text-muted-foreground"
+            class="text-xs whitespace-nowrap text-muted-foreground @max-7xl/plate:sr-only"
             >{t('slicer.prepare.toleranceNote')}</span
           >
         </div>
       {/if}
-      <!-- The printer, the settings and Print wrap when the row is short of
-           room, as on a phone, rather than running off the screen. The STEP
-           tolerance before them takes a line of its own. -->
-      <div class="flex min-w-0 flex-wrap items-center justify-end gap-1">
-        <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
-        {#key loadKey}
-          <SettingsToggle
-            open={drawerOpen}
-            controls="{id}-settings"
-            summary={settingsSummary}
-            {t}
-            onToggle={() => {
-              if (drawerOpen) closeDrawer();
-              else {
-                drawerFocus = true;
-                remember.write(DRAWER_KEY, 'open');
-              }
-            }}
-            onLoad={loadPresets}
-          />
-        {/key}
-        {#key queueTarget}
-          <PrintButton
-            {decision}
-            estimate={sliced?.result?.estimated_seconds}
-            step={flow.step}
-            {canSlice}
-            canSave={plate.parts.length > 0 &&
-              destination?.takes.stl === true &&
-              !flow.busy}
-            autoSlice={autoSliceOn}
-            onAutoSlice={(on: boolean) => {
-              remember.write(AUTO_SLICE_KEY, on ? 'on' : 'off');
-            }}
-            describedBy="{id}-blocked"
-            {t}
-            onCheckQueue={checkQueue}
-            onPrint={() => void print()}
-            onSliceOnly={() => void sliceOnly()}
-            onDownload={() => void download()}
-            onSaveStl={() => void saveStl()}
-          />
-        {/key}
-      </div>
+      <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
+      {#key loadKey}
+        <SettingsToggle
+          open={drawerOpen}
+          controls="{id}-settings"
+          summary={settingsSummary}
+          {t}
+          onToggle={() => {
+            if (drawerOpen) closeDrawer();
+            else {
+              drawerFocus = true;
+              openDrawer(true);
+            }
+          }}
+          onLoad={loadPresets}
+        />
+      {/key}
     {/snippet}
   </PlateToolbar>
 
@@ -1575,378 +1587,403 @@
     onchange={pick}
   />
 
-  <div class="relative flex min-h-0 min-w-0">
-    {#if view === 'prepare' && objectsOpen}
-      <aside
-        id="{id}-objects"
-        class="objects absolute inset-y-0 start-0 z-10 grid min-h-0 w-80 border-e border-border bg-card @4xl/plate:static @4xl/plate:w-96"
-        aria-label={t('slicer.objects.title')}
-      >
-        <ObjectList {plate} {t} />
-        <ObjectSettings {plate} profile={shownSimple} {t} />
-      </aside>
-    {/if}
-    <div
-      bind:this={plateArea}
-      class="plate-area relative min-h-0 min-w-0 flex-1 overflow-hidden bg-muted/50"
-      tabindex="-1"
-      role="region"
-      aria-label={t('slicer.prepare.plate')}
-      ondragover={(event) => {
-        event.preventDefault();
-      }}
-      ondrop={droppedFiles}
-    >
-      <canvas
-        class="absolute inset-0 size-full touch-none"
-        aria-label={t('slicer.prepare.view')}
-        data-mode={plate.mode}
-        {@attach attach}
-      ></canvas>
-
-      {#if view === 'preview'}
-        <div class="absolute inset-0">
-          <SlicePreview
-            {preview}
-            {bed}
-            {top}
-            {meshes}
-            {stale}
-            reslicing={flow.busy}
-            {t}
-            onReslice={() => void sliceOnly()}
-          />
-        </div>
+  <div class="stage min-h-0 min-w-0" data-narrow={narrow}>
+    <!-- The box of the tools stays while the Preview is on show, so the view
+         after it keeps its place in the layout. -->
+    <div class="grid min-h-0 min-w-0 shrink-0">
+      {#if view === 'prepare'}
+        <PlateTools
+          {plate}
+          {brush}
+          {top}
+          {narrow}
+          {t}
+          onView={look}
+          onArrange={arrangeParts}
+          onCopy={copy}
+          onSplit={split}
+        />
       {/if}
-
-      {#if view === 'prepare' && plate.mode === 'measure' && plate.parts.length > 0}
-        <div class="transform-tools absolute end-3 top-1/2 z-10">
-          <MeasurePanel {plate} {measure} {t} />
-        </div>
-      {/if}
-
-      {#if transformed && plate.mode === 'cut'}
-        <div class="transform-tools absolute end-3 top-1/2 z-10">
-          <CutPanel {plate} plane={cutPlane} {t} onCut={cut} />
-        </div>
-      {/if}
-
-      {#if transformed && gizmoMode}
-        <div class="transform-tools absolute end-3 top-1/2 z-10">
-          <TransformPanel
-            {plate}
-            open={transformOpen}
-            {t}
-            onToggle={() => {
-              transformOpen = !transformOpen;
-            }}
-          />
-        </div>
-      {/if}
-
-      {#if view === 'prepare' && plate.mode === 'paint' && plate.parts.length > 0}
-        <div class="paint absolute end-3 top-1/2 z-10">
-          <PaintPanel
-            {brush}
-            canClear={plate.hasPaint(brush.tool)}
-            threshold={shownThreshold}
-            {t}
-            onClear={() => {
-              plate.clearPaint(brush.tool);
-            }}
-          />
-        </div>
-      {/if}
-
-      {#if view === 'prepare' && (loading || plate.parts.length === 0 || webglFailed)}
-        <div
-          class="pointer-events-none absolute inset-0 grid place-items-center"
+    </div>
+    <div class="relative flex min-h-0 min-w-0 flex-1">
+      {#if view === 'prepare' && objectsOpen}
+        <aside
+          id="{id}-objects"
+          class="objects absolute inset-y-0 start-0 z-10 grid min-h-0 w-80 max-w-full border-e border-border bg-card @4xl/plate:static"
+          aria-label={t('slicer.objects.title')}
         >
-          <p
-            class="grid max-w-68 place-items-center gap-2 border border-border bg-card p-4 text-center text-sm"
-            aria-live="polite"
-          >
-            <FileUp class="size-5 text-muted-foreground" aria-hidden="true" />
-            {#if loading}
-              {t('slicer.prepare.reading')}
-            {:else if webglFailed}
-              {t('slicer.prepare.noWebGL')}
-            {:else}
-              {t('slicer.prepare.drop')}
-            {/if}
-          </p>
-        </div>
+          <ObjectList {plate} {t} />
+          <ObjectSettings {plate} profile={shownSimple} {t} />
+        </aside>
       {/if}
+      <div
+        bind:this={plateArea}
+        class="plate-area relative min-h-0 min-w-0 flex-1 overflow-hidden bg-muted/50"
+        tabindex="-1"
+        role="region"
+        aria-label={t('slicer.prepare.plate')}
+        ondragover={(event) => {
+          event.preventDefault();
+        }}
+        ondrop={droppedFiles}
+      >
+        <canvas
+          class="absolute inset-0 size-full touch-none"
+          aria-label={t('slicer.prepare.view')}
+          data-mode={plate.mode}
+          {@attach attach}
+        ></canvas>
 
-      <div class="faults absolute inset-x-3 top-3 grid gap-2">
-        <FaultAlert fault={destinationFault} />
-        <FaultAlert fault={flowFault} />
-        {#if unsaved}
-          <div data-part="choices-unsaved">
-            <FaultAlert
-              fault={{
-                code: undefined,
-                title: t('slicer.prepare.choicesUnsaved'),
-                detail: t('slicer.prepare.choicesUnsavedDetail'),
-              }}
+        {#if view === 'preview'}
+          <div class="absolute inset-0">
+            <SlicePreview
+              {preview}
+              {bed}
+              {top}
+              {meshes}
+              {stale}
+              reslicing={flow.busy}
+              {t}
+              onReslice={() => void sliceOnly()}
             />
           </div>
         {/if}
-        {#if modelFaults.length > 0}
-          <!-- Every file a batch could not add is one line of one alert. The
-             alert opens as its title alone, so a large batch still leaves
-             the plate in view, and Show opens the list. -->
-          <Alert variant="destructive" data-part="file-faults">
-            <TriangleAlert aria-hidden="true" />
-            <div class="col-start-2 flex min-w-0 items-center gap-2">
-              <AlertTitle class="min-w-0 flex-1"
-                >{t('slicer.plate.faults.title', {
-                  count: modelFaults.length,
-                })}</AlertTitle
-              >
-              {#if modelFaults.length > 1}
-                <Button
-                  variant="link"
-                  size="compact"
-                  aria-expanded={faultsOpen}
-                  aria-controls="{id}-faults"
-                  onclick={() => {
-                    faultsOpen = !faultsOpen;
-                  }}
-                  >{t(
-                    faultsOpen
-                      ? 'slicer.plate.faults.hide'
-                      : 'slicer.plate.faults.show',
-                  )}</Button
+
+        {#if view === 'prepare' && (loading || plate.parts.length === 0 || webglFailed)}
+          <div
+            class="pointer-events-none absolute inset-0 grid place-items-center p-3"
+          >
+            <div
+              class="grid max-w-80 place-items-center gap-3 border border-border bg-card p-5 text-center text-sm"
+            >
+              <FileUp class="size-6 text-muted-foreground" aria-hidden="true" />
+              <div class="grid gap-1" aria-live="polite">
+                {#if loading}
+                  <p>{t('slicer.prepare.reading')}</p>
+                {:else if webglFailed}
+                  <p>{t('slicer.prepare.noWebGL')}</p>
+                {:else}
+                  <p class="text-base font-semibold">
+                    {t('slicer.prepare.start')}
+                  </p>
+                  <p class="text-muted-foreground">
+                    {t('slicer.prepare.drop')}
+                  </p>
+                {/if}
+              </div>
+              {#if !loading && plate.parts.length === 0}
+                <Button class="pointer-events-auto" size="md" onclick={browse}
+                  >{t('slicer.plate.chooseFiles')}</Button
                 >
               {/if}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                label={t('slicer.plate.faults.dismiss')}
-                onclick={dismissFaults}><X /></Button
-              >
             </div>
-            <AlertDescription id="{id}-faults" hidden={!faultsShown}>
-              <!-- The list scrolls, so it is a region in the tab order: WebKit
+          </div>
+        {/if}
+
+        <!-- What the tool in use is set to stands beside the tools, and the
+           alerts take the rest of the row, so neither covers the other. On a
+           narrow plate they are one column, the alerts first. -->
+        <div
+          class="over pointer-events-none absolute inset-3 grid content-start items-start gap-3"
+        >
+          {#if toolShown}
+            <div
+              class="tool-panel pointer-events-auto max-w-full min-w-0 justify-self-start overflow-y-auto"
+              data-part="tool-panel"
+            >
+              {#if toolShown === 'measure'}
+                <MeasurePanel {plate} {measure} {t} />
+              {:else if toolShown === 'cut'}
+                <CutPanel {plate} plane={cutPlane} {t} onCut={cut} />
+              {:else if toolShown === 'paint'}
+                <PaintPanel
+                  {brush}
+                  canClear={plate.hasPaint(brush.tool)}
+                  threshold={shownThreshold}
+                  {t}
+                  onClear={() => {
+                    plate.clearPaint(brush.tool);
+                  }}
+                />
+              {:else}
+                <TransformPanel
+                  {plate}
+                  tool={toolShown}
+                  open={transformOpen}
+                  {t}
+                  onToggle={() => {
+                    transformOpen = !transformOpen;
+                  }}
+                />
+              {/if}
+            </div>
+          {/if}
+          <div
+            class="faults pointer-events-auto grid min-w-0 gap-2 empty:hidden"
+          >
+            <FaultAlert fault={destinationFault} />
+            <FaultAlert fault={flowFault} />
+            {#if unsaved}
+              <div data-part="choices-unsaved">
+                <FaultAlert
+                  fault={{
+                    code: undefined,
+                    title: t('slicer.prepare.choicesUnsaved'),
+                    detail: t('slicer.prepare.choicesUnsavedDetail'),
+                  }}
+                />
+              </div>
+            {/if}
+            {#if modelFaults.length > 0}
+              <!-- Every file a batch could not add is one line of one alert. The
+             alert opens as its title alone, so a large batch still leaves
+             the plate in view, and Show opens the list. -->
+              <Alert variant="destructive" data-part="file-faults">
+                <TriangleAlert aria-hidden="true" />
+                <div class="col-start-2 flex min-w-0 items-center gap-2">
+                  <AlertTitle class="min-w-0 flex-1"
+                    >{t('slicer.plate.faults.title', {
+                      count: modelFaults.length,
+                    })}</AlertTitle
+                  >
+                  {#if modelFaults.length > 1}
+                    <Button
+                      variant="link"
+                      size="compact"
+                      aria-expanded={faultsOpen}
+                      aria-controls="{id}-faults"
+                      onclick={() => {
+                        faultsOpen = !faultsOpen;
+                      }}
+                      >{t(
+                        faultsOpen
+                          ? 'slicer.plate.faults.hide'
+                          : 'slicer.plate.faults.show',
+                      )}</Button
+                    >
+                  {/if}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    label={t('slicer.plate.faults.dismiss')}
+                    onclick={dismissFaults}><X /></Button
+                  >
+                </div>
+                <AlertDescription id="{id}-faults" hidden={!faultsShown}>
+                  <!-- The list scrolls, so it is a region in the tab order: WebKit
                  does not put a scrolling box there by itself, and a reason
                  below the fold could not be reached by keyboard. -->
-              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-              <div
-                class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                role="region"
-                tabindex="0"
-                aria-label={t('slicer.plate.faults.list')}
-              >
-                <ul class="grid min-w-0 gap-1">
-                  {#each modelFaults as fault, at (at)}
-                    <li class="min-w-0 wrap-anywhere">{fault}</li>
-                  {/each}
-                </ul>
-              </div>
-            </AlertDescription>
-          </Alert>
-        {/if}
-      </div>
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                  <div
+                    class="fault-list w-full min-w-0 overflow-y-auto rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    role="region"
+                    tabindex="0"
+                    aria-label={t('slicer.plate.faults.list')}
+                  >
+                    <ul class="grid min-w-0 gap-1">
+                      {#each modelFaults as fault, at (at)}
+                        <li class="min-w-0 wrap-anywhere">{fault}</li>
+                      {/each}
+                    </ul>
+                  </div>
+                </AlertDescription>
+              </Alert>
+            {/if}
+          </div>
+        </div>
 
-      <div
-        class="notes pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
-        data-view={view}
-        role="status"
-        aria-live="polite"
-      >
         <div
-          class="grid max-w-full min-w-0 justify-items-center gap-1 wrap-anywhere"
+          class="notes pointer-events-none absolute inset-x-3 bottom-3 flex justify-center"
+          data-view={view}
+          role="status"
+          aria-live="polite"
         >
-          {#each shownNotes as note (note.id)}
-            <p
-              class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
-              data-part="plate-notice"
-            >
-              <span>{note.text}</span>
-              <Button
-                class="pointer-events-auto"
-                variant="ghost"
-                size="icon-sm"
-                label={t('slicer.plate.dismissNote')}
-                onclick={() => {
-                  dismiss(note.id);
-                }}><X /></Button
+          <div
+            class="grid max-w-full min-w-0 justify-items-center gap-1 wrap-anywhere"
+          >
+            {#each shownNotes as note (note.id)}
+              <p
+                class="flex items-center gap-1 border-s-2 border-primary bg-card py-0.5 ps-3 pe-0.5 text-sm text-foreground"
+                data-part="plate-notice"
               >
-            </p>
-          {/each}
-          {#if flow.slicing}
-            <SliceProgress
-              slicing={flow.slicing}
-              {t}
-              onCancel={() => void flow.cancel()}
-            />
-          {/if}
-          {#if noticeText}
-            <p
-              class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
-              data-part="plate-notice"
-            >
-              {noticeText}
-            </p>
-          {/if}
-          {#if unkept}
-            <p
-              class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
-              data-part="plate-notice"
-            >
-              {t('slicer.plate.notice.notKept')}
-            </p>
-          {/if}
+                <span>{note.text}</span>
+                <Button
+                  class="pointer-events-auto"
+                  variant="ghost"
+                  size="icon-sm"
+                  label={t('slicer.plate.dismissNote')}
+                  onclick={() => {
+                    dismiss(note.id);
+                  }}><X /></Button
+                >
+              </p>
+            {/each}
+            {#if noticeText}
+              <p
+                class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
+                data-part="plate-notice"
+              >
+                {noticeText}
+              </p>
+            {/if}
+            {#if unkept}
+              <p
+                class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
+                data-part="plate-notice"
+              >
+                {t('slicer.plate.notice.notKept')}
+              </p>
+            {/if}
+          </div>
         </div>
       </div>
-    </div>
-    {#if view === 'prepare' && drawerOpen}
-      <SettingsDrawer
-        id="{id}-settings"
-        {mode}
-        {values}
-        {modified}
-        extruders={printerDetails?.extruders ?? 1}
-        {narrow}
-        focus={drawerFocus}
-        {t}
-        onMode={(next: DrawerMode) => {
-          remember.write(MODE_KEY, next);
-        }}
-        onChange={setSetting}
-        onResetAll={() => {
-          // Every change goes, including one stored but not read yet.
-          changeChoices((base) => ({ ...base, changes: {} }));
-        }}
-        onClose={closeDrawer}
-      >
-        {#snippet presets()}
-          <PresetPickers
-            printers={printerPresets}
-            chosenPrinter={choices.printer}
-            {autoPrinter}
-            {prints}
-            print={printId}
-            {filaments}
-            filament={filamentId}
-            loading={presetStore.loadingFor(printerPreset)}
-            noSlicer={presetFault?.code === NO_SLICER}
-            fault={ownFault ?? presetFault}
-            {t}
-            onPrinter={(next: string | undefined) => {
-              keep({ ...choices, printer: next });
-            }}
-            onPrint={(next: string) => {
-              pickPreset('print', next);
-            }}
-            onFilament={(next: string) => {
-              pickPreset('filament', next);
-            }}
-          >
-            {#snippet actions(section: SettingSection)}
-              {@const chosen = chosenOf(section)}
-              <PresetActions
-                {section}
-                ownName={chosen.own?.name}
-                changed={Object.keys(sectionOf(choices.changes, section))
-                  .length}
-                {t}
-                onSaveAs={(name: string) => saveAs(section, name)}
-                onSave={() => {
-                  void saveInto(section);
-                }}
-                onRename={(name: string) =>
-                  chosen.own
-                    ? own.rename(chosen.own.id, name, controller.signal)
-                    : Promise.resolve('name' as const)}
-                onDelete={() => {
-                  void removeOwn(section);
-                }}
-                onReset={() => {
-                  backToVendor(section);
-                }}
-              />
-            {/snippet}
-          </PresetPickers>
-          {#if dropped && dropped.printer === printer?.id}
-            <p
-              class="flex items-center justify-between gap-2 border-s-2 border-primary ps-3 text-sm"
-              role="status"
-              data-part="dropped-changes"
+      {#if drawerOpen}
+        <SettingsDrawer
+          id="{id}-settings"
+          {mode}
+          {values}
+          {modified}
+          extruders={printerDetails?.extruders ?? 1}
+          {narrow}
+          focus={drawerFocus}
+          {t}
+          onMode={(next: DrawerMode) => {
+            remember.write(MODE_KEY, next);
+          }}
+          onChange={setSetting}
+          onResetAll={() => {
+            // Every change goes, including one stored but not read yet.
+            changeChoices((base) => ({ ...base, changes: {} }));
+          }}
+          onClose={closeDrawer}
+        >
+          {#snippet presets()}
+            <PresetPickers
+              printers={printerPresets}
+              chosenPrinter={choices.printer}
+              {autoPrinter}
+              {prints}
+              print={printId}
+              {filaments}
+              filament={filamentId}
+              loading={presetStore.loadingFor(printerPreset)}
+              noSlicer={presetFault?.code === NO_SLICER}
+              fault={ownFault ?? presetFault}
+              {t}
+              onPrinter={(next: string | undefined) => {
+                keep({ ...choices, printer: next });
+              }}
+              onPrint={(next: string) => {
+                pickPreset('print', next);
+              }}
+              onFilament={(next: string) => {
+                pickPreset('filament', next);
+              }}
             >
-              <span
-                >{t('slicer.presets.droppedChanges', {
-                  count: Object.keys(dropped.changes).length,
-                })}</span
+              {#snippet actions(section: SettingSection)}
+                {@const chosen = chosenOf(section)}
+                <PresetActions
+                  {section}
+                  ownName={chosen.own?.name}
+                  changed={Object.keys(sectionOf(choices.changes, section))
+                    .length}
+                  {t}
+                  onSaveAs={(name: string) => saveAs(section, name)}
+                  onSave={() => {
+                    void saveInto(section);
+                  }}
+                  onRename={(name: string) =>
+                    chosen.own
+                      ? own.rename(chosen.own.id, name, controller.signal)
+                      : Promise.resolve('name' as const)}
+                  onDelete={() => {
+                    void removeOwn(section);
+                  }}
+                  onReset={() => {
+                    backToVendor(section);
+                  }}
+                />
+              {/snippet}
+            </PresetPickers>
+            {#if dropped && dropped.printer === printer?.id}
+              <p
+                class="flex items-center justify-between gap-2 border-s-2 border-primary ps-3 text-sm"
+                role="status"
+                data-part="dropped-changes"
               >
-              <Button variant="secondary" size="sm" onclick={restoreDropped}
-                >{t('slicer.presets.restoreChanges')}</Button
-              >
-            </p>
-          {/if}
-          {#if unavailable.length > 0}
-            <Collapsible>
-              <CollapsibleTrigger variant="row">
-                {t('slicer.presets.manageUnavailable')}
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <ul class="grid gap-2 pt-2">
-                  {#each unavailable as preset (String(preset.legacy) + preset.id)}
-                    <li class="flex items-start justify-between gap-2">
-                      <div class="min-w-0 text-sm wrap-break-word">
-                        <p>{preset.name}</p>
-                        <p class="text-xs text-muted-foreground">
-                          {preset.reason}
-                        </p>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        aria-label={t('slicer.presets.deleteTitle', {
-                          name: preset.name,
-                        })}
-                        onclick={() => {
-                          removing = preset;
-                        }}>{t('slicer.presets.delete')}</Button
-                      >
-                    </li>
-                  {/each}
-                </ul>
-              </CollapsibleContent>
-            </Collapsible>
-          {/if}
-          <ConfirmDialog
-            open={removing !== undefined}
-            onOpenChange={(open: boolean) => {
-              if (!open) removing = undefined;
-            }}
-            title={t('slicer.presets.deleteTitle', {
-              name: removing?.name ?? '',
-            })}
-            description={t('slicer.presets.deleteDescription')}
-            confirmLabel={t('slicer.presets.delete')}
-            onConfirm={() => {
-              void removeUnavailable();
-            }}
-          />
-        {/snippet}
-        {#snippet simple()}
-          <SimpleSettings
-            shown={shownSimple}
-            nozzleMM={printerDetails?.nozzle_mm}
-            presetBrimMM={simpleOf(presetValues).brim_width_mm}
-            {destinations}
-            storage={destination}
-            {t}
-            onChange={setSimple}
-            onStorage={(name: string) => {
-              keep({ ...choices, storage: name });
-            }}
-          />
-        {/snippet}
-      </SettingsDrawer>
-    {/if}
+                <span
+                  >{t('slicer.presets.droppedChanges', {
+                    count: Object.keys(dropped.changes).length,
+                  })}</span
+                >
+                <Button variant="secondary" size="sm" onclick={restoreDropped}
+                  >{t('slicer.presets.restoreChanges')}</Button
+                >
+              </p>
+            {/if}
+            {#if unavailable.length > 0}
+              <Collapsible>
+                <CollapsibleTrigger variant="row">
+                  {t('slicer.presets.manageUnavailable')}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul class="grid gap-2 pt-2">
+                    {#each unavailable as preset (String(preset.legacy) + preset.id)}
+                      <li class="flex items-start justify-between gap-2">
+                        <div class="min-w-0 text-sm wrap-break-word">
+                          <p>{preset.name}</p>
+                          <p class="text-xs text-muted-foreground">
+                            {preset.reason}
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          aria-label={t('slicer.presets.deleteTitle', {
+                            name: preset.name,
+                          })}
+                          onclick={() => {
+                            removing = preset;
+                          }}>{t('slicer.presets.delete')}</Button
+                        >
+                      </li>
+                    {/each}
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
+            {/if}
+            <ConfirmDialog
+              open={removing !== undefined}
+              onOpenChange={(open: boolean) => {
+                if (!open) removing = undefined;
+              }}
+              title={t('slicer.presets.deleteTitle', {
+                name: removing?.name ?? '',
+              })}
+              description={t('slicer.presets.deleteDescription')}
+              confirmLabel={t('slicer.presets.delete')}
+              onConfirm={() => {
+                void removeUnavailable();
+              }}
+            />
+          {/snippet}
+          {#snippet simple()}
+            <SimpleSettings
+              shown={shownSimple}
+              nozzleMM={printerDetails?.nozzle_mm}
+              presetBrimMM={simpleOf(presetValues).brim_width_mm}
+              {destinations}
+              storage={destination}
+              {t}
+              onChange={setSimple}
+              onStorage={(name: string) => {
+                keep({ ...choices, storage: name });
+              }}
+            />
+          {/snippet}
+        </SettingsDrawer>
+      {/if}
+    </div>
   </div>
 
   <PlateStatus
@@ -1962,8 +1999,44 @@
       : undefined}
     blockedId="{id}-blocked"
     summary={view === 'preview' ? stats : undefined}
+    progress={flow.slicing ? slicing : undefined}
     {t}
-  />
+  >
+    {#snippet actions()}
+      <div class="flex items-stretch gap-2 @max-2xl/plate:w-full">
+        <SliceButton
+          step={flow.acting === 'slice' ? flow.step : 'idle'}
+          sliced={sliced !== undefined}
+          {canSlice}
+          describedBy="{id}-blocked"
+          {t}
+          onSlice={() => void sliceOnly()}
+        />
+        {#key queueTarget}
+          <PrintButton
+            {decision}
+            estimate={sliced?.result?.estimated_seconds}
+            step={flow.acting === 'slice' ? 'idle' : flow.step}
+            primary={sliced !== undefined}
+            {canSlice}
+            canSave={plate.parts.length > 0 &&
+              destination?.takes.stl === true &&
+              !flow.busy}
+            autoSlice={autoSliceOn}
+            onAutoSlice={(on: boolean) => {
+              remember.write(AUTO_SLICE_KEY, on ? 'on' : 'off');
+            }}
+            describedBy="{id}-blocked"
+            {t}
+            onCheckQueue={checkQueue}
+            onPrint={() => void print()}
+            onDownload={() => void download()}
+            onSaveStl={() => void saveStl()}
+          />
+        {/key}
+      </div>
+    {/snippet}
+  </PlateStatus>
 
   <ConfirmDialog
     open={clearing !== undefined}
@@ -1984,6 +2057,16 @@
 
   {#snippet stats()}
     <PreviewStats stats={preview.stats} {t} />
+  {/snippet}
+
+  {#snippet slicing()}
+    {#if flow.slicing}
+      <SliceProgress
+        slicing={flow.slicing}
+        {t}
+        onCancel={() => void flow.cancel()}
+      />
+    {/if}
   {/snippet}
 </div>
 
@@ -2017,8 +2100,40 @@
     grid-template-rows: minmax(0, 1fr) auto;
   }
 
-  /* The alerts, which start below the plate's top margin, end at its
-     middle, and an open list scrolls inside a fifth of the plate. */
+  /* The tools stand in a column before the plate, or on a narrow one in a
+     row over it. */
+  .stage {
+    display: flex;
+  }
+
+  .stage[data-narrow='true'] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  /* The values of the tool and the alerts share the plate's upper edge. */
+  .over {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .tool-panel {
+    max-block-size: calc(100cqb - var(--spacing) * 6);
+  }
+
+  .faults:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .stage[data-narrow='true'] .over {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage[data-narrow='true'] .faults {
+    order: -1;
+  }
+
+  /* The alerts end at the plate's middle, and an open list scrolls inside a
+     fifth of the plate. */
   .faults {
     max-block-size: calc(50cqb - var(--spacing) * 3);
     overflow-y: auto;
@@ -2030,13 +2145,6 @@
 
   canvas[data-mode='layflat'] {
     cursor: crosshair;
-  }
-
-  /* The brush panel and the transform panel stand in the middle of the
-     plate's end edge. */
-  .paint,
-  .transform-tools {
-    translate: 0 -50%;
   }
 
   canvas:global([data-hover='paint']) {

@@ -2,8 +2,8 @@
   The job the plate is sliced as, while it runs: what the server is doing,
   how far PrusaSlicer is, and a button that stops it. The stage is announced
   when it changes; the percent is only read off the bar, so a screen reader
-  does not speak every step of it. The card sits in the plate's notice area,
-  which is a live region, so the card turns that off for itself.
+  does not speak every step of it. It stands in the bar under the workspace,
+  beside the buttons.
 -->
 <script lang="ts">
   import { X } from '@lucide/svelte';
@@ -39,10 +39,9 @@
 </script>
 
 <div
-  class="pointer-events-auto grid w-80 max-w-full gap-1.5 border-s-2 border-primary bg-card py-1.5 ps-3 pe-1 text-sm text-foreground"
+  class="grid w-72 max-w-full gap-1 text-sm text-foreground"
   data-part="slice-progress"
   data-stage={slicing.stage ?? slicing.state}
-  aria-live="off"
 >
   <div class="flex min-w-0 items-center gap-2">
     <span
@@ -64,17 +63,13 @@
       onclick={onCancel}><X /></Button
     >
   </div>
-  <div class="pe-2">
-    <Progress
-      value={percent}
-      size="sm"
-      tone={stopping ? 'muted' : 'primary'}
-      aria-labelledby="{id}-stage"
-    />
-  </div>
+  <Progress
+    value={percent}
+    size="sm"
+    tone={stopping ? 'muted' : 'primary'}
+    aria-labelledby="{id}-stage"
+  />
   {#if slicing.step && slicing.stage === 'slicing'}
-    <span class="truncate pe-2 text-xs text-muted-foreground"
-      >{slicing.step}</span
-    >
+    <span class="truncate text-xs text-muted-foreground">{slicing.step}</span>
   {/if}
 </div>

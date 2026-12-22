@@ -16,7 +16,7 @@ describe('the transform panel', () => {
   it('places the object where it is typed and puts a refused value back', async () => {
     const plate = transformPlate();
     await render(TransformPanel, {
-      props: { plate, open: true, t, onToggle: () => undefined },
+      props: { plate, tool: 'move', open: true, t, onToggle: () => undefined },
     });
     await type('Position X (mm)', '42.5');
     expect(plate.parts[0]?.x).toBe(42.5);
@@ -36,7 +36,13 @@ describe('the transform panel', () => {
   it('turns by the degrees typed and is ready for the next turn', async () => {
     const plate = transformPlate();
     await render(TransformPanel, {
-      props: { plate, open: true, t, onToggle: () => undefined },
+      props: {
+        plate,
+        tool: 'rotate',
+        open: true,
+        t,
+        onToggle: () => undefined,
+      },
     });
     plate.stretch(plate.parts[0]?.id ?? '', [200, 100, 100]);
     await type('Rotate about Z by (°)', '90');
@@ -57,7 +63,7 @@ describe('the transform panel', () => {
   it('scales the same on every axis until Uniform is turned off', async () => {
     const plate = transformPlate();
     await render(TransformPanel, {
-      props: { plate, open: true, t, onToggle: () => undefined },
+      props: { plate, tool: 'scale', open: true, t, onToggle: () => undefined },
     });
     await type('Scale Y (%)', '150');
     expect(plate.parts[0]?.scales).toEqual([150, 150, 150]);
@@ -76,10 +82,46 @@ describe('the transform panel', () => {
     await expect.element(width).toHaveValue(40);
   });
 
+  it('turns by a quarter at one press', async () => {
+    const plate = transformPlate();
+    await render(TransformPanel, {
+      props: {
+        plate,
+        tool: 'rotate',
+        open: true,
+        t,
+        onToggle: () => undefined,
+      },
+    });
+    plate.stretch(plate.parts[0]?.id ?? '', [200, 100, 100]);
+    await page.getByRole('button', { name: 'Rotate 90° about Y' }).click();
+    expect(plate.parts[0]?.size.height).toBeCloseTo(40, 6);
+    expect(plate.parts[0]?.z).toBe(0);
+  });
+
+  it('types one scale for several objects', async () => {
+    const plate = transformPlate();
+    plate.copy();
+    plate.selectAll();
+    const screen = await render(TransformPanel, {
+      props: { plate, tool: 'scale', open: true, t, onToggle: () => undefined },
+    });
+    await type('Scale (%)', '150');
+    expect(plate.parts.map((part) => part.scales)).toEqual([
+      [150, 150, 150],
+      [150, 150, 150],
+    ]);
+    // A place is one object's own, so Move shows no values for several.
+    await screen.rerender({ tool: 'move' });
+    await expect
+      .element(page.getByTestId('transform-panel'))
+      .not.toBeInTheDocument();
+  });
+
   it('refuses a scale past the limits and keeps the shown one', async () => {
     const plate = transformPlate();
     await render(TransformPanel, {
-      props: { plate, open: true, t, onToggle: () => undefined },
+      props: { plate, tool: 'scale', open: true, t, onToggle: () => undefined },
     });
     const field = page.getByLabelText('Scale X (%)');
     field.element().removeAttribute('max');
@@ -97,6 +139,7 @@ describe('the transform panel', () => {
     const screen = await render(TransformPanel, {
       props: {
         plate,
+        tool: 'move',
         open,
         t,
         onToggle: () => {
@@ -105,7 +148,7 @@ describe('the transform panel', () => {
       },
     });
     const title = page.getByRole('button', {
-      name: 'Position, rotation and scale',
+      name: 'Position (mm)',
     });
     await expect.element(title).toHaveAttribute('aria-expanded', 'true');
     await title.click();
@@ -119,7 +162,13 @@ describe('the transform panel', () => {
 
   it('draws nothing without one object selected', async () => {
     await render(TransformPanel, {
-      props: { plate: emptyPlate(), open: true, t, onToggle: () => undefined },
+      props: {
+        plate: emptyPlate(),
+        tool: 'move',
+        open: true,
+        t,
+        onToggle: () => undefined,
+      },
     });
     await expect
       .element(page.getByTestId('transform-panel'))

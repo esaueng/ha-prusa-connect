@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Job } from '../../api';
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
+import { sliceOnly } from '../../test/workspace';
 import { AUTO_SLICE_MS } from '../../plate/auto-slice.svelte';
 import type { PrepareApi } from './prepare-api';
 import {
@@ -63,13 +64,6 @@ const props = (api: PrepareApi, more: Record<string, unknown> = {}) => ({
 
 const status = () => page.getByTestId('plate-status');
 const card = () => page.getByTestId('slice-progress');
-
-const sliceOnly = async (): Promise<void> => {
-  await page
-    .getByRole('button', { name: 'More ways to finish the plate' })
-    .click();
-  await page.getByRole('menuitem', { name: 'Slice only' }).click();
-};
 
 describe('the progress of a slice on the plate', () => {
   it('shows the stage and percent while the job runs, and cancels it', async () => {
