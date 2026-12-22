@@ -190,7 +190,7 @@ func (m *module) methods() wirerpc.Methods {
 		),
 		// The file types this module reads for the core. The host calls it with
 		// a read handle for one file, also before the settings arrived.
-		fileapi.MethodAnalyze: fileapi.Serve(m.handles, modelview.Reader{STEP: m.step}.Analyze),
+		fileapi.MethodAnalyze: modelview.Reader{STEP: m.step}.Serve(m.handles),
 	}
 }
 

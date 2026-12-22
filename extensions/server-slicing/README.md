@@ -561,7 +561,10 @@ a STEP file.
 | `.step`, `.stp` | 20 MiB, as on the plate | by Remus, one file at a time, with at most 256 MiB of WebAssembly memory |
 
 A file over its limit, or one that takes longer than 15 seconds, shows no
-picture. The server keeps each answer until the file changes.
+picture. The server keeps each answer until the file changes. The wait for
+another STEP file and for the first compile is not part of the 15 seconds. A
+call ends after 21 seconds in any case, also when the storage does not answer,
+and the server then asks again the next time.
 
 An STL and an OBJ name no unit. The size takes them to be in millimetres, with
 the height along Z, as PrusaSlicer does. Many programs write an OBJ with the
