@@ -37,6 +37,15 @@ const started: PrintOutcome = {
 
 const body = () => page.elementLocator(document.body);
 
+/** A picture that loads. A row draws the icon for one that does not. */
+const PICTURE =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
+const pictureOf =
+  (file: string): StorageSource['describedFile'] =>
+  (_storage, path) =>
+    path === file ? { details: undefined, thumbnailUrl: PICTURE } : undefined;
+
 const store = fakeListingStore();
 
 const storageOf = (name: string, write = true): StorageChoice => ({
@@ -549,10 +558,7 @@ describe('StorageScreen', () => {
       props: {
         storage: source({
           entries: [folderOf('archive'), fileOf(long)],
-          describedFile: () => ({
-            details: undefined,
-            thumbnailUrl: '/thumb/gear.png',
-          }),
+          describedFile: pictureOf(long),
         }),
         fileHref: (_storage: string, entry: StorageRow) =>
           `/files/${entry.path}`,
@@ -583,6 +589,39 @@ describe('StorageScreen', () => {
 
     const scroller = page.getByRole('table').element().parentElement!;
     expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+  });
+
+  // The row's link covers the row, so a control in it has to lie above.
+  it.each([
+    ['a phone-width pane', 336],
+    ['a wide pane', 1280],
+  ])('opens the preview from the picture in %s', async (_pane, width) => {
+    await page.viewport(width, 800);
+    await render(StorageScreen, {
+      props: {
+        storage: source({
+          entries: [folderOf('archive'), fileOf('gear.stl')],
+          describedFile: pictureOf('gear.stl'),
+        }),
+        fileHref: () => '#/followed',
+        store,
+      },
+    });
+
+    const picture = page.getByRole('button', { name: 'Preview of gear.stl' });
+    await picture.click();
+    await expect.element(picture).toHaveAttribute('aria-expanded', 'true');
+    expect(location.hash).toBe('');
+
+    // A folder has no preview, so its icon is part of the row.
+    const icon = document
+      .querySelector('tbody div[data-slot="file-thumbnail"]')!
+      .getBoundingClientRect();
+    expect(
+      document
+        .elementFromPoint(icon.left + icon.width / 2, icon.top + 4)
+        ?.closest('button')?.textContent,
+    ).toBe('archive');
   });
 
   it('gives the narrowest pane to the name alone', async () => {
