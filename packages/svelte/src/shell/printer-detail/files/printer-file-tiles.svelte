@@ -88,7 +88,7 @@
             <img
               src={plate}
               alt=""
-              class="size-full object-cover"
+              class="size-full object-contain"
               onerror={() => {
                 broken[entry.path] = true;
               }}

@@ -63,6 +63,19 @@ describe('FileThumbnail', () => {
     await expectNoViolations(container);
   });
 
+  // A model's picture is square and the box of a listing is wide.
+  it('shows the whole picture in a box of another shape', async () => {
+    await render(FileThumbnail, {
+      props: { name, glyph: FolderIcon, thumbnailUrl: plate, size: 'wide' },
+    });
+
+    await expect
+      .poll(() => document.querySelector('[data-slot="file-thumbnail"] img'))
+      .not.toBeNull();
+    const picture = document.querySelector('[data-slot="file-thumbnail"] img');
+    expect(picture && getComputedStyle(picture).objectFit).toBe('contain');
+  });
+
   it('opens the preview on hover and shuts it when the pointer leaves', async () => {
     const container = await draw();
 
