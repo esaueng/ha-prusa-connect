@@ -17,6 +17,11 @@ export interface AppShellProps {
   productName: string;
   navItems: readonly NavItem[];
   navGroups?: readonly NavGroup[] | undefined;
+  /**
+   * The ids of the entries a phone shows in its bar, in this order. The menu
+   * in the bar holds every entry either way.
+   */
+  phoneTabs?: readonly string[] | undefined;
   settings?: RailNavItem | undefined;
   currentPath: string;
   /** Where the brand mark leads. */

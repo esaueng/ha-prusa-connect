@@ -8,6 +8,12 @@ export interface PhoneBarProps {
   productName: string;
   items: readonly RailNavItem[];
   groups?: readonly NavGroup[] | undefined;
+  /**
+   * The ids of the items the bar itself shows, in this order, beside the menu
+   * that holds every item. An id with no item is left out. Without any, the
+   * bar shows the product's mark and the menu.
+   */
+  tabs?: readonly string[] | undefined;
   settings?: RailNavItem | undefined;
   currentPath: string;
   connection: ConnectionState;

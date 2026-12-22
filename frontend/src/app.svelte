@@ -40,7 +40,6 @@
     createModuleLoader,
     setSlotContext,
     SlotRegistry,
-    withModuleNav,
   } from '@prusa/connect-ui/slots';
 
   import { client, onRefusal } from './lib/client';
@@ -51,11 +50,11 @@
   import { APP_NAMESPACE, chooseLocale } from './lib/i18n';
   import {
     extensionDetailHref,
-    moduleNav,
+    appNav,
     navGroups,
     PATHS,
     PATTERNS,
-    routes,
+    phoneTabs,
     settingsRoute,
   } from './lib/routes';
   import PersonScreen from './lib/person-screen.svelte';
@@ -188,6 +187,8 @@
     () => settings.modules,
     () => settings.safeMode !== undefined,
   );
+
+  const navItems = $derived(appNav(settings.dashboards, person.modules.pages));
   // Where a notice in the bell leads.
   const noticeHref = (notice: Notice): string | undefined => {
     if (
@@ -614,11 +615,9 @@
   {:else}
     <AppShell
       productName={settings.title}
-      navItems={withModuleNav(
-        routes(settings.dashboards),
-        moduleNav(person.modules.pages),
-      )}
+      {navItems}
       navGroups={navGroups()}
+      phoneTabs={phoneTabs(navItems)}
       settings={settingsRoute(settings.diagnostics)}
       currentPath={railPath}
       homeHref={PATHS.home}

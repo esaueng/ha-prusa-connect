@@ -136,4 +136,63 @@ describe('the phone bar', () => {
       .element(page.getByRole('link', { name: 'Printers' }))
       .not.toHaveAttribute('aria-current');
   });
+
+  describe('with tabs', () => {
+    const tabbed = {
+      productName: 'Prusa Connect',
+      items: ITEMS,
+      settings: SETTINGS,
+      tabs: ['jobs', 'printers', 'gone'],
+      connection: 'online' as const,
+    };
+
+    it('shows the named items in their order, and leaves out one there is not', async () => {
+      await render(PhoneBar, {
+        ...tabbed,
+        currentPath: '/jobs/0199e3a4-5bb5-7aac-8a2c-9c3982e6373f',
+      });
+
+      const links = page.getByRole('link');
+      await expect.element(links.first()).toHaveAttribute('href', '/jobs');
+      expect(
+        links.all().map((link) => link.element().textContent.trim()),
+      ).toEqual(['Jobs', 'Printers']);
+      // A page below an item is still in it.
+      await expect
+        .element(links.first())
+        .toHaveAttribute('aria-current', 'page');
+      await expect.element(links.nth(1)).not.toHaveAttribute('aria-current');
+    });
+
+    it('keeps every item in the menu, and closes it when a tab is followed', async () => {
+      await render(PhoneBar, { ...tabbed, currentPath: '/printers' });
+
+      await page.getByRole('button', { name: 'Menu' }).click();
+      const menu = page.getByRole('dialog');
+      await expect
+        .element(menu.getByRole('link', { name: 'Printers' }))
+        .toBeVisible();
+      const tab = page
+        .getByRole('navigation')
+        .getByRole('link', { name: 'Jobs' });
+      tab.element().addEventListener('click', (event) => {
+        event.preventDefault();
+      });
+      // The app measures the bar and keeps the menu's overlay off it, which
+      // nothing does here.
+      (tab.element() as HTMLElement).click();
+      await expect.element(menu).not.toBeInTheDocument();
+    });
+
+    it('says on the menu that the server is out of reach', async () => {
+      const { rerender } = await render(PhoneBar, {
+        ...tabbed,
+        currentPath: '/printers',
+      });
+      const menu = page.getByRole('button', { name: /^Menu/u });
+      await expect.element(menu).toHaveAccessibleName('Menu');
+      await rerender({ connection: 'offline' });
+      await expect.element(menu).toHaveAccessibleName(/^Menu, /u);
+    });
+  });
 });

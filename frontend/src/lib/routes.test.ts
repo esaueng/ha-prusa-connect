@@ -5,12 +5,14 @@ import { matchesPattern, paramsOf } from '@prusa/connect-ui/router';
 import { DEFAULT_MODULE_ICON, MODULE_ICONS } from '@prusa/connect-ui/slots';
 
 import {
+  appNav,
   EXTENSIONS,
   moduleNav,
   PATHS,
   PATTERNS,
   extensionDetailHref,
   jobsOfPrinterHref,
+  phoneTabs,
   settingsRoute,
   storageFileHref,
   storageHref,
@@ -100,6 +102,43 @@ test('a module with one page left in view keeps a plain row', () => {
   expect(items.map((item) => [item.label, item.children])).toEqual([
     ['Spools', undefined],
   ]);
+});
+
+const slicing = announced({
+  namespace: 'com.github.aux.prusa3d.server-slicing',
+  path: 'slicer',
+  title: 'Slicing',
+  href: '/m/com.github.aux.prusa3d.server-slicing/slicer',
+});
+
+test('the rail follows a print: its file, the slicer, the printer, the record', () => {
+  const items = appNav(true, [announced(), slicing]);
+
+  expect(items.slice(0, 5).map((item) => item.href)).toEqual([
+    PATHS.dashboards,
+    PATHS.storage,
+    slicing.href,
+    PATHS.printers,
+    PATHS.jobs,
+  ]);
+  // It is not listed a second time among the other modules' pages.
+  expect(items.filter((item) => item.label === 'Slicing')).toHaveLength(1);
+  expect(items[2]?.group).toBeUndefined();
+  expect(items.at(-1)?.label).toBe('Spools');
+  expect(items.at(-1)?.group).toBe(EXTENSIONS);
+});
+
+test('the bar of a phone holds the steps of a print, and no module of another kind', () => {
+  expect(phoneTabs(appNav(true, [announced(), slicing]))).toEqual([
+    'storage',
+    `module:${slicing.namespace}/slicer`,
+    'printers',
+    'jobs',
+  ]);
+  // A server without the slicer has three, and one that hides its page too.
+  expect(
+    phoneTabs(appNav(false, [announced(), { ...slicing, hidden: true }])),
+  ).toEqual(['storage', 'printers', 'jobs']);
 });
 
 test('the matcher answers a module page and captures both parts', () => {

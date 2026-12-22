@@ -33,6 +33,7 @@
   let {
     productName,
     items,
+    tabs = [],
     settings,
     currentPath,
     connection,
@@ -41,6 +42,10 @@
     onSignOut,
     bell,
   }: PhoneBarProps = $props();
+
+  const shown = $derived(
+    tabs.flatMap((id) => items.find((item) => item.id === id) ?? []),
+  );
 
   let open = $state(false);
   const expandedSections = new SvelteSet<string>();
@@ -53,6 +58,10 @@
   const sheetOverlayClass =
     // eslint-disable-next-line no-restricted-syntax -- see the comment above.
     'inset-x-0 top-0 bottom-[var(--app-phone-bar-height)]';
+
+  /** A cell of the bar with its name under its icon, as wide as the others. */
+  const tabClass =
+    'relative flex min-h-touch-target min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-sm py-1 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset';
 </script>
 
 {#snippet label(item: RailNavItem)}
@@ -122,24 +131,90 @@
   </li>
 {/snippet}
 
+{#snippet offlineDot(place: string)}
+  {#if connection === 'offline'}
+    <ConnectionStatus
+      state="offline"
+      presentation="dot"
+      class={['absolute ring-2 ring-background', place]}
+    />
+  {/if}
+{/snippet}
+
+{#snippet menuButton(
+  props: Record<string, unknown>,
+  Glyph: typeof MenuIcon,
+  name: string,
+)}
+  {#if shown.length > 0}
+    <Button
+      {...props}
+      variant="ghost"
+      aria-expanded={open}
+      aria-label={connection === 'offline'
+        ? `${name}, ${t('shell.offline')}`
+        : name}
+      class={[tabClass, 'h-auto! gap-0.5! px-0! py-1! text-xs!']}
+    >
+      <Glyph aria-hidden="true" class="size-6!" />
+      <span class="max-w-full truncate">{t('shell.menu')}</span>
+      {@render offlineDot('top-1 right-1/4')}
+    </Button>
+  {:else}
+    <Button
+      {...props}
+      variant="ghost"
+      size="icon-lg"
+      aria-expanded={open}
+      label={name}
+    >
+      <Glyph aria-hidden="true" class="size-6" />
+    </Button>
+  {/if}
+{/snippet}
+
 <nav
   aria-label={t('shell.nav')}
   data-slot="phone-bar"
-  class="grid min-h-16 grid-cols-bar items-center gap-1 border-t border-border bg-background px-2 pt-2 pb-safe-bottom-2"
+  class={[
+    'min-h-16 items-center border-t border-border bg-background pb-safe-bottom-2',
+    shown.length > 0
+      ? 'flex gap-0.5 px-1 pt-1'
+      : 'grid grid-cols-bar gap-1 px-2 pt-2',
+  ]}
 >
-  <span
-    class="relative flex w-fit min-w-0 items-center self-center px-2"
-    title={connection === 'offline' ? t('shell.offlineDetail') : undefined}
-  >
-    <ConnectLogo size="sm" label={productName} />
-    {#if connection === 'offline'}
-      <ConnectionStatus
-        state="offline"
-        presentation="dot"
-        class="absolute top-0 right-1 ring-2 ring-background"
-      />
-    {/if}
-  </span>
+  {#each shown as item (item.id)}
+    {@const Icon = item.icon}
+    {@const current =
+      isCurrent(item.href, currentPath) ||
+      item.children?.some((child) => isCurrent(child.href, currentPath))}
+    <a
+      href={item.href}
+      onclick={() => {
+        open = false;
+      }}
+      aria-current={current ? 'page' : undefined}
+      class={[
+        tabClass,
+        current
+          ? 'bg-selected text-selected-foreground'
+          : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+      ]}
+    >
+      {#if Icon}
+        <Icon aria-hidden="true" class="size-6 shrink-0" />
+      {/if}
+      <span class="max-w-full truncate">{item.label}</span>
+    </a>
+  {:else}
+    <span
+      class="relative flex w-fit min-w-0 items-center self-center px-2"
+      title={connection === 'offline' ? t('shell.offlineDetail') : undefined}
+    >
+      <ConnectLogo size="sm" label={productName} />
+      {@render offlineDot('top-0 right-1')}
+    </span>
+  {/each}
 
   <Sheet
     bind:open
@@ -151,29 +226,21 @@
       <!-- SheetClose, not the trigger again: bits-ui's trigger only opens. -->
       <SheetClose>
         {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon-lg"
-            aria-expanded={open}
-            label={t('shell.closeMenu')}
-          >
-            <XIcon aria-hidden="true" class="size-6" />
-          </Button>
+          {@render menuButton(
+            props as Record<string, unknown>,
+            XIcon,
+            t('shell.closeMenu'),
+          )}
         {/snippet}
       </SheetClose>
     {:else}
       <SheetTrigger>
         {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon-lg"
-            aria-expanded={open}
-            label={t('shell.menu')}
-          >
-            <MenuIcon aria-hidden="true" class="size-6" />
-          </Button>
+          {@render menuButton(
+            props as Record<string, unknown>,
+            MenuIcon,
+            t('shell.menu'),
+          )}
         {/snippet}
       </SheetTrigger>
     {/if}
@@ -223,5 +290,7 @@
     </SheetContent>
   </Sheet>
 
-  <span class="flex items-center justify-end gap-1">{@render bell?.()}</span>
+  <span class="flex shrink-0 items-center justify-end gap-1">
+    {@render bell?.()}
+  </span>
 </nav>

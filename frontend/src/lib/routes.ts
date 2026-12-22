@@ -172,7 +172,11 @@ export const printedHref = (printers: readonly string[]): string =>
 export const jobsOfPrinterHref = (printer: string): string =>
   `${PATHS.jobs}/printer/${encodeURIComponent(printer)}`;
 
-/** The rail. `dashboards` is false on a server that leaves them out. */
+/**
+ * The app's own destinations, in the order a print goes through them: its
+ * file, the printer, the record. `dashboards` is false on a server that
+ * leaves them out.
+ */
 export const routes = (dashboards = true): NavItem[] => [
   ...(dashboards
     ? [
@@ -185,6 +189,12 @@ export const routes = (dashboards = true): NavItem[] => [
       ]
     : []),
   {
+    id: 'storage',
+    label: t('app.nav.storage'),
+    href: PATHS.storage,
+    icon: HardDriveIcon,
+  },
+  {
     id: 'printers',
     label: t('app.nav.printers'),
     href: PATHS.printers,
@@ -195,12 +205,6 @@ export const routes = (dashboards = true): NavItem[] => [
     label: t('app.nav.jobs'),
     href: PATHS.jobs,
     icon: ListChecksIcon,
-  },
-  {
-    id: 'storage',
-    label: t('app.nav.storage'),
-    href: PATHS.storage,
-    icon: HardDriveIcon,
   },
   // ADR-20260930-rq4.
   ...(FEATURES.tags
@@ -253,6 +257,39 @@ export const moduleNav = (pages: readonly AnnouncedPage[]): RailNavItem[] => {
     ];
   });
 };
+
+/**
+ * The module whose page is a step of a print. It stands after Storage, where
+ * its models come from, and not under Extensions.
+ */
+const SLICING = 'com.github.aux.prusa3d.server-slicing';
+
+/** The rail: the app's own destinations, and the pages of the modules. */
+export const appNav = (
+  dashboards: boolean,
+  pages: readonly AnnouncedPage[],
+): RailNavItem[] => {
+  const slicing = moduleNav(
+    pages.filter((page) => page.namespace === SLICING),
+  ).map((item) => ({ ...item, group: undefined }));
+
+  return [
+    ...routes(dashboards).flatMap((item) =>
+      item.id === 'storage' ? [item, ...slicing] : [item],
+    ),
+    ...moduleNav(pages.filter((page) => page.namespace !== SLICING)),
+  ];
+};
+
+/** What a phone's bar shows of the rail: the steps of a print. */
+export const phoneTabs = (items: readonly RailNavItem[]): string[] =>
+  items
+    .filter(
+      (item) =>
+        ['storage', 'printers', 'jobs'].includes(item.id) ||
+        item.id.startsWith(`module:${SLICING}`),
+    )
+    .map((item) => item.id);
 
 /**
  * Settings is not one of the destinations above. `diagnostics` is false on a
