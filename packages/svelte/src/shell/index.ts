@@ -26,6 +26,11 @@ export {
   JobsScreen,
   type JobsSource,
 } from './jobs';
+export {
+  CameraPlayer,
+  type CameraPlayerProps,
+  type CameraPlayerVariant,
+} from './camera-player';
 export { FileDetailScreen, type FilePrint } from './file-detail';
 export {
   JobDetailScreen,

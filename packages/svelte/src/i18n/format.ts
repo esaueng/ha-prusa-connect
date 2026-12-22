@@ -64,15 +64,20 @@ export const formatDate = (
 export const formatDateTime = (value: string | number | Date): string =>
   formatDate(value, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** How long ago, or how long until: "3 minutes ago", "in 2 days". */
+/**
+ * How long ago, or how long until: "3 minutes ago", "in 2 days". `narrow` is
+ * the shortest spelling, for a label with little room: "3m ago".
+ */
 export const formatRelative = (
   value: number,
   unit: Intl.RelativeTimeFormatUnit,
+  style: Intl.RelativeTimeFormatStyle = 'long',
 ): string =>
   held(
     RELATIVES,
-    locale.current,
-    () => new Intl.RelativeTimeFormat(locale.current, { numeric: 'auto' }),
+    `${locale.current}:${style}`,
+    () =>
+      new Intl.RelativeTimeFormat(locale.current, { numeric: 'auto', style }),
   ).format(value, unit);
 
 /** A list of words as this language joins them. */
