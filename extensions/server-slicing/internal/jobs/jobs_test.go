@@ -582,6 +582,30 @@ func TestARequestTheModuleCannotTakeIsRefused(t *testing.T) {
 			jobs.Request{By: alice, Source: jobs.Source{Storage: "shelf", Path: "part.3mf"}, Format: "stl"},
 			jobs.CodeInvalid,
 		},
+		"a model with no path": {
+			jobs.Request{
+				By:     alice,
+				Source: jobs.Source{Storage: "shelf", Path: "part.3mf"},
+				Models: []jobs.File{{Storage: "shelf"}},
+			},
+			jobs.CodeInvalid,
+		},
+		"more models than a plate holds": {
+			jobs.Request{
+				By:     alice,
+				Source: jobs.Source{Storage: "shelf", Path: "part.3mf"},
+				Models: make([]jobs.File, jobs.MaxModels+1),
+			},
+			jobs.CodeInvalid,
+		},
+		"a model with a path past the limit": {
+			jobs.Request{
+				By:     alice,
+				Source: jobs.Source{Storage: "shelf", Path: "part.3mf"},
+				Models: []jobs.File{{Storage: "shelf", Path: strings.Repeat("a", 2000)}},
+			},
+			jobs.CodeInvalid,
+		},
 		"an upload with no storage": {
 			jobs.Request{By: alice, Source: jobs.Source{Upload: "part.3mf"}, Upload: []byte("x")},
 			jobs.CodeInvalid,
@@ -601,7 +625,7 @@ func TestARequestTheModuleCannotTakeIsRefused(t *testing.T) {
 		})
 	}
 
-	if listed, total := w.manager.List("", true, "", 0); total != 0 || len(listed) != 0 {
+	if listed, total := w.manager.List("", true, jobs.Filter{}, 0); total != 0 || len(listed) != 0 {
 		t.Fatalf("a refused request left %d jobs", total)
 	}
 }
@@ -914,16 +938,80 @@ func TestAPersonListsTheirOwnJobs(t *testing.T) {
 		}
 	}
 
-	if listed, total := w.manager.List(bob, false, "", 10); total != 1 || len(listed) != 1 || listed[0].By != bob {
+	if listed, total := w.manager.List(
+		bob,
+		false,
+		jobs.Filter{},
+		10,
+	); total != 1 || len(listed) != 1 ||
+		listed[0].By != bob {
 		t.Fatalf("bob lists %d of %d", len(listed), total)
 	}
 
-	if listed, total := w.manager.List(alice, false, "", 1); total != 2 || len(listed) != 1 {
+	if listed, total := w.manager.List(alice, false, jobs.Filter{}, 1); total != 2 || len(listed) != 1 {
 		t.Fatalf("alice lists %d of %d", len(listed), total)
 	}
 
-	if _, total := w.manager.List("", true, jobs.Queued, 0); total != 3 {
+	if _, total := w.manager.List("", true, jobs.Filter{State: jobs.Queued}, 0); total != 3 {
 		t.Fatalf("everybody's queued jobs count %d", total)
+	}
+}
+
+// A plate is saved as a project of its own, so the job names the models it was
+// put together from. A person finds a model's jobs by it, and those of a
+// project sliced as it is.
+func TestTheJobsOfAModelAreListed(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{})
+	w.shelf.put("plate.3mf", threeMF(t, "binary"))
+	w.shelf.put("part.3mf", threeMF(t, "binary"))
+	w.shelf.set(bob, "read_storage", "write_storage")
+
+	arm := jobs.File{Storage: "shelf", Path: "models/arm.stl"}
+	leg := jobs.File{Storage: "shelf", Path: "models/leg.step"}
+
+	submit := func(by, source string, models ...jobs.File) jobs.Job {
+		t.Helper()
+
+		job, err := w.manager.Submit(t.Context(), jobs.Request{
+			By: by, Source: jobs.Source{Storage: "shelf", Path: source}, Models: models,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return job
+	}
+
+	both := submit(alice, "plate.3mf", arm, leg, arm)
+	submit(alice, "plate.3mf", leg)
+	submit(bob, "plate.3mf", arm)
+
+	whole := submit(alice, "part.3mf")
+
+	if !slices.Equal(both.Models, []jobs.File{arm, leg}) {
+		t.Errorf("the job names %v, want each model once", both.Models)
+	}
+
+	for name, held := range map[string]struct {
+		file jobs.File
+		want []string
+	}{
+		"a model of a plate":          {arm, []string{both.ID}},
+		"a project sliced as it is":   {jobs.File{Storage: "shelf", Path: "part.3mf"}, []string{whole.ID}},
+		"the file of another storage": {jobs.File{Storage: "attic", Path: arm.Path}, nil},
+	} {
+		listed, total := w.manager.List(alice, false, jobs.Filter{File: held.file}, 0)
+
+		var ids []string
+		for _, job := range listed {
+			ids = append(ids, job.ID)
+		}
+
+		if !slices.Equal(ids, held.want) || total != len(held.want) {
+			t.Errorf("%s lists %v of %d, want %v", name, ids, total, held.want)
+		}
 	}
 }
 

@@ -90,6 +90,8 @@ type Request struct {
 	// By is who asks, as the host named them.
 	By     string
 	Source Source
+	// Models are the files the project was put together from.
+	Models []File
 	// Upload is the project itself, for a job whose source is an upload.
 	Upload        []byte
 	Output        Target
@@ -300,6 +302,11 @@ func (m *Manager) check(ctx context.Context, request Request) (*Job, error) {
 		return nil, refuse(CodeInvalid, "the format is %q, and the formats are bgcode and gcode", request.Format)
 	}
 
+	models, err := modelsOf(request.Models)
+	if err != nil {
+		return nil, err
+	}
+
 	source, output, err := m.places(ctx, request)
 	if err != nil {
 		return nil, err
@@ -327,7 +334,8 @@ func (m *Manager) check(ctx context.Context, request Request) (*Job, error) {
 
 	return &Job{
 		ID: newID(), State: Queued, Progress: 0, By: request.By,
-		Source: source, Output: output, Slicer: request.Slicer, Profile: request.Profile, Selection: request.Selection,
+		Source: source, Models: models, Output: output,
+		Slicer: request.Slicer, Profile: request.Profile, Selection: request.Selection,
 		Format: request.Format, Overwrite: request.Overwrite, KeepPlacement: request.KeepPlacement,
 		Settings: request.Settings, Presets: request.Presets, Overrides: request.Overrides, CreatedAt: now,
 	}, nil
@@ -557,9 +565,8 @@ func (m *Manager) Get(id string) (Job, bool) {
 }
 
 // List answers the jobs of one person, or of everybody when all is set,
-// newest first. state filters by state when it is set. total counts what the
-// filter matched, before limit.
-func (m *Manager) List(by string, all bool, state State, limit int) ([]Job, int) {
+// newest first. total counts what the filter took, before limit.
+func (m *Manager) List(by string, all bool, filter Filter, limit int) ([]Job, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -569,7 +576,7 @@ func (m *Manager) List(by string, all bool, state State, limit int) ([]Job, int)
 	for _, v := range slices.Backward(m.order) {
 		job := m.jobs[v]
 
-		if (!all && job.By != by) || (state != "" && job.State != state) {
+		if (!all && job.By != by) || !filter.takes(job) {
 			continue
 		}
 

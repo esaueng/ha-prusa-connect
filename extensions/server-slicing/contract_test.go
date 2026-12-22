@@ -176,6 +176,9 @@ func TestEveryAnswerHoldsToTheFragment(t *testing.T) {
 
 	drive()
 
+	r.held(t, doc, alice, "/jobs", http.MethodGet, "/jobs?file=shelf:part.3mf", "", http.StatusOK)
+	r.held(t, doc, alice, "/jobs", http.MethodGet, "/jobs?file=part.3mf", "", http.StatusBadRequest)
+
 	r.held(t, doc, alice, "/jobs", http.MethodPost, "/jobs",
 		`{"source":{"storage":"shelf","path":"part.3mf"},"overwrite":true}`, http.StatusAccepted)
 	r.held(t, doc, alice, "/jobs/{id}", http.MethodGet, "/jobs/"+job.ID, "", http.StatusOK)

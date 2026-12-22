@@ -501,12 +501,40 @@
           }
         }
       },
+      "Model": {
+        "type": "object",
+        "description": "A file in a storage a project was put together from.",
+        "required": [
+          "storage",
+          "path"
+        ],
+        "properties": {
+          "storage": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The storage the file is in."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file inside it."
+          }
+        }
+      },
       "SubmitBody": {
         "type": "object",
         "description": "A project in a storage to slice.",
         "properties": {
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "models": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The files in a storage the project was put together from. The module records them and does not read them, so a page finds the jobs of a model by them.",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
           },
           "output": {
             "$ref": "#/components/schemas/Target"
@@ -897,6 +925,14 @@
           },
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "models": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "The files in a storage the project was put together from, as the request named them. A file may be gone or changed since.",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
           },
           "output": {
             "$ref": "#/components/schemas/Target"
@@ -1633,6 +1669,16 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 200
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "description": "Only the jobs sliced from this file, as a storage and a path, such as local:models/part.stl. The file is the project of the job or one of its models.",
+            "schema": {
+              "type": "string",
+              "maxLength": 1100
             }
           }
         ],
