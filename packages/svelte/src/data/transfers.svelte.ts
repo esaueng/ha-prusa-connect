@@ -321,6 +321,15 @@ export class Transfers {
   }
 
   /**
+   * Reads the transfers again, also while a read is in flight. That one may
+   * have left before what the caller has just learned of, such as a print that
+   * began, so its answer is dropped.
+   */
+  refresh(): Promise<void> {
+    return this.#fresh();
+  }
+
+  /**
    * Opens the stream and applies what it sends. The returned function closes
    * it, and an application calls that on teardown (svelte-testing.md).
    */

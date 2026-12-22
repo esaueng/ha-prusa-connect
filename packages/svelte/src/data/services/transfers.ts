@@ -157,10 +157,11 @@ const landing = (
   const ran = partsOf(printed);
   if (sent.length !== ran.length) return 'other';
 
+  const named = displayName?.toLowerCase();
   const shown =
-    displayName === undefined || SHORT_NAME.test(displayName)
+    named !== undefined && SHORT_NAME.test(named) && named === ran.at(-1)
       ? undefined
-      : displayName.toLowerCase();
+      : named;
 
   let answer: 'this' | 'maybe' = 'this';
   for (const [at, a] of sent.entries()) {

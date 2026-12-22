@@ -112,21 +112,10 @@
   );
   $effect(() => {
     const stores = sends;
-    let wanted = true;
-    const read = async (store: (typeof stores)[number]): Promise<void> => {
-      // A read on its way may have been answered before the newest print, and
-      // load() joins it.
-      const early = store.loading;
-      await store.load();
-      if (early && wanted) await store.load();
-    };
     untrack(() => {
-      for (const store of stores) void read(store);
+      // A read on its way may have been answered before the newest print.
+      for (const store of stores) void store.refresh();
     });
-
-    return () => {
-      wanted = false;
-    };
   });
   const prints = $derived(
     printed

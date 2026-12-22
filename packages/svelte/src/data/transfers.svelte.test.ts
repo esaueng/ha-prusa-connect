@@ -180,6 +180,47 @@ describe('Transfers', () => {
     expect(calls.list).toBe(1);
   });
 
+  // A read says it is done a moment before load() stops joining it, so both
+  // moments are asked for.
+  it.each(['on its way', 'just answered'])(
+    'reads again on a refresh, with an older read %s',
+    async (moment) => {
+      const { client } = stubClient([]);
+      let reads = 0;
+      let answer: () => void = () => undefined;
+      const old = new Promise<{ items: Transfer[] }>((resolve) => {
+        answer = () => {
+          resolve({ items: [] });
+        };
+      });
+      const store = createTransfers(
+        {
+          ...client,
+          listDeviceTransfers: () => {
+            reads += 1;
+
+            return reads === 1
+              ? old
+              : Promise.resolve({ items: [transferOf('t-1', 'done')] });
+          },
+        },
+        'printer-1',
+      );
+      const first = store.load();
+      if (moment === 'just answered') {
+        answer();
+        while (store.loading) await Promise.resolve();
+      }
+
+      const again = store.refresh();
+      answer();
+      await Promise.all([first, again]);
+
+      expect(reads).toBe(2);
+      expect(store.rows.map((row) => row.transferId)).toEqual(['t-1']);
+    },
+  );
+
   it('opens a transfer from a started frame it never listed', async () => {
     const { client } = stubClient([]);
     const store = createTransfers(client, 'printer-1');
