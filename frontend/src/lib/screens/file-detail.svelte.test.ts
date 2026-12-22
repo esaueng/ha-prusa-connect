@@ -213,6 +213,21 @@ describe('the file page', () => {
 });
 
 describe('the prints of a file', () => {
+  const sends = {
+    items: [
+      {
+        bytes_sent: 2048,
+        bytes_total: 2048,
+        ended_at: '2026-09-02T07:59:00Z',
+        path: 'usb/bracket.bgcode',
+        source: 'models/bracket.bgcode',
+        started_at: '2026-09-02T07:58:00Z',
+        state: 'done',
+        storage: 'usb',
+        transfer_id: 't',
+      },
+    ],
+  };
   const printed: Routes = {
     ...SERVED,
     'GET /api/v1/devices': json(200, {
@@ -241,21 +256,7 @@ describe('the prints of a file', () => {
               ]
             : [],
       }),
-    'GET /api/v1/devices/a/transfers': json(200, {
-      items: [
-        {
-          bytes_sent: 2048,
-          bytes_total: 2048,
-          ended_at: '2026-09-02T07:59:00Z',
-          path: 'usb/bracket.bgcode',
-          source: 'models/bracket.bgcode',
-          started_at: '2026-09-02T07:58:00Z',
-          state: 'done',
-          storage: 'usb',
-          transfer_id: 't',
-        },
-      ],
-    }),
+    'GET /api/v1/devices/a/transfers': json(200, sends),
   };
 
   it('lists the prints this server sent the file for', async () => {
@@ -267,6 +268,69 @@ describe('the prints of a file', () => {
       .element(page.getByRole('link', { name: /Alpha$/u }))
       .toHaveAttribute('href', '/printers/a');
     expect(document.querySelector('a[href="/jobs/job-1"]')).not.toBeNull();
+  });
+
+  /** The page with its reads of the transfers counted. */
+  const counted = (search: string) => {
+    const reads = { count: 0 };
+    const ctx = appContext(
+      {
+        ...printed,
+        'GET /api/v1/devices/a/transfers': () => {
+          reads.count += 1;
+
+          return json(200, sends);
+        },
+      },
+      { params, search },
+    );
+
+    return { ctx, reads };
+  };
+
+  // The printers report all the time, and each report is a new list of them.
+  it('reads the transfers once, however often the printers report', async () => {
+    const { ctx, reads } = counted('?tab=prints');
+
+    await render(FileDetail, { props: { ctx } });
+    await expect
+      .element(page.getByRole('link', { name: /Alpha$/u }))
+      .toBeVisible();
+    await ctx.fleet.load();
+    await ctx.fleet.load();
+    await ctx.jobs.load();
+
+    expect(reads.count).toBe(1);
+  });
+
+  it('reads nothing for the prints before their tab is open', async () => {
+    const { ctx, reads } = counted('');
+
+    await render(FileDetail, { props: { ctx } });
+    await expect
+      .element(page.getByRole('tab', { name: 'Prints' }))
+      .toBeVisible();
+    await ctx.fleet.load();
+
+    expect(reads.count).toBe(0);
+    expect(ctx.jobs.loaded).toBe(false);
+  });
+
+  it('says why the prints could not be read', async () => {
+    const ctx = appContext(
+      { ...printed, 'GET /api/v1/jobs': json(503, {}) },
+      { params, search: '?tab=prints' },
+    );
+
+    await render(FileDetail, { props: { ctx } });
+
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    expect(
+      page
+        .getByRole('status', { name: 'Reading the prints of this file' })
+        .query(),
+    ).toBeNull();
+    expect(page.getByText('Not printed yet').query()).toBeNull();
   });
 
   it('has no list of prints for a file that is sliced first', async () => {

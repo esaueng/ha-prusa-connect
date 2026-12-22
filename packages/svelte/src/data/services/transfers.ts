@@ -120,30 +120,56 @@ export const thumbnailByLanding = (
   return pictures;
 };
 
-/** A path as FAT compares it: in any case, and with no leading slash. */
-const plainPath = (path: string): string =>
-  path.replace(/^\/+/u, '').toLowerCase();
+/** The folders and the name of a path as FAT compares them, in any case. */
+const partsOf = (path: string): string[] =>
+  path.replace(/^\/+/u, '').toLowerCase().split('/');
 
-/** A name FAT made up for a file whose own is too long, such as PLATE~1.GCO. */
+/** A name FAT made up for one that is too long, such as PLATE~1.GCO. */
 const SHORT_NAME = /~\d+(?:\.[^./]{0,3})?$/u;
+
+/** A name FAT keeps as it is. Any other may have a short one beside it. */
+const FITS_FAT = /^[\w-]{1,8}(?:\.[\w-]{1,3})?$/u;
+
+/**
+ * Whether FAT may have made `short` up for `long`. Each system shortens a name
+ * its own way, and all of them keep how it begins, so no more is compared.
+ */
+const mayShorten = (short: string, long: string): boolean => {
+  if (!SHORT_NAME.test(short) || FITS_FAT.test(long)) return false;
+  const first = long.replace(/^[. ]+/u, '').charAt(0);
+
+  return !/[a-z\d]/u.test(first) || short.startsWith(first);
+};
 
 /**
  * Whether a send landed on the file a print names. The print names it as the
- * machine does: with a leading slash, and on a FAT drive by the short name,
- * which only the name on the printer's screen then tells from another file.
+ * machine does: with a leading slash, and on a FAT drive by short names. The
+ * name on the printer's screen is the whole name of the file, and nothing says
+ * the whole name of a folder, so a folder leaves the answer open.
  */
-const landedOn = (
+const landing = (
   landed: string,
   printed: string,
   displayName: string | undefined,
-): boolean => {
-  const [a, b] = [plainPath(landed), plainPath(printed)];
-  if (a === b) return true;
-  if (displayName === undefined || !SHORT_NAME.test(b)) return false;
+): 'this' | 'maybe' | 'other' => {
+  const sent = partsOf(landed);
+  const ran = partsOf(printed);
+  if (sent.length !== ran.length) return 'other';
 
-  return (
-    a === `${b.slice(0, b.lastIndexOf('/') + 1)}${displayName.toLowerCase()}`
-  );
+  let answer: 'this' | 'maybe' = 'this';
+  for (const [at, a] of sent.entries()) {
+    const b = ran[at] ?? '';
+    if (a === b) continue;
+    const whole = [
+      { short: b, long: a },
+      { short: a, long: b },
+    ].find(({ short, long }) => mayShorten(short, long))?.long;
+    if (whole === undefined) return 'other';
+    if (at < sent.length - 1 || displayName === undefined) answer = 'maybe';
+    else if (whole !== displayName.toLowerCase()) return 'other';
+  }
+
+  return answer;
 };
 
 /**
@@ -152,6 +178,9 @@ const landedOn = (
  * then had not replaced the file, and a send after the print is another file.
  * `displayName` is what the printer calls the file on its screen, which finds
  * a file the print names by its short name.
+ *
+ * The answer is undefined when the newest send may be the file and nothing says
+ * so for certain. An older one that fits would then name the wrong file.
  *
  * The rows are compared by their times, never by their order. Two sends that
  * finished at the same moment are told apart by the later start. A row with no
@@ -168,9 +197,11 @@ export const lastSentBefore = (
     value === undefined ? Number.NaN : Date.parse(value);
 
   let found: TransferRow | undefined;
+  let certain = false;
   for (const row of rows) {
     if (row.state !== TRANSFER_DONE) continue;
-    if (!landedOn(row.path, path, displayName)) continue;
+    const fits = landing(row.path, path, displayName);
+    if (fits === 'other') continue;
     const ended = timeOf(row.endedAt);
     if (Number.isNaN(ended) || ended > printAt) continue;
 
@@ -180,10 +211,13 @@ export const lastSentBefore = (
       ended > best ||
       (ended === best &&
         (timeOf(row.startedAt) || 0) > (timeOf(found.startedAt) || 0));
-    if (newer) found = row;
+    if (newer) {
+      found = row;
+      certain = fits === 'this';
+    }
   }
 
-  return found;
+  return certain ? found : undefined;
 };
 
 const textOf = (value: unknown): string | undefined =>

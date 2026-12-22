@@ -11,7 +11,12 @@
   } from '@prusa/connect-ui/slots';
   import { onMount, type Snippet, untrack } from 'svelte';
 
-  import { filePrints, isGcode, printersThatRan } from '../file-prints';
+  import {
+    filePrints,
+    isGcode,
+    printersThatRan,
+    printsKey,
+  } from '../file-prints';
   import { printedHref, storageHref } from '../routes';
   import type { AppContext } from '../screens';
 
@@ -77,43 +82,57 @@
 
   const description = $derived(storage.describedFile(name, path));
 
-  // The prints that ran this file, for a file that is printed as it is.
+  // The open tab sits in the query, because the file's path already fills
+  // the rest of the address.
+  const tab = $derived(new URLSearchParams(ctx.search).get('tab') ?? undefined);
+
+  // The prints that ran this file, for a file that is printed as it is. They
+  // are read once their tab is open.
   const file = $derived({ storage: name, path });
   const printed = $derived(isGcode(path));
+  const printsOpen = $derived(printed && tab === 'prints');
   $effect(() => {
     // The read waits for the printers, which name the prints.
-    if (printed && ctx.fleet.loaded) void ctx.jobs.load();
+    if (printsOpen && ctx.fleet.loaded)
+      untrack(() => {
+        void ctx.jobs.load();
+      });
   });
-  // A print that starts or ends while the page is open is read at once.
-  $effect(() => (printed ? ctx.jobs.watch(ctx.fleet) : undefined));
-  const ran = $derived(printed ? printersThatRan(file, ctx.jobs.printers) : []);
+  // A print that starts or ends while the tab is open is read at once.
+  $effect(() => (printsOpen ? ctx.jobs.watch(ctx.fleet) : undefined));
+  const asked = $derived(printsOpen ? printsKey(ctx.jobs.printers) : '');
   // On its own, because a reading of a store in the run that first builds it
   // is not followed.
-  const sends = $derived(ran.map((id) => ctx.transfers(id)));
+  const sends = $derived(
+    asked === ''
+      ? []
+      : untrack(() => printersThatRan(ctx.jobs.printers)).map((id) =>
+          ctx.transfers(id),
+        ),
+  );
   $effect(() => {
-    const asked = sends;
+    const stores = sends;
     untrack(() => {
-      for (const store of asked) void store.load();
+      for (const store of stores) void store.load();
     });
   });
   const prints = $derived(
-    !printed || ctx.jobs.error !== undefined
-      ? undefined
-      : filePrints(
+    printed
+      ? filePrints(
           file,
           ctx.jobs.printers,
           (id) => sends.find((store) => store.deviceId === id)?.rows ?? [],
           (id) => devices.find((device) => device.id === id)?.model,
-        ),
+        )
+      : undefined,
+  );
+  const printsFault = $derived(
+    ctx.jobs.error ?? sends.find((store) => store.error !== undefined)?.error,
   );
   const printsLoading = $derived(
-    !ctx.jobs.loaded ||
-      sends.some((store) => !store.loaded && store.error === undefined),
+    printsFault === undefined &&
+      (!ctx.jobs.loaded || sends.some((store) => !store.loaded)),
   );
-
-  // The open tab sits in the query, because the file's path already fills
-  // the rest of the address.
-  const tab = $derived(new URLSearchParams(ctx.search).get('tab') ?? undefined);
   const showTab = (next: string): void => {
     const rest = new URLSearchParams([
       ...[...new URLSearchParams(ctx.search)].filter(([key]) => key !== 'tab'),
@@ -178,6 +197,7 @@
   {acts}
   {prints}
   {printsLoading}
+  {printsFault}
   {description}
   fault={storage.filesError ?? storage.error}
   loading={storage.loading || storage.filesLoading || !listed}

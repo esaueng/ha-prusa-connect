@@ -20,32 +20,27 @@ export interface StoredFile {
 export const isGcode = (path: string): boolean =>
   /\.(?:bgcode|gcode|gco|g)$/iu.test(path);
 
-/** The file's name with no folder and no extension. */
-const stemOf = (path: string): string =>
-  (path.split('/').at(-1) ?? path).replace(/\.[^.]+$/u, '').toLowerCase();
+/**
+ * The printers that ran anything, whose transfers say whether it was this file.
+ * A send may give the file any name, so the name of a print rules none out.
+ */
+export const printersThatRan = (printers: readonly JobsPrinter[]): string[] =>
+  printers
+    .filter((printer) => (printer.jobs?.length ?? 0) > 0)
+    .map((printer) => printer.id);
 
 /**
- * The printers that ran a file of this name, whose transfers say whether it
- * was this one. A printer that keeps both files under one name adds to the
- * name, so the name is looked for and not compared. On a FAT drive only the
- * name on the screen is the whole one.
+ * What the transfers are read for: the printers and the prints of each, as
+ * text. A printer reports many times a minute, and only a new print makes its
+ * transfers worth another reading.
  */
-export const printersThatRan = (
-  file: StoredFile,
-  printers: readonly JobsPrinter[],
-): string[] => {
-  const stem = stemOf(file.path);
-
-  return printers
-    .filter((printer) =>
-      printer.jobs?.some((job) =>
-        [job.path, job.display_name].some((name) =>
-          stemOf(name).includes(stem),
-        ),
-      ),
-    )
-    .map((printer) => printer.id);
-};
+export const printsKey = (printers: readonly JobsPrinter[]): string =>
+  JSON.stringify(
+    printers.map((printer) => [
+      printer.id,
+      (printer.jobs ?? []).map((job) => job.id).sort(),
+    ]),
+  );
 
 const secondsOf = (started: string, ended: string): number | undefined => {
   const seconds = (Date.parse(ended) - Date.parse(started)) / 1000;
@@ -62,7 +57,7 @@ export const filePrints = (
 ): FilePrint[] => {
   const prints: FilePrint[] = [];
 
-  for (const id of printersThatRan(file, printers)) {
+  for (const id of printersThatRan(printers)) {
     const printer = printers.find((one) => one.id === id);
     const rows = sentTo(id);
     for (const job of printer?.jobs ?? []) {

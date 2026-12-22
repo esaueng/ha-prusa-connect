@@ -63,6 +63,7 @@
     acts,
     prints,
     printsLoading = false,
+    printsFault,
     description,
     fault,
     loading = false,
@@ -324,6 +325,9 @@
 {#snippet printsTab()}
   <Card>
     <CardContent class="flex flex-col gap-4">
+      {#if printsFault !== undefined}
+        <FaultAlert fault={describeFault(printsFault)} />
+      {/if}
       {#if printsLoading && !prints?.length}
         <div
           class="flex flex-col gap-2"
@@ -334,12 +338,14 @@
           <Skeleton class="h-12 w-full" />
         </div>
       {:else if prints === undefined || prints.length === 0}
-        <EmptyState
-          icon={HistoryIcon}
-          heading={t('fileDetail.prints.none.heading')}
-          headingLevel="h2"
-          description={t('fileDetail.prints.none.detail')}
-        />
+        {#if printsFault === undefined}
+          <EmptyState
+            icon={HistoryIcon}
+            heading={t('fileDetail.prints.none.heading')}
+            headingLevel="h2"
+            description={t('fileDetail.prints.none.detail')}
+          />
+        {/if}
       {:else}
         <RowList>
           {#each prints as print (print.id)}
