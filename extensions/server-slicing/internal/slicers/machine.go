@@ -8,11 +8,12 @@ import (
 // MachineBinaries are where a package manager or the PrusaSlicer installer
 // puts the executable on each operating system. A Debian or Arch package
 // writes /usr/bin/prusa-slicer. Each path is one only an administrator of the
-// machine can write.
+// machine can write. /usr/local/bin is left out, because Debian gives a group
+// the right to write there.
 func MachineBinaries(goos string) []string {
 	switch goos {
 	case "linux":
-		return []string{"/usr/bin/prusa-slicer", "/usr/local/bin/prusa-slicer"}
+		return []string{"/usr/bin/prusa-slicer"}
 	case "darwin":
 		return []string{
 			"/Applications/Original Prusa Drivers/PrusaSlicer.app/Contents/MacOS/PrusaSlicer",

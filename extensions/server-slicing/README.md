@@ -82,12 +82,13 @@ looks for the executable in these places when it starts:
 
 | system | place |
 |---|---|
-| Linux | `/usr/bin/prusa-slicer`, where the Debian, Ubuntu and Arch packages put it, and `/usr/local/bin/prusa-slicer` |
+| Linux | `/usr/bin/prusa-slicer`, where the Debian, Ubuntu and Arch packages put it |
 | macOS | `/Applications/PrusaSlicer.app` and `/Applications/Original Prusa Drivers/PrusaSlicer.app` |
 | Windows | `C:\Program Files\Prusa3D\PrusaSlicer` |
 
 On Debian, `apt-get install --no-install-recommends prusa-slicer` is enough.
-The program runs with no display.
+The program runs with no display. Name an executable in any other place, such
+as `/usr/local/bin`, in `local_binaries`.
 
 ### Saved profiles for STL files
 
