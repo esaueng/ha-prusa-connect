@@ -114,6 +114,53 @@ describe('the printers nearby on the printers page', () => {
   });
 });
 
+describe('a print commanded from the printers page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends a pause to the printer whose card asked for it', async () => {
+    const routes: Routes = {
+      ...SERVED,
+      'GET /api/v1/devices': json(200, {
+        items: [
+          {
+            ...deviceOf('a', 'Alpha'),
+            connected: true,
+            actions: ['observe', 'operate'],
+          },
+          {
+            ...deviceOf('b', 'Beta'),
+            connected: true,
+            actions: ['observe'],
+          },
+        ],
+        total: 2,
+      }),
+      'POST /api/v1/devices/a/commands': json(200, {
+        ok: true,
+        command_id: 'c',
+      }),
+    };
+    const fetcher = stubFetch(routes);
+    vi.stubGlobal('fetch', fetcher.fetch);
+    await render(Printers, { props: { ctx: appContext(routes) } });
+    await expect.element(page.getByText('Alpha').first()).toBeInTheDocument();
+    await page.getByRole('radio', { name: 'Cards' }).click();
+
+    await page.getByRole('button', { name: 'Actions for Alpha' }).click();
+    await page.getByRole('menuitem', { name: 'Pause' }).click();
+
+    await expect
+      .poll(() => fetcher.count('POST /api/v1/devices/a/commands'))
+      .toBe(1);
+    // A person who may only look at a printer is offered nothing for it.
+    expect(
+      page.getByRole('button', { name: 'Actions for Beta' }).query(),
+    ).toBeNull();
+  });
+});
+
 describe('removing a printer from the printers page', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

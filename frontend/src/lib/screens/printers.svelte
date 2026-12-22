@@ -5,11 +5,13 @@
 <script lang="ts">
   import {
     DeviceAdministration,
+    DeviceCommands,
     FLEET_REFRESH_FLOOR_MS,
   } from '@prusa/connect-ui/data';
   import { FEATURES, homeOn } from '@prusa/connect-ui/domain';
   import {
     type CameraFeed,
+    CommandAnnouncer,
     NearbyPrintersPanel,
     PrintersScreen,
   } from '@prusa/connect-ui/shell';
@@ -104,6 +106,12 @@
   // A retired printer leaves the page once the server has taken it, so the
   // page is read again then.
   const actions = {
+    // The page follows no command, so each one is told how it ended by itself.
+    command: async (deviceId: string, verb: string): Promise<void> => {
+      const commands = new DeviceCommands(client, deviceId);
+      await commands.send(verb);
+      new CommandAnnouncer().observe(deviceId, commands.last);
+    },
     retire: async (deviceId: string): Promise<void> => {
       const store = listing;
       if (await new DeviceAdministration(client, deviceId).retire()) {

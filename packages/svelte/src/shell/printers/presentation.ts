@@ -138,6 +138,7 @@ export const printerRowOf = (
     severity: issue?.severity,
     retired: device.retired,
     removable: mayRemove(device),
+    observeOnly: device.actions?.includes('operate') === false,
     detailHref: printerHref(device.id),
   };
 };

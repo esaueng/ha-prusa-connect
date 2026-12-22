@@ -64,6 +64,8 @@ export interface PrinterRow {
   retired: { reason: string; at: string } | undefined;
   /** Whether this reader may remove the printer from its card. */
   removable: boolean;
+  /** This reader may look at the printer and send it nothing. */
+  observeOnly?: boolean | undefined;
   detailHref: string;
 }
 
