@@ -144,8 +144,9 @@ const mayShorten = (short: string, long: string): boolean => {
 /**
  * Whether a send landed on the file a print names. The print names it as the
  * machine does: with a leading slash, and on a FAT drive by short names. The
- * name on the printer's screen is the whole name of the file, and nothing says
- * the whole name of a folder, so a folder leaves the answer open.
+ * name on the printer's screen is the whole name of the file, unless the
+ * printer sent none and it is the short one again. Nothing says the whole name
+ * of a folder. What is not known leaves the answer open.
  */
 const landing = (
   landed: string,
@@ -156,6 +157,11 @@ const landing = (
   const ran = partsOf(printed);
   if (sent.length !== ran.length) return 'other';
 
+  const shown =
+    displayName === undefined || SHORT_NAME.test(displayName)
+      ? undefined
+      : displayName.toLowerCase();
+
   let answer: 'this' | 'maybe' = 'this';
   for (const [at, a] of sent.entries()) {
     const b = ran[at] ?? '';
@@ -165,8 +171,8 @@ const landing = (
       { short: a, long: b },
     ].find(({ short, long }) => mayShorten(short, long))?.long;
     if (whole === undefined) return 'other';
-    if (at < sent.length - 1 || displayName === undefined) answer = 'maybe';
-    else if (whole !== displayName.toLowerCase()) return 'other';
+    if (at < sent.length - 1 || shown === undefined) answer = 'maybe';
+    else if (whole !== shown) return 'other';
   }
 
   return answer;

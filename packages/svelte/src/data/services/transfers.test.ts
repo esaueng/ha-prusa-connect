@@ -185,6 +185,16 @@ describe('lastSentBefore', () => {
 
     expect(lastSentBefore([old], path, START, shown)?.transferId).toBe('x');
     expect(lastSentBefore([old, newer], path, START, shown)).toBeUndefined();
+    // With no name on the screen, the server gives the short one again.
+    const flat = { ...y, path: 'usb/Bracket final.gcode' };
+    expect(
+      lastSentBefore(
+        [{ ...x, path: 'usb/BRACKE~1.GCO' }, flat],
+        '/usb/BRACKE~1.GCO',
+        START,
+        'BRACKE~1.GCO',
+      ),
+    ).toBeUndefined();
     // A send to a folder the short name does not fit changes nothing.
     const elsewhere = {
       ...newer,
