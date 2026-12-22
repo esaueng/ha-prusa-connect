@@ -72,6 +72,11 @@ export interface PartSize {
 export interface Part {
   readonly id: string;
   readonly name: string;
+  /**
+   * The file in Storage the part was read from, as `<storage>:<path>`. None
+   * for a file of this computer. A copy and a piece of a part keep it.
+   */
+  readonly origin?: string;
   readonly geometry: BufferGeometry;
   /** The rotation and scale of the mesh, with no translation. */
   readonly rotation: Matrix4;

@@ -34,6 +34,8 @@ export type EnqueueResult = components['schemas']['EnqueueResult'];
 export type JobList = components['schemas']['JobList'];
 export type STLBed = components['schemas']['STLBed'];
 export type SubmitBody = components['schemas']['SubmitBody'];
+/** A file in Storage a project was put together from. */
+export type JobModel = components['schemas']['Model'];
 export type ProfileSettings = components['schemas']['ProfileSettings'];
 export type PresetList = components['schemas']['PresetList'];
 export type PrinterPreset = components['schemas']['PrinterPreset'];

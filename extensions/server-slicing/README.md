@@ -543,6 +543,21 @@ closes with Escape outside a field, and gives the focus back to that button.
 The progress bar of a slice jumps to each new reading when the browser asks
 for reduced motion.
 
+### The slices and prints of a model
+
+The page of an STL, 3MF or STEP file in Storage has a tab **Slices and
+prints**. It lists the jobs that sliced the model, alone or on a plate with
+others, and the prints that ran their G-code on any printer. A slice leads to
+its G-code, or to its job when it wrote none. A print leads to its page.
+
+A plate records which files in Storage its parts came from, and the job keeps
+them as `models`. A part opened from this device names no file. A file that
+was renamed or moved is another file to the tab.
+
+A print is tied to a slice by the name of the file it ran and by its time. A
+file renamed on the way to the printer is not found. The module keeps the
+newest jobs only, and an older slice leaves the tab with its job.
+
 ### Preview the sliced G-code
 
 **Prepare** and **Preview** at the start of the row above the plate switch
@@ -762,6 +777,12 @@ curl -s -X POST "$SERVER/api/v1/modules/com.github.aux.prusa3d.server-slicing/jo
   -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"source":{"storage":"local","path":"models/bracket.3mf"},"format":"bgcode"}'
 ```
+
+`source` is what the slicer reads. A plate put together from several files
+names them in `models`, at most 64, each with a `storage` and a `path`. The
+module records them and never reads them.
+`GET /jobs?file=local:models/part.stl` lists only the jobs that name this file,
+as their source or as a model.
 
 The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`,
 from 0 to 100, and its `stage`: `reading`, `preparing`, `starting`, `slicing`,

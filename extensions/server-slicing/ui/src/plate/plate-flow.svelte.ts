@@ -9,7 +9,7 @@ import {
   type MessageParams,
 } from '@prusa/connect-ui/i18n';
 
-import type { Job } from '../api';
+import type { Job, JobModel } from '../api';
 import { makeSTL, type PlacedMesh } from '../views/prepare-panel/model';
 import {
   placedName,
@@ -79,6 +79,8 @@ export interface PlateInput {
   readonly pictures?: string;
   /** The file the plate came from, for the name of the saved files. */
   readonly name: string;
+  /** The files in Storage the parts were read from, each once. */
+  readonly models?: readonly JobModel[];
   /** The placed parts, for Save STL. */
   readonly meshes: readonly PlacedMesh[];
   /** Writes the plate as the project it is sliced as. */
@@ -646,7 +648,13 @@ export class PlateFlow {
     send.guard();
     this.#step = 'slicing';
     const submitted = this.#api.submit(
-      { storage: input.storage, path, presets, overrides: input.overrides },
+      {
+        storage: input.storage,
+        path,
+        models: input.models ?? [],
+        presets,
+        overrides: input.overrides,
+      },
       this.#jobSignal,
     );
     let job: Job;

@@ -34,6 +34,7 @@
   import { Vector3 } from 'three';
 
   import type { STLBed, Translate } from '../../api';
+  import { modelsOf } from '../../plate/models';
   import { footprintOf, modifierMatrix, worldMatrix } from '../../plate/part';
   import { makeProject } from '../../plate/project-3mf';
   import { drawPictures } from '../../plate/thumbnails';
@@ -601,6 +602,7 @@
     meshKey: key,
     pictures: JSON.stringify(printerDetails?.thumbnails ?? []),
     name: plate.parts[0]?.name ?? 'plate.stl',
+    models: modelsOf(plate.parts),
     meshes,
     // The pictures the printer shows of the file, drawn as the plate is now.
     project: async () =>
@@ -830,7 +832,7 @@
    */
   const load = (
     files: readonly (Promise<File> | File)[],
-    names: readonly string[] = [],
+    refs: readonly string[] = [],
     anew = false,
   ): Promise<number> => {
     // They are awaited one after another, so one that fails while another is
@@ -847,7 +849,7 @@
     // A file is meshed at the tolerance shown when it was added.
     const atTolerance = tolerance;
     const read = reads.then(() =>
-      readBatch(files, names, atTolerance, batch, anew),
+      readBatch(files, refs, atTolerance, batch, anew),
     );
     reads = read.finally(() => {
       batches -= 1;
@@ -898,7 +900,7 @@
   const loadStored = (refs: readonly string[], anew = false): Promise<number> =>
     load(
       refs.map((ref) => api.read(ref, controller.signal)),
-      refs.map(nameOf),
+      refs,
       anew,
     );
 
@@ -919,14 +921,14 @@
   };
 
   /**
-   * `names` holds the name of a file that is not here yet, such as one read
-   * from Storage, so a file that fails while it is read is still named. With
-   * `anew` the first model that was read takes the place of the plate, which
-   * stays as it is when none could be.
+   * `refs` holds the place in Storage of each file read from there. So a file
+   * that fails while it is read is still named, and its parts say where they
+   * came from. With `anew` the first model that was read takes the place of the
+   * plate, which stays as it is when none could be.
    */
   const readBatch = async (
     files: readonly (Promise<File> | File)[],
-    names: readonly string[],
+    refs: readonly string[],
     atTolerance: number,
     batch: number,
     anew: boolean,
@@ -938,7 +940,8 @@
       // A batch that waited for another may start after the page closed.
       if (closed()) return added;
       let reading = true;
-      let name = names[at] ?? '';
+      const ref = refs[at];
+      let name = ref === undefined ? '' : nameOf(ref);
       stepUsed ||= isStep(name);
       try {
         const loaded = await file;
@@ -955,7 +958,7 @@
           for (const part of imported.parts) part.geometry.dispose();
           return added;
         }
-        if (plate.add(imported, loaded.name, anew && added === 0)) {
+        if (plate.add(imported, loaded.name, anew && added === 0, ref)) {
           faults.push(
             t('slicer.plate.fileFault', {
               file: loaded.name,

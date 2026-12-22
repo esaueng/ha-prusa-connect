@@ -12,6 +12,7 @@ import type {
   CompatiblePresets,
   EnqueueResult,
   Job,
+  JobModel,
   PresetList,
   PresetSelection,
   PresetValues,
@@ -116,6 +117,8 @@ export interface PrepareApi {
     request: {
       storage: string;
       path: string;
+      /** The files the project was put together from. */
+      models: readonly JobModel[];
       presets: PresetSelection;
       overrides: Values;
     },
@@ -342,11 +345,12 @@ export const prepareOn = (
     );
     return result.path;
   },
-  submit({ storage, path, presets, overrides }, signal) {
+  submit({ storage, path, models, presets, overrides }, signal) {
     return api.submitJob(
       {
         body: {
           source: { storage, path },
+          models: [...models],
           presets,
           overrides: { ...overrides },
           keep_placement: true,

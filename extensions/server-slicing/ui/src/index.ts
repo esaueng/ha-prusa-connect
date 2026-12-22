@@ -5,13 +5,14 @@ import { defineModule } from '@prusa/connect-ui/slots';
 import { apiOn } from './api';
 import { goTo } from './go';
 import { holdSession } from './session';
-import { SlicerRoute } from './views';
+import { ModelSlicesTab, SlicerRoute } from './views';
 import './styles.css';
 
 export default defineModule((host) => {
   holdSession({ host, api: apiOn(host) });
 
   host.register.page('slicer', SlicerRoute);
+  host.register.fileTab('slices', ModelSlicesTab);
 
   // Open in slicer puts a model on the build plate. Slice without opening, on
   // a project's page, opens the slice dialog instead.

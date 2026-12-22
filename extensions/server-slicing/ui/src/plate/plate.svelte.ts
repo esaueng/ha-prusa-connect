@@ -526,6 +526,7 @@ export class Plate {
     imported: ImportedMesh,
     name: string,
     anew = false,
+    origin?: string,
   ): AddRefusal | undefined {
     this.#mirrorDropped = 0;
     const beside = anew ? [] : this.#parts;
@@ -621,6 +622,7 @@ export class Plate {
       const part: Part = {
         id: `part-${String(this.#next++)}`,
         name: nameOf(source?.name, name),
+        ...(origin === undefined ? {} : { origin }),
         geometry,
         rotation,
         local,
