@@ -57,6 +57,11 @@
 
   const FILE_WIDTHS = ['w-36', 'w-44', 'w-52', 'w-60'];
 
+  // A phone-width pane has room for one size, which a folder's icon shares. The
+  // narrowest phone, or a page zoomed far in, has room for the name alone.
+  const PHONE_PREVIEW =
+    '@max-sm/storage-files:size-printer-print-preview @max-3xs/storage-files:hidden';
+
   let {
     listing,
     thumbnailSize = 0,
@@ -194,6 +199,16 @@
     {selection}
     key={entry.path}
     label={t('storage.select.row', { name: entry.name })}
+  />
+{/snippet}
+
+<!-- A picture leaves a phone-width pane too little room for the name on one
+     line, so the whole name stands beside it over several. -->
+{#snippet rowName(entry: StorageRow)}
+  <ClippedName
+    name={entry.name}
+    wraps
+    class="@max-sm/storage-files:block @max-sm/storage-files:leading-tight @max-sm/storage-files:wrap-anywhere @max-sm/storage-files:whitespace-pre-wrap"
   />
 {/snippet}
 
@@ -370,12 +385,13 @@
                   thumbnailUrl={thumbnailOf(entry)}
                   glyphSrc={iconSrcFor(entry)}
                   size={entry.folder ? 'md' : 'wide'}
-                  class={entry.folder
-                    ? '@max-sm/storage-files:hidden'
-                    : [
-                        'max-w-file-preview @max-sm/storage-files:hidden',
-                        FILE_WIDTHS[thumbnailSize],
-                      ]}
+                  class={[
+                    PHONE_PREVIEW,
+                    !entry.folder && [
+                      'max-w-file-preview',
+                      FILE_WIDTHS[thumbnailSize],
+                    ],
+                  ]}
                 />
                 {#if entry.folder}
                   <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- ROW_LINK button stretched over the table row -->
@@ -384,14 +400,14 @@
                     class={['text-start', ROW_LINK]}
                     onclick={() => onOpen(entry.path)}
                   >
-                    <ClippedName name={entry.name} />
+                    {@render rowName(entry)}
                   </button>
                 {:else if fileHref}
                   <a href={fileHref(entry)} class={['text-start', ROW_LINK]}>
-                    <ClippedName name={entry.name} />
+                    {@render rowName(entry)}
                   </a>
                 {:else}
-                  <ClippedName name={entry.name} />
+                  {@render rowName(entry)}
                 {/if}
               </div>
             </TableCell>

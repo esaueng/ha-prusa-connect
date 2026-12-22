@@ -540,6 +540,88 @@ describe('StorageScreen', () => {
       .toBeVisible();
   });
 
+  // The picture tells one part from the next, on a phone as well. It leaves
+  // the name little room, so the whole name stands beside it.
+  it('shows the picture and the whole name on a phone-width pane', async () => {
+    const long = 'Planetary_Gear_16T_reinforced_v4_FINAL.stl';
+    await page.viewport(336, 800);
+    await render(StorageScreen, {
+      props: {
+        storage: source({
+          entries: [folderOf('archive'), fileOf(long)],
+          describedFile: () => ({
+            details: undefined,
+            thumbnailUrl: '/thumb/gear.png',
+          }),
+        }),
+        fileHref: (_storage: string, entry: StorageRow) =>
+          `/files/${entry.path}`,
+        store,
+      },
+    });
+
+    const picture = page.getByRole('button', { name: `Preview of ${long}` });
+    await expect.element(picture).toBeVisible();
+    const box = picture.element().getBoundingClientRect();
+    expect([box.width, box.height]).toEqual([56, 56]);
+
+    // The folder's icon has the same box, so the names line up.
+    const boxes = [
+      ...document.querySelectorAll('tbody [data-slot="file-thumbnail"]'),
+    ].map((each) => each.getBoundingClientRect());
+    expect(boxes.map(({ left, width }) => [left, width])).toEqual([
+      [box.left, 56],
+      [box.left, 56],
+    ]);
+
+    const name = page
+      .getByRole('link', { name: long })
+      .element()
+      .querySelector<HTMLElement>('[data-slot="clipped-name"]')!;
+    expect(getComputedStyle(name).display).toBe('block');
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+
+    const scroller = page.getByRole('table').element().parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+  });
+
+  it('gives the narrowest pane to the name alone', async () => {
+    await page.viewport(280, 800);
+    await render(StorageScreen, {
+      props: {
+        storage: source({
+          entries: [fileOf('Planetary_Gear_16T_reinforced_v4_FINAL.stl')],
+        }),
+        store,
+      },
+    });
+
+    const table = page.getByRole('table');
+    await expect.element(table).toBeVisible();
+    const picture = document.querySelector<HTMLElement>(
+      'tbody [data-slot="file-thumbnail"]',
+    )!;
+    expect(getComputedStyle(picture).display).toBe('none');
+
+    const scroller = table.element().parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+  });
+
+  it('keeps a name on one line where the pane has room', async () => {
+    const long = 'Planetary_Gear_16T_reinforced_v4_FINAL.stl';
+    await render(StorageScreen, {
+      props: { storage: source({ entries: [fileOf(long)] }), store },
+    });
+
+    await expect.element(page.getByRole('table')).toBeVisible();
+    const name = document.querySelector<HTMLElement>(
+      'tbody [data-slot="clipped-name"]',
+    )!;
+    expect(getComputedStyle(name).display).toBe('grid');
+    expect(name.getClientRects()).toHaveLength(1);
+    expect(name.getBoundingClientRect().height).toBeLessThan(30);
+  });
+
   it('offers no new folder where the storage is read-only', async () => {
     await render(StorageScreen, {
       props: {

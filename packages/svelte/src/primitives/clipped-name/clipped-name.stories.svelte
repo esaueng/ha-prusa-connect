@@ -35,6 +35,16 @@
 
 <!-- Beyond the React set -->
 
+<Story name="Over Several Lines" asChild>
+  <div class="w-32 border border-border p-2 text-sm font-semibold">
+    <ClippedName
+      name={LONG}
+      wraps
+      class="block leading-tight wrap-anywhere whitespace-pre-wrap"
+    />
+  </div>
+</Story>
+
 <Story name="A Longer Tail" asChild>
   <div class="w-56 border border-border p-2 font-mono text-sm">
     <ClippedName name="Enclosure_Panel_Left_rev12_draft.3mf" tailLength={22} />

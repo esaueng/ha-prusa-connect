@@ -137,6 +137,83 @@ describe('ClippedName', () => {
     );
   });
 
+  describe('over several lines', () => {
+    const LINES = 'block whitespace-pre-wrap wrap-anywhere';
+
+    /** The name as it stands in the box, one entry for each line. */
+    const linesOf = (name: HTMLElement): string[] => {
+      const lines: string[] = [];
+      const range = document.createRange();
+      const texts = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+      let top: number | undefined;
+
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        const letters = text.textContent ?? '';
+        for (let at = 0; at < letters.length; at += 1) {
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          const line = range.getBoundingClientRect().top;
+          if (top === undefined || line > top + 4) lines.push('');
+          top = line;
+          lines.push((lines.pop() ?? '') + letters.charAt(at));
+        }
+      }
+
+      return lines;
+    };
+
+    it('breaks where a name has a seam', async () => {
+      const name = await drawIn('12ch', {
+        name: LONG,
+        wraps: true,
+        class: LINES,
+      });
+
+      expect(linesOf(name)).toEqual([
+        'Bracket_',
+        'Left_',
+        'Reinforced_',
+        'v4_FINAL',
+        '.gcode',
+      ]);
+      expect(name.textContent).toBe(LONG);
+    });
+
+    it('breaks a word that fits no line, and never leaves the box', async () => {
+      const name = await drawIn('6ch', {
+        name: 'planetary.stl',
+        wraps: true,
+        class: LINES,
+      });
+
+      expect(linesOf(name)).toEqual(['planet', 'ary', '.stl']);
+      expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    });
+
+    it('keeps the spaces of a name', async () => {
+      const name = await drawIn('40ch', {
+        name: 'left  bracket v4 final.gcode',
+        wraps: true,
+        class: LINES,
+      });
+
+      expect(linesOf(name)).toEqual(['left  bracket v4 final.gcode']);
+    });
+
+    // The caller's classes apply behind its own container query, so the same
+    // name is on one line where there is room.
+    it('is clipped as ever until the class says otherwise', async () => {
+      const name = await drawIn('16ch', { name: LONG, wraps: true });
+      const [head, tail] = [...name.children] as HTMLElement[];
+
+      expect(linesOf(name)).toHaveLength(1);
+      expect(head!.scrollWidth).toBeGreaterThan(head!.clientWidth);
+      expect(tail!.textContent).toBe('_FINAL.gcode');
+      expect(name.textContent).toBe(LONG);
+    });
+  });
+
   it('has nothing axe objects to', async () => {
     const name = await drawIn('120px', { name: LONG });
 
