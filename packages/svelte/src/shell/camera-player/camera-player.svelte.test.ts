@@ -221,6 +221,9 @@ describe('CameraPlayer live', () => {
       expect(source.upstream.opened).toHaveLength(1);
     });
     source.upstream.opened[0]?.onFrame(frame);
+    await vi.waitFor(() => {
+      expect(pill(container)).toBe('Live');
+    });
     source.upstream.opened[0]?.onEnd();
 
     await vi.waitFor(() => {

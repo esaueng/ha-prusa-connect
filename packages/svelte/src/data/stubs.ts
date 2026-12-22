@@ -278,3 +278,11 @@ export const fakeUpstream = (kind: LiveKind = 'pictures'): FakeUpstream => {
     },
   };
 };
+
+/** Decodes any frame of a live view at once, on a clock a test holds still. */
+export const fakeDecodeFrame = (): Promise<ImageBitmap> => {
+  const canvas = new OffscreenCanvas(1, 1);
+  canvas.getContext('2d');
+
+  return Promise.resolve(canvas.transferToImageBitmap());
+};
