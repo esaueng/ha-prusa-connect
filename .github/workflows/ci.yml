@@ -154,6 +154,18 @@ jobs:
       if: ${{ !cancelled() }}
       run: make workflows-check
 
+    # The version stands in the Dockerfiles and in pages too. --refresh asks
+    # go.dev for the newest release, which the local gate reads from a file.
+    - name: Go version
+      if: ${{ !cancelled() }}
+      run: bash scripts/check-go-version.sh --refresh
+
+    # The pages name the version of every extension, which each change to one
+    # raises.
+    - name: SDK and extension reference
+      if: ${{ !cancelled() }}
+      run: make sdk-reference-check
+
     - name: Architecture
       if: ${{ !cancelled() }}
       run: make arch-check
@@ -252,13 +264,7 @@ jobs:
       with:
         go: shared
 
-    # --refresh asks go.dev for the newest release, which the local gate reads
-    # from a file.
-    - name: Go version
-      run: bash scripts/check-go-version.sh --refresh
-
     - name: The downloaded modules match go.sum
-      if: ${{ !cancelled() }}
       run: go mod download && go mod verify && cd sdk && go mod download && go mod verify
 
     - name: Error codes
@@ -297,7 +303,6 @@ jobs:
         make slots-check || failed="$failed slots"
         make device-issues-check || failed="$failed device-issues"
         make device-models-check || failed="$failed device-models"
-        make sdk-reference-check || failed="$failed sdk-reference"
         make config-reference-check || failed="$failed config-reference"
         if [ -n "$failed" ]; then
           echo "::error::failed:$failed"
@@ -757,6 +762,16 @@ jobs:
       run: |
         set -euo pipefail
         jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+        # A job skips on an answer that is missing as it does on a false one.
+        for area in all go web docs changes removed image modules sign_in extensions; do
+          answer=$(jq -r --arg area "$area" '.changes.outputs[$area] // ""' <<<"$NEEDS")
+          case "$area=$answer" in
+            extensions=\[*\] | *=true | *=false) ;;
+            *)
+              echo "::error::changes gave no answer for the area $area, so a skip proves nothing"
+              exit 1 ;;
+          esac
+        done
         red=$(jq -r 'to_entries[]
           | select(.value.result != "success")
           | select(.value.result != "skipped" or .key == "changes" or .key == "repo")

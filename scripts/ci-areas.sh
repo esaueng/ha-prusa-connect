@@ -106,10 +106,11 @@ areas_of() {
 		echo all ;;
 
 	# Read only by the repository gates, which run on every change: the commit,
-	# changelog, writing, Makefile and secret checks, actionlint and the
-	# architecture tests.
+	# changelog, writing, Makefile, secret and Go version checks, actionlint and
+	# the architecture tests.
 	scripts/changelog.exceptions | scripts/check-changelog.sh | scripts/check-changes.sh | \
 		scripts/check-commit-style.sh | scripts/check-docs-commit-scope.sh | scripts/check-hooks.sh | \
+		scripts/check-go-version.sh | scripts/go-releases.tsv | \
 		scripts/check-makefile.sh | scripts/check-release-changelog.sh | scripts/check-secrets.sh | \
 		scripts/check-writing-style.sh | scripts/ci-local.sh | scripts/cut-release-changelog.sh | \
 		scripts/new-*.sh | scripts/test-changelog-squash-exception.sh | scripts/writing-style.baseline | \
@@ -120,9 +121,8 @@ areas_of() {
 	# line names runs everything.
 	scripts/check-docs-*.sh)
 		echo docs ;;
-	scripts/build-cross-full.sh | scripts/check-binary-budget.sh | scripts/check-go-version.sh | \
-		scripts/check-reachability.sh | scripts/check-side-modules.sh | scripts/go-releases.tsv | \
-		scripts/reachability.allow)
+	scripts/build-cross-full.sh | scripts/check-binary-budget.sh | \
+		scripts/check-reachability.sh | scripts/check-side-modules.sh | scripts/reachability.allow)
 		echo go ;;
 	scripts/check-embedded-app.sh | scripts/check-journey.sh | scripts/check-listing-search.sh)
 		echo web ;;
@@ -141,7 +141,7 @@ areas_of() {
 	Makefile)
 		echo go web docs ;;
 
-	# The Go version gate reads every Dockerfile, so each one is in `go`.
+	# internal/arch and the tests of the commands read these.
 	docker/server/* | .dockerignore | deploy/* | cmd/home-assistant-config/*)
 		echo go image ;;
 	docker/*)
@@ -228,11 +228,17 @@ areas_of() {
 		echo web extension:fleet-stats ;;
 	extensions/materials/client/*)
 		echo web extension:materials ;;
-	# The image builds server-slicing, which reads projects with the reader in
-	# threemf.
-	extensions/server-slicing/go.* | extensions/server-slicing/*/package.json | \
-		extensions/server-slicing/*/pnpm-*.yaml)
+	# The image compiles server-slicing without cgo and packs it, and
+	# server-slicing reads projects with the reader in threemf.
+	extensions/server-slicing/*_test.go)
+		echo extension:server-slicing ;;
+	extensions/server-slicing/*.go | extensions/server-slicing/go.* | extensions/server-slicing/module.yaml | \
+		extensions/server-slicing/*/package.json | extensions/server-slicing/*/pnpm-*.yaml)
 		echo image extension:server-slicing ;;
+	extensions/threemf/*_test.go)
+		echo extension:threemf extension:server-slicing ;;
+	extensions/threemf/*.go | extensions/threemf/go.*)
+		echo image extension:threemf extension:server-slicing ;;
 	extensions/threemf/*)
 		echo extension:threemf extension:server-slicing ;;
 	extensions/*/*)

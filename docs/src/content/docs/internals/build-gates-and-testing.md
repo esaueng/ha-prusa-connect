@@ -78,10 +78,10 @@ sequenceDiagram
    section on what runs only in CI lists the areas. CI repeats every gate of
    step 4 except the hook gate, so a clone that never installed the hooks meets
    them there. `Repository gates` runs on every change. It holds the changelog,
-   commit style, writing style, secret and Makefile gates, actionlint, the
-   extension version gate and the architecture tests. The linter runs in
-   `Go / Lint and composition`, and the Go version, error code and generated
-   file gates in `Go / Generated files and contracts`. The documentation gates
+   commit style, writing style, secret, Makefile and Go version gates,
+   actionlint, the extension version gate, the SDK reference and the
+   architecture tests. The linter runs in `Go / Lint and composition`, and the
+   error code and generated file gates in `Go / Generated files and contracts`. The documentation gates
    run in `Documentation`. Inside a job, a failed gate does not stop the gates
    after it.
    `CI OK` waits for every other job and runs even on a cancelled run. It
@@ -260,7 +260,8 @@ These differences stay after a full local run:
   `make -C extensions check EXT=<name>` yourself after such a change
 - the `Container image and Home Assistant app` job builds the image, starts it,
   and starts the packaged amd64 app the way the Supervisor does. It runs when
-  the change touches the `Dockerfile`, `deploy/`, `sdk/` or a dependency
+  the change touches the `Dockerfile`, `deploy/`, `sdk/`, a dependency or the Go
+  code of `extensions/server-slicing`
 - the secret scan reads the files of the tree and, in CI, every commit the
   pull request or push added, with its message. A credential committed and
   then deleted is still public in the history. `make secrets-check

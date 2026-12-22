@@ -76,7 +76,8 @@ and which ones run at night.
 11. Read `CI OK` as the one result of a run. Branch protection on `main`
     requires it by that name. It always runs. It fails when the run was
     cancelled, when a job failed or was cancelled, and when `What changed` or
-    `Repository gates` skipped.
+    `Repository gates` skipped. It also fails when `What changed` left out the
+    answer for an area.
 12. Give every job a `timeout-minutes`, and no job or step a
     `continue-on-error`. A new commit on a pull request cancels the run over the
     commit before it. Every other run goes to its end.

@@ -181,7 +181,14 @@ func TestTheAreaScriptSortsEachPath(t *testing.T) {
 		"an example module": {"M\texamples/spools/main.go\n", []string{"go", "web", "modules"}},
 		"an extension":      {"M\textensions/materials/main.go\n", []string{"extension:materials"}},
 		"an extension another one builds": {
-			"M\textensions/threemf/threemf/read.go\n", []string{"extension:threemf", "extension:server-slicing"},
+			"M\textensions/threemf/threemf/read.go\n",
+			[]string{"image", "extension:threemf", "extension:server-slicing"},
+		},
+		"an extension the image compiles": {
+			"M\textensions/server-slicing/main.go\n", []string{"image", "extension:server-slicing"},
+		},
+		"a test of an extension the image compiles": {
+			"M\textensions/server-slicing/main_test.go\n", []string{"extension:server-slicing"},
 		},
 		"an extension the web app shows": {
 			"M\textensions/fleet-stats/ui/src/x.svelte\n", []string{"web", "extension:fleet-stats"},
