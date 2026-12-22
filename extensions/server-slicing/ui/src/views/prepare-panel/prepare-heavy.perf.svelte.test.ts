@@ -10,6 +10,7 @@ import { render } from 'vitest-browser-svelte';
 
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
+import { sliceOnly } from '../../test/workspace';
 import type { Job } from '../../api';
 import type { PrepareApi } from './prepare-api';
 import {
@@ -175,17 +176,14 @@ describe('a plate of two million triangles', () => {
       expect(median(steps)).toBeLessThan(STROKE_STEP_MS);
       await page.getByRole('radio', { name: 'Move' }).click();
 
-      // Slice only writes every triangle into the project. A timer keeps
+      // A slice writes every triangle into the project. A timer keeps
       // running while it does.
       let ticks = 0;
       const timer = setInterval(() => {
         ticks += 1;
       }, 10);
-      await page
-        .getByRole('button', { name: 'More ways to finish the plate' })
-        .click();
       const pressed = performance.now();
-      await page.getByRole('menuitem', { name: 'Slice only' }).click();
+      await sliceOnly();
       await expect.poll(() => submitted, { timeout: 120_000 }).toBe(true);
       const took = performance.now() - pressed;
       clearInterval(timer);

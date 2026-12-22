@@ -122,6 +122,7 @@ describe('the transform tools on the plate', () => {
       { sourcePosition: from, targetPosition: { x: from.x, y: from.y - 90 } },
     );
     // A turn about X stands the part on the bed again.
+    await page.getByRole('radio', { name: 'Move' }).click();
     await expect.element(field('Height above the bed (mm)')).toHaveValue(0);
     await expect
       .element(page.getByRole('button', { name: 'Undo' }))

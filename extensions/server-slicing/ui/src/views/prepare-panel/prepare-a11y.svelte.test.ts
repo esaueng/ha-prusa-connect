@@ -11,6 +11,7 @@ import { PRINTER_KEY } from '../../plate/print-settings';
 import { expectNoViolations } from '../../test/axe';
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
+import { openSettings, sliceOnly } from '../../test/workspace';
 import type { PrepareApi } from './prepare-api';
 import {
   charlie,
@@ -87,13 +88,6 @@ const nameOf = (control: HTMLElement): string => {
   return control.textContent.trim();
 };
 
-const sliceOnly = async (): Promise<void> => {
-  await page
-    .getByRole('button', { name: 'More ways to finish the plate' })
-    .click();
-  await page.getByRole('menuitem', { name: 'Slice only' }).click();
-};
-
 afterEach(async () => {
   document.documentElement.classList.remove('dark');
   await cdp().send('Emulation.setEmulatedMedia', { features: [] });
@@ -123,8 +117,7 @@ describe('the build plate, read by axe', () => {
           revision: 2,
         }),
     });
-    await page.getByTestId('settings-toggle').click();
-    await expect.element(page.getByTestId('settings-drawer')).toBeVisible();
+    await openSettings();
     await sliceOnly();
     await expect.element(page.getByTestId('slice-progress')).toBeVisible();
     await expectNoViolations(shown.container, { contrast: true });
@@ -132,26 +125,32 @@ describe('the build plate, read by axe', () => {
 });
 
 describe('the build plate by keyboard', () => {
-  it('reaches every control of the tool row with Tab, each with a name and no key', async () => {
+  it('reaches every control of the bar and the tools with Tab, each with a name and no key', async () => {
     const shown = await open(1440, 900);
-    const toolbar = page.getByTestId('plate-toolbar').element();
-    const controls = [
+    const toolbars = ['plate-toolbar', 'plate-tools'].map((part) =>
+      page.getByTestId(part).element(),
+    );
+    const controls = toolbars.flatMap((toolbar) => [
       ...toolbar.querySelectorAll<HTMLElement>(
         'button:not([disabled]), input:not([disabled]), [role="radio"]:not([data-disabled])',
       ),
-    ];
+    ]);
     // A radio group is one stop: the arrow keys move inside it.
     const stops = new Set(
       controls.map((control) => control.closest(GROUP) ?? control),
     );
     const reached = new Set<Element>();
-    // The tool row is the first thing on the page, so Tab from the top.
+    // The bar is the first thing on the page and the tools follow it, so Tab
+    // from the top.
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     for (let press = 0; press < 60 && reached.size < stops.size; press += 1) {
       await userEvent.keyboard('{Tab}');
       const focused = document.activeElement;
-      if (!(focused instanceof HTMLElement) || !toolbar.contains(focused))
+      if (
+        !(focused instanceof HTMLElement) ||
+        !toolbars.some((toolbar) => toolbar.contains(focused))
+      )
         continue;
       reached.add(focused.closest(GROUP) ?? focused);
       // Every control the keyboard lands on has a name a reader says.
@@ -171,9 +170,14 @@ describe('the build plate by keyboard', () => {
   it('moves the focus into the settings drawer, closes it with Escape and gives the focus back', async () => {
     await open(1440, 900);
     const toggle = page.getByTestId('settings-toggle');
+    const drawer = page.getByTestId('settings-drawer');
+    // Open beside the plate, it leaves the focus alone until a person opens it.
+    await expect.element(drawer).toBeVisible();
+    expect(drawer.element().contains(document.activeElement)).toBe(false);
     (toggle.element() as HTMLElement).focus();
     await userEvent.keyboard('{Enter}');
-    const drawer = page.getByTestId('settings-drawer');
+    await expect.element(drawer).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
     await expect.element(drawer).toBeVisible();
     await expect
       .element(drawer.getByRole('heading', { name: 'Print settings' }))
@@ -198,26 +202,32 @@ describe('the build plate by keyboard', () => {
 });
 
 describe('the build plate on a phone', () => {
-  it('keeps the main tools in the row and the rest in More tools, and says painting needs a wider screen', async () => {
-    await open(390, 780);
-    const toolbar = page.getByTestId('plate-toolbar');
-    await expect
-      .element(toolbar.getByRole('radio', { name: 'Move' }))
-      .toBeVisible();
-    await expect
-      .element(toolbar.getByRole('radio', { name: 'Cut' }))
-      .not.toBeInTheDocument();
-    // The tools take two lines at most.
-    const tops = [...toolbar.element().children]
+  /** On how many lines the controls of a toolbar stand. */
+  const linesOf = (toolbar: Element): number => {
+    const tops = [...toolbar.children]
       .map((child) => child.getBoundingClientRect())
       .filter((box) => box.height > 0)
       .map((box) => box.top)
       .sort((a, b) => a - b);
     // A new line starts lower than the tallest control of the line above.
-    const lines = tops.filter(
+    return tops.filter(
       (top, at) => at === 0 || top - (tops[at - 1] ?? top) > 24,
-    );
-    expect(lines.length).toBeLessThanOrEqual(2);
+    ).length;
+  };
+
+  it('keeps the main tools in one row and the rest in More tools, and says painting needs a wider screen', async () => {
+    await open(390, 780);
+    const tools = page.getByTestId('plate-tools');
+    await expect
+      .element(tools.getByRole('radio', { name: 'Move' }))
+      .toBeVisible();
+    await expect
+      .element(tools.getByRole('radio', { name: 'Cut' }))
+      .not.toBeInTheDocument();
+    expect(linesOf(tools.element())).toBe(1);
+    expect(
+      linesOf(page.getByTestId('plate-toolbar').element()),
+    ).toBeLessThanOrEqual(2);
 
     await page.getByRole('button', { name: 'More tools' }).click();
     await page.getByRole('menuitemradio', { name: 'Measure' }).click();
@@ -245,13 +255,16 @@ describe('the build plate on a phone', () => {
     await expect.element(more).toHaveFocus();
   });
 
-  /** Every button and field of the tool row lies inside the window. */
-  const rowOnScreen = (): void => {
+  /** Every button and field of the workspace's bars lies inside the window. */
+  const barsOnScreen = (): void => {
     const width = document.documentElement.clientWidth;
-    const toolbar = page.getByTestId('plate-toolbar').element();
-    for (const control of toolbar.querySelectorAll<HTMLElement>(
-      'button, input',
-    )) {
+    const bars = ['plate-toolbar', 'plate-tools', 'plate-status'];
+    for (const control of bars.flatMap((part) => [
+      ...page
+        .getByTestId(part)
+        .element()
+        .querySelectorAll<HTMLElement>('button, input'),
+    ])) {
       const box = control.getBoundingClientRect();
       if (box.width === 0) continue;
       expect(
@@ -261,12 +274,12 @@ describe('the build plate on a phone', () => {
     }
   };
 
-  it('keeps every control of the tool row on the screen, the STEP tolerance too', async () => {
+  it('keeps every control of the bars on the screen, the STEP tolerance too', async () => {
     const step = await loadFixture('block-and-peg-inch.step');
     await open(390, 780, { read: () => Promise.resolve(step) });
     const tolerance = page.getByLabelText('STEP mesh (mm)', { exact: true });
     await expect.element(tolerance).toBeVisible();
-    rowOnScreen();
+    barsOnScreen();
   });
 
   for (const width of [390, 760])
@@ -298,7 +311,7 @@ describe('the build plate on a phone', () => {
       await expect
         .element(page.getByRole('button', { name: 'Retry queue check' }))
         .toBeVisible();
-      rowOnScreen();
+      barsOnScreen();
     });
 
   it('shows the Simple settings alone, and says why', async () => {
@@ -316,6 +329,7 @@ describe('the build plate on a phone', () => {
         t,
       },
     });
+    await openSettings();
     const drawer = page.getByTestId('settings-drawer');
     await expect.element(drawer).toHaveAttribute('data-mode', 'simple');
     await expect

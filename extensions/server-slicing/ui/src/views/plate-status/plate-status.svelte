@@ -1,7 +1,9 @@
 <!--
-  The thin line under the 3D view: how many parts there are and which are
-  selected, the keys, why the Print button is off, and the printer's bed.
+  The bar under the workspace, always in view: how many parts there are and
+  which are selected, the keys, the printer's bed and why Print is off, then
+  the job being sliced while one is, and the buttons that slice and print.
   The Preview puts the figures of its slice where the parts and the keys are.
+  On a narrow plate the buttons take a row of their own.
 -->
 <script lang="ts">
   import { formatNumber } from '@prusa/connect-ui/i18n';
@@ -21,6 +23,8 @@
     warning,
     blockedId,
     summary,
+    progress,
+    actions,
     t,
   }: {
     parts: number;
@@ -38,49 +42,63 @@
     blockedId: string;
     /** Drawn in place of the parts and the keys. */
     summary?: Snippet | undefined;
+    /** The job being sliced. */
+    progress?: Snippet | undefined;
+    /** The buttons that finish the plate. */
+    actions?: Snippet | undefined;
     t: Translate;
   } = $props();
 </script>
 
 <div
-  class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-card px-3 py-1.5 font-mono text-xs text-muted-foreground"
+  class="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-border bg-card px-3 py-2"
   data-part="plate-status"
 >
-  {#if summary}
-    {@render summary()}
-  {:else}
-    <span class="text-foreground"
-      >{t('slicer.plate.parts', { count: parts })}</span
-    >
-    {#if selected > 0}
-      <span class="truncate text-foreground">
-        {selected === 1 && selectedName
-          ? selectedName
-          : t('slicer.plate.selected', { count: String(selected) })}
-      </span>
-    {/if}
-    <span class="@max-4xl/plate:hidden">{t('slicer.plate.keys')}</span>
-  {/if}
-  {#if waiting !== undefined}
-    <span>{t('slicer.plate.waiting', { count: waiting })}</span>
-  {/if}
-  <span
-    id={blockedId}
-    class="ms-auto truncate text-warning-text"
-    role="status"
-    aria-live="polite">{blocked ?? warning ?? ''}</span
+  <div
+    class="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground"
   >
-  {#if bed}
-    <span>
-      {[
-        printerName,
-        t('slicer.plate.bed', {
-          width: formatNumber(bed.max_x - bed.min_x),
-          depth: formatNumber(bed.max_y - bed.min_y),
-        }),
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-    </span>
-  {/if}
+    <!-- The figures are in the font of figures, and the sentence after them
+         is not. -->
+    <div class="contents font-mono text-xs">
+      {#if summary}
+        {@render summary()}
+      {:else}
+        <span class="text-foreground"
+          >{t('slicer.plate.parts', { count: parts })}</span
+        >
+        {#if selected > 0}
+          <span class="truncate text-foreground">
+            {selected === 1 && selectedName
+              ? selectedName
+              : t('slicer.plate.selected', { count: String(selected) })}
+          </span>
+        {/if}
+        <span class="hidden @7xl/plate:inline">{t('slicer.plate.keys')}</span>
+      {/if}
+      {#if bed}
+        <span class="@max-2xl/plate:hidden">
+          {[
+            printerName,
+            t('slicer.plate.bed', {
+              width: formatNumber(bed.max_x - bed.min_x),
+              depth: formatNumber(bed.max_y - bed.min_y),
+            }),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      {/if}
+      {#if waiting !== undefined}
+        <span>{t('slicer.plate.waiting', { count: waiting })}</span>
+      {/if}
+    </div>
+    <span
+      id={blockedId}
+      class="text-sm text-warning-text"
+      role="status"
+      aria-live="polite">{blocked ?? warning ?? ''}</span
+    >
+  </div>
+  {@render progress?.()}
+  {@render actions?.()}
 </div>

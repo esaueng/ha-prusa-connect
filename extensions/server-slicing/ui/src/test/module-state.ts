@@ -264,3 +264,10 @@ export class StateBackend {
  */
 export const memory = (): ModuleRecords =>
   new ModuleRecords(new ModuleStore(NAMESPACE, { storage: null }));
+
+/** Such records of a person who left the object list open. */
+export const listing = (): ModuleRecords => {
+  const records = memory();
+  records.write('plate.objects', 'open');
+  return records;
+};

@@ -12,13 +12,14 @@ import { makeProject } from '../../plate/project-3mf';
 import { writeZip } from '../../plate/zip-writer';
 import { t } from '../../test/fakes';
 import { OwnPresetServer } from '../../test/presets';
+import { sliceOnly } from '../../test/workspace';
 import { ThreeMFArchive } from './three-mf-archive';
 import type { PrepareApi } from './prepare-api';
 import {
   bed,
   charlie,
   henry,
-  memory,
+  listing,
   testPrepare,
   xl,
 } from './prepare-fixtures';
@@ -127,7 +128,7 @@ describe('the Paint tool', () => {
         api: api as PrepareApi,
         hasSlicer: true,
         devices: [henry, charlie, xl],
-        remember: memory(),
+        remember: listing(),
         source: 'local:parts/bracket.stl',
         t,
       },
@@ -172,10 +173,7 @@ describe('the Paint tool', () => {
     await expect.element(painted()).toBeVisible();
 
     // The plate is sliced with the painting on the model's triangles.
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     await expect.poll(() => api.save.mock.calls.length).toBe(1);
     const body = api.save.mock.calls[0]?.[2];
     if (!body) throw new Error('No project was saved');
@@ -207,7 +205,7 @@ describe('the Paint tool', () => {
         api: recording() as PrepareApi,
         hasSlicer: true,
         devices: [henry, charlie, xl],
-        remember: memory(),
+        remember: listing(),
         source: 'local:parts/bracket.stl',
         t,
       },
@@ -261,7 +259,7 @@ describe('the Paint tool', () => {
         api: recording() as PrepareApi,
         hasSlicer: true,
         devices: [henry, charlie, xl],
-        remember: memory(),
+        remember: listing(),
         t,
       },
     });
@@ -287,7 +285,7 @@ describe('the Paint tool', () => {
         api: recording() as PrepareApi,
         hasSlicer: true,
         devices: [henry, charlie, xl],
-        remember: memory(),
+        remember: listing(),
         source: 'local:parts/bracket.stl',
         t,
       },
@@ -295,10 +293,7 @@ describe('the Paint tool', () => {
     await expect
       .element(page.getByTestId('plate-status'))
       .toMatchTextContent('1 part');
-    await page
-      .getByRole('button', { name: 'More ways to finish the plate' })
-      .click();
-    await page.getByRole('menuitem', { name: 'Slice only' }).click();
+    await sliceOnly();
     const preview = page.getByRole('radio', { name: /Preview/u });
     await expect.element(preview).toBeEnabled();
     await page.getByRole('radio', { name: 'Prepare' }).click();

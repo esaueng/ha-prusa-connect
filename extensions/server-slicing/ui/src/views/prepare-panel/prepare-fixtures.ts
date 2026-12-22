@@ -17,7 +17,7 @@ import type { PrepareApi } from './prepare-api';
 import { ThreeMFArchive } from './three-mf-archive';
 
 /** A remembered store that keeps nothing between tests. */
-export { memory } from '../../test/module-state';
+export { listing, memory } from '../../test/module-state';
 
 export const bed = {
   min_x: 0,

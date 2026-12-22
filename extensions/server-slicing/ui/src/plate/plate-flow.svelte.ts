@@ -1,7 +1,7 @@
 // Saving, slicing and printing one plate. A class, because the Print button,
 // its menu and the status line read the same flow (svelte-5.md). The plate is
 // saved as a 3MF project, one object per part, and sliced once per change: a
-// print, a download and Slice only reuse the G-code of a plate that has not
+// print, a download and a plain slice reuse the G-code of a plate that has not
 // changed since. Save STL still writes the placed parts as one STL.
 import {
   describeFault,
@@ -60,6 +60,9 @@ export class SliceCanceled extends Error {
 
 /** What the flow is doing now. */
 export type FlowStep = 'idle' | 'saving' | 'slicing' | 'sending' | 'queueing';
+
+/** What the person, or the page on its own, asked the flow for. */
+export type FlowAction = 'save' | 'slice' | 'print' | 'queue' | 'download';
 
 /** Everything one slice of the plate depends on. */
 export interface PlateInput {
@@ -152,6 +155,7 @@ interface Send {
 
 export class PlateFlow {
   #step = $state<FlowStep>('idle');
+  #acting = $state<FlowAction>();
   #fault = $state.raw<FaultText | undefined>(undefined);
   #notice = $state.raw<FlowNotice | undefined>(undefined);
   #sliced = $state.raw<{ signature: string; job: Job } | undefined>(undefined);
@@ -186,6 +190,11 @@ export class PlateFlow {
 
   get busy(): boolean {
     return this.#step !== 'idle';
+  }
+
+  /** What the steps under way are for, so the button pressed shows them. */
+  get acting(): FlowAction | undefined {
+    return this.#acting;
   }
 
   /** The job being sliced, while one is. */
@@ -283,7 +292,7 @@ export class PlateFlow {
 
   /** Saves the plate as an STL in the storage and answers its path. */
   async save(input: PlateInput): Promise<string | undefined> {
-    return this.#run(async () => {
+    return this.#run('save', async () => {
       const path = await this.#savedPath(input, this.#pageOnly);
       this.#notice = { key: 'slicer.plate.notice.saved', params: { path } };
       return path;
@@ -298,7 +307,7 @@ export class PlateFlow {
     input: PlateInput,
     { quiet = false }: { quiet?: boolean } = {},
   ): Promise<Job | undefined> {
-    return this.#run(async () => {
+    return this.#run('slice', async () => {
       const job = await this.#slicedJob(input, this.#pageOnly, 'slice');
       if (!quiet)
         this.#notice = {
@@ -324,7 +333,7 @@ export class PlateFlow {
   ): Promise<boolean> {
     const { send, stopped } = this.#sendFor(current);
     try {
-      const ok = await this.#run(async () => {
+      const ok = await this.#run('print', async () => {
         const job = await stopped(this.#slicedJob(input, send, 'send'));
         const result = job.result;
         if (!result) throw new Error('The job wrote no G-code');
@@ -363,7 +372,7 @@ export class PlateFlow {
   ): Promise<boolean> {
     const { send, stopped } = this.#sendFor(current);
     try {
-      const ok = await this.#run(async () => {
+      const ok = await this.#run('queue', async () => {
         this.#step = 'queueing';
         const job = await stopped(this.#slicedJob(input, send, 'send'));
         send.guard();
@@ -398,7 +407,7 @@ export class PlateFlow {
 
   /** Slices the plate if it changed and answers its G-code as a file. */
   async download(input: PlateInput): Promise<File | undefined> {
-    return this.#run(async () => {
+    return this.#run('download', async () => {
       const job = await this.#slicedJob(input, this.#pageOnly, 'download');
       const result = job.result;
       if (!result) throw new Error('The job wrote no G-code');
@@ -486,8 +495,12 @@ export class PlateFlow {
     return { send, stopped };
   }
 
-  async #run<T>(work: () => Promise<T>): Promise<T | undefined> {
+  async #run<T>(
+    action: FlowAction,
+    work: () => Promise<T>,
+  ): Promise<T | undefined> {
     if (this.busy) return undefined;
+    this.#acting = action;
     this.#fault = undefined;
     this.#notice = undefined;
     try {
@@ -501,7 +514,10 @@ export class PlateFlow {
       else this.#fault = describeFault(thrown);
       return undefined;
     } finally {
-      if (!this.#signal.aborted) this.#step = 'idle';
+      if (!this.#signal.aborted) {
+        this.#step = 'idle';
+        this.#acting = undefined;
+      }
     }
   }
 

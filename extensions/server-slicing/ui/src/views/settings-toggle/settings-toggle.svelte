@@ -50,7 +50,7 @@
 >
   <SlidersHorizontal aria-hidden="true" />
   <span class="sr-only">{t('slicer.plate.settings')}</span>
-  <span class="truncate font-mono text-xs text-foreground @max-2xl/plate:hidden"
+  <span class="truncate font-mono text-xs text-foreground @max-4xl/plate:hidden"
     >{summary}</span
   >
 </Button>

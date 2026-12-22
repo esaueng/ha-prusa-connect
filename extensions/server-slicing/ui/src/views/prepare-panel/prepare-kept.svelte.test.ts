@@ -12,7 +12,7 @@ import type { PrepareApi } from './prepare-api';
 import {
   charlie,
   henry,
-  memory,
+  listing,
   modelFile,
   testPrepare,
   xl,
@@ -57,7 +57,7 @@ const open = async (
       api,
       hasSlicer: true,
       devices: [henry, charlie, xl],
-      remember: memory(),
+      remember: listing(),
       ...(source === undefined ? {} : { source }),
       t,
     },
@@ -331,7 +331,10 @@ describe('the plate kept between visits', () => {
     await page.getByRole('menuitem', { name: 'Save positioned STL' }).click();
     await expect.poll(noticeNow).toContain('Saved the plate to');
     failing = true;
+    // Over a narrow plate the list opens when it is asked for.
+    await page.getByTestId('objects-toggle').click();
     await selectFirst();
+    await page.getByTestId('objects-toggle').click();
     await page.getByRole('button', { name: 'Arrange' }).click();
     await page.getByRole('menuitem', { name: 'Add a copy' }).click();
     await expect
