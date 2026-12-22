@@ -1299,8 +1299,12 @@ func TestTheJobsOfAnOlderVersionAreMarked(t *testing.T) {
 		t.Fatal("the start of the last job was not found")
 	}
 
-	if one, two = read(atOnce); one.ReplacedAt == nil || two.ReplacedAt == nil {
-		t.Errorf("the jobs that ran at once are read as %+v and %+v", one, two)
+	// From the start of the other job, the soonest it can have written.
+	one, two = read(atOnce)
+	for _, job := range []jobs.Job{one, two} {
+		if job.ReplacedAt == nil || !job.ReplacedAt.Equal(*first.StartedAt) {
+			t.Errorf("a job that ran at once with another says it was replaced at %v", job.ReplacedAt)
+		}
 	}
 }
 
