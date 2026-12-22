@@ -62,6 +62,7 @@
     folderHref,
     acts,
     prints,
+    printsLoading = false,
     description,
     fault,
     loading = false,
@@ -323,7 +324,16 @@
 {#snippet printsTab()}
   <Card>
     <CardContent class="flex flex-col gap-4">
-      {#if prints === undefined || prints.length === 0}
+      {#if printsLoading && !prints?.length}
+        <div
+          class="flex flex-col gap-2"
+          role="status"
+          aria-label={t('fileDetail.prints.loading')}
+        >
+          <Skeleton class="h-12 w-full" />
+          <Skeleton class="h-12 w-full" />
+        </div>
+      {:else if prints === undefined || prints.length === 0}
         <EmptyState
           icon={HistoryIcon}
           heading={t('fileDetail.prints.none.heading')}

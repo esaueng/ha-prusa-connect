@@ -3,6 +3,7 @@
   import FileCode2Icon from '@lucide/svelte/icons/file-code-2';
   import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
   import SearchXIcon from '@lucide/svelte/icons/search-x';
+  import VideoIcon from '@lucide/svelte/icons/video';
 
   import {
     PRINTER_STATE_LABEL_KEY,
@@ -371,6 +372,16 @@
 
 {#snippet actions()}
   {#if job}
+    {#if running && device}
+      <Button size="md">
+        {#snippet child({ props })}
+          <a {...props} href={printerHref}>
+            <VideoIcon aria-hidden="true" />
+            {t('jobDetail.action.watch')}
+          </a>
+        {/snippet}
+      </Button>
+    {/if}
     {#if reprintable}
       <Button
         size="md"

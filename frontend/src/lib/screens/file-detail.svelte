@@ -11,6 +11,7 @@
   } from '@prusa/connect-ui/slots';
   import { onMount, type Snippet, untrack } from 'svelte';
 
+  import { filePrints, isGcode, printersThatRan } from '../file-prints';
   import { printedHref, storageHref } from '../routes';
   import type { AppContext } from '../screens';
 
@@ -75,6 +76,40 @@
   );
 
   const description = $derived(storage.describedFile(name, path));
+
+  // The prints that ran this file, for a file that is printed as it is.
+  const file = $derived({ storage: name, path });
+  const printed = $derived(isGcode(path));
+  $effect(() => {
+    // The read waits for the printers, which name the prints.
+    if (printed && ctx.fleet.loaded) void ctx.jobs.load();
+  });
+  // A print that starts or ends while the page is open is read at once.
+  $effect(() => (printed ? ctx.jobs.watch(ctx.fleet) : undefined));
+  const ran = $derived(printed ? printersThatRan(file, ctx.jobs.printers) : []);
+  // On its own, because a reading of a store in the run that first builds it
+  // is not followed.
+  const sends = $derived(ran.map((id) => ctx.transfers(id)));
+  $effect(() => {
+    const asked = sends;
+    untrack(() => {
+      for (const store of asked) void store.load();
+    });
+  });
+  const prints = $derived(
+    !printed || ctx.jobs.error !== undefined
+      ? undefined
+      : filePrints(
+          file,
+          ctx.jobs.printers,
+          (id) => sends.find((store) => store.deviceId === id)?.rows ?? [],
+          (id) => devices.find((device) => device.id === id)?.model,
+        ),
+  );
+  const printsLoading = $derived(
+    !ctx.jobs.loaded ||
+      sends.some((store) => !store.loaded && store.error === undefined),
+  );
 
   // The open tab sits in the query, because the file's path already fills
   // the rest of the address.
@@ -141,6 +176,8 @@
   rootHref={storageHref(name)}
   folderHref={(at: string) => storageHref(name, at)}
   {acts}
+  {prints}
+  {printsLoading}
   {description}
   fault={storage.filesError ?? storage.error}
   loading={storage.loading || storage.filesLoading || !listed}

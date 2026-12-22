@@ -211,3 +211,88 @@ describe('the file page', () => {
     ).toBeNull();
   });
 });
+
+describe('the prints of a file', () => {
+  const printed: Routes = {
+    ...SERVED,
+    'GET /api/v1/devices': json(200, {
+      items: [
+        { id: 'a', name: 'Alpha', kind: 'printer', model: 'MK4S', labels: {} },
+      ],
+    }),
+    'GET /api/v1/jobs': (call) =>
+      json(200, {
+        cursor: '',
+        items:
+          new URLSearchParams(call.query).get('phase') === 'ended'
+            ? [
+                {
+                  device_id: 'a',
+                  device_job_id: '4',
+                  display_name: 'bracket.bgcode',
+                  ended: '2026-09-02T09:00:00Z',
+                  id: 'job-1',
+                  outcome: 'finished',
+                  path: 'usb/bracket.bgcode',
+                  progress: 100,
+                  started: '2026-09-02T08:00:00Z',
+                  state: 'FINISHED',
+                },
+              ]
+            : [],
+      }),
+    'GET /api/v1/devices/a/transfers': json(200, {
+      items: [
+        {
+          bytes_sent: 2048,
+          bytes_total: 2048,
+          ended_at: '2026-09-02T07:59:00Z',
+          path: 'usb/bracket.bgcode',
+          source: 'models/bracket.bgcode',
+          started_at: '2026-09-02T07:58:00Z',
+          state: 'done',
+          storage: 'usb',
+          transfer_id: 't',
+        },
+      ],
+    }),
+  };
+
+  it('lists the prints this server sent the file for', async () => {
+    const ctx = appContext(printed, { params, search: '?tab=prints' });
+
+    await render(FileDetail, { props: { ctx } });
+
+    await expect
+      .element(page.getByRole('link', { name: /Alpha$/u }))
+      .toHaveAttribute('href', '/printers/a');
+    expect(document.querySelector('a[href="/jobs/job-1"]')).not.toBeNull();
+  });
+
+  it('has no list of prints for a file that is sliced first', async () => {
+    const path = 'models/bracket.stl';
+    const stl = { ...bracket, name: 'bracket.stl', path };
+    let read = 0;
+    const ctx = appContext(
+      {
+        ...printed,
+        'GET /api/v1/storages/usb/files': json(200, { items: [stl] }),
+        'GET /api/v1/storages/usb/stat': json(200, stl),
+        'GET /api/v1/jobs': () => {
+          read += 1;
+
+          return json(200, { cursor: '', items: [] });
+        },
+      },
+      { params: { storage: 'usb', path }, search: '?tab=prints' },
+    );
+
+    await render(FileDetail, { props: { ctx } });
+
+    await expect
+      .element(page.getByRole('tab', { name: 'Details' }))
+      .toBeVisible();
+    expect(page.getByRole('tab', { name: 'Prints' }).query()).toBeNull();
+    expect(read).toBe(0);
+  });
+});

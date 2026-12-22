@@ -34,7 +34,7 @@ export interface FileActs {
   sending?: boolean | undefined;
 }
 
-/** One print that named this file. */
+/** One print of this file. */
 export interface FilePrint {
   id: string;
   /** When the print started, RFC 3339. */
@@ -67,10 +67,12 @@ export interface FileDetailScreenProps {
   folderHref: (path: string) => string;
   acts?: FileActs | undefined;
   /**
-   * Every print that recorded this file's name, newest first. Absent where
-   * the app lists none, which leaves the Prints tab out.
+   * Every print of this file, newest first. Absent where the app lists none,
+   * which leaves the Prints tab out.
    */
   prints?: readonly FilePrint[] | undefined;
+  /** True while `prints` is still being read, so an empty list is not final. */
+  printsLoading?: boolean | undefined;
   /**
    * What the file turned out to hold, once the server has opened it. Undefined
    * while that read is on its way, which is what separates "not asked yet"

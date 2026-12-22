@@ -237,7 +237,7 @@ describe('FileDetailScreen', () => {
   });
 
   // A job records the name a file had and never its path.
-  it('lists every print that recorded this name, and says what that means', async () => {
+  it('lists every print of the file, and says which prints those are', async () => {
     const { container } = await render(FileDetailScreen, {
       props: props({ prints, tab: 'prints' }),
     });
@@ -250,7 +250,7 @@ describe('FileDetailScreen', () => {
       .element(page.getByRole('link', { name: /MK4S, Rack 3$/ }))
       .toHaveAttribute('href', '/printers/prn-rack-3');
     await expect.element(page.getByText('Finished')).toBeVisible();
-    expect(container.textContent).toContain('Matched by file name.');
+    expect(container.textContent).toContain('as this server sent it');
   });
 
   // The printer was back at idle when the print ended; the outcome says how.
@@ -278,9 +278,22 @@ describe('FileDetailScreen', () => {
       props: props({ prints: [], tab: 'prints' }),
     });
 
+    await expect.element(page.getByText('Not printed yet')).toBeVisible();
+  });
+
+  it('says nothing of a file it is still reading the prints of', async () => {
+    const { rerender } = await render(FileDetailScreen, {
+      props: props({ prints: [], printsLoading: true, tab: 'prints' }),
+    });
     await expect
-      .element(page.getByText('No prints under this name'))
-      .toBeVisible();
+      .element(page.getByRole('status', { name: /^Reading the prints/ }))
+      .toBeInTheDocument();
+    expect(page.getByText('Not printed yet').query()).toBeNull();
+
+    await rerender({ prints, printsLoading: true });
+    await expect
+      .element(page.getByRole('status', { name: /^Reading the prints/ }))
+      .not.toBeInTheDocument();
   });
 
   // An app that lists no prints gets no tab that says it lists none.
