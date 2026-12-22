@@ -26,6 +26,9 @@
 //
 // Each path is relative to the address the server gives this module, so a
 // caller reaches the first one at /api/v1/modules/<namespace>/status.
+//
+// The core also asks it about each .stl file, and it answers with a picture
+// and the size of the part (internal/stlview, ADR-20261027-wvj).
 package main
 
 import (
@@ -44,6 +47,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/accessapi"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
+	"github.com/prusa3d/prusa-connect/sdk/fileapi"
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 	"github.com/prusa3d/prusa-connect/sdk/storageapi"
 	"github.com/prusa3d/prusa-connect/sdk/wire"
@@ -57,6 +61,7 @@ import (
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
 	"github.com/prusa3d/server-slicing/internal/slicers"
+	"github.com/prusa3d/server-slicing/internal/stlview"
 	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
@@ -65,7 +70,7 @@ import (
 // changelog_test.go holds the three together.
 const (
 	name    = "server-slicing"
-	release = extension.Version("0.25.0")
+	release = extension.Version("0.26.0")
 )
 
 // mebibyte is the unit the settings count memory in.
@@ -111,11 +116,14 @@ func run() error {
 		return fmt.Errorf("build the session: %w", err)
 	}
 
+	files := storageapi.NewClient(conn)
+
 	held := &module{
-		files:  storageapi.NewClient(conn),
-		access: accessapi.NewClient(conn),
-		calls:  routesapi.NewClient(conn),
-		log:    slog.New(slog.NewTextHandler(os.Stderr, nil)).With("module", name),
+		files:   files,
+		handles: files,
+		access:  accessapi.NewClient(conn),
+		calls:   routesapi.NewClient(conn),
+		log:     slog.New(slog.NewTextHandler(os.Stderr, nil)).With("module", name),
 	}
 	defer held.stop()
 
@@ -134,10 +142,12 @@ func run() error {
 
 // module is everything this process holds once the host sent its settings.
 type module struct {
-	files  jobs.Files
-	access jobs.Access
-	calls  routesapi.Modules
-	log    *slog.Logger
+	files jobs.Files
+	// handles opens the one file the host asks about, by its read handle.
+	handles *storageapi.Client
+	access  jobs.Access
+	calls   routesapi.Modules
+	log     *slog.Logger
 
 	mu     sync.Mutex
 	state  routes.State
@@ -165,6 +175,9 @@ func (m *module) methods() wirerpc.Methods {
 		routesapi.MethodServe: routesapi.Serve(
 			routes.New(routes.Service{State: m.current, Access: m.access, Calls: m.calls}),
 		),
+		// The file type this module reads for the core. The host calls it with
+		// a read handle for one .stl file, also before the settings arrived.
+		fileapi.MethodAnalyze: fileapi.Serve(m.handles, stlview.Analyze),
 	}
 }
 

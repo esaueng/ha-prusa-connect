@@ -13,7 +13,7 @@ codeowner: Prusa Research
 # The kind the one instance is declared under. It offers the service runtime,
 # which a module with a process half needs.
 kind: sink
-version: 0.25.0
+version: 0.26.0
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # The major version of the protocol between this process and the host.
 contract_major: 1
@@ -34,6 +34,7 @@ require:
   core: ">=0.0.1-alpha.7"
   core-storage.stat: "*"
   core-storage.read: "*"
+  core-storage.fetch: "*"
   core-storage.write: "*"
   core-access.check: "*"
   core-routes.call: "*"
@@ -43,6 +44,13 @@ suggest:
 
 calls:
   - com.github.aux.prusa3d.simple-queue
+
+# The file type this module reads for the server: the picture of the part and
+# its size, in a listing and on the page of the file. The host asks it with a
+# read handle for the one file, so this needs no permission
+# (ADR-20261027-wvj rules 1 to 12).
+file_analysis:
+  types: [.stl]
 
 # What the module does as itself. A worker slices a job after the person's
 # request has closed, so it reads the project and writes the G-code as the

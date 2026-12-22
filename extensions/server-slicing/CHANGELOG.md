@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.26.0 - 2026-12-22
+
+### Added
+
+- An STL in Storage shows a picture of the part, in the list and on its page. The page also says the size of the part and how many triangles it has.
+
 ## 0.25.0 - 2026-12-22
 
 ### Added

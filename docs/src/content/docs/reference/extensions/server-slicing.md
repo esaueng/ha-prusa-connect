@@ -55,7 +55,7 @@ Slices 3MF projects and STL models into G-code on this server with the PrusaSlic
 
 | | |
 |---|---|
-| version | 0.25.0 |
+| version | 0.26.0 |
 | licence | OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1 |
 | module path | `github.com/prusa3d/server-slicing` |
 | namespace | `com.github.aux.prusa3d.server-slicing` |
@@ -77,11 +77,12 @@ It connects outside Prusa Connect to:
 - **Open in slicer**: an item in the action menu of each file in storage, for `.stl`, `.3mf`, `.step`, `.stp`
 - **Slice without opening**: an item in the action menu of each file in storage, for `.3mf`
 - **Slices and prints**: a tab of its own on a file's page, for `.stl`, `.3mf`, `.step`, `.stp`
+- the server asks it to describe a file of type `.stl`: the picture in a listing and the details on the file's page
 
 ## What it needs {#what-it-needs}
 
 - a server release `>=0.0.1-alpha.7`
-- the server methods `access.check`, `routes.call`, `storage.read`, `storage.stat`, `storage.write`
+- the server methods `access.check`, `routes.call`, `storage.fetch`, `storage.read`, `storage.stat`, `storage.write`
 - works better beside `com.github.aux.prusa3d.simple-queue`: Adds sliced files to a printer's queue from the Slicing page.
 - the permissions `read_storage`, `write_storage`, `configure_resource`, approved at install
 - a data directory of its own, which an update and a removal keep

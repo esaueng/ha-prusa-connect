@@ -2,12 +2,16 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/prusa3d/prusa-connect/sdk/fileapi"
+
 	"github.com/prusa3d/server-slicing/internal/routes"
 	"github.com/prusa3d/server-slicing/internal/settings"
+	"github.com/prusa3d/server-slicing/internal/stlview"
 )
 
 // The manifest is read here the way an operator reads it, so an author who
@@ -383,4 +387,37 @@ func tableCells(line string) []string {
 	}
 
 	return out
+}
+
+// TestTheManifestNamesTheTypesTheCodeReads: the host asks this module about
+// the types module.yaml names, and the code must read each of them.
+func TestTheManifestNamesTheTypesTheCodeReads(t *testing.T) {
+	t.Parallel()
+
+	document := manifest(t)
+
+	_, block, found := strings.Cut(document, "\nfile_analysis:\n")
+	if !found {
+		t.Fatal("module.yaml has no file_analysis block")
+	}
+
+	line, _, _ := strings.Cut(block, "\n")
+
+	declared, found := strings.CutPrefix(strings.TrimSpace(line), "types: [")
+	if !found {
+		t.Fatalf("file_analysis does not start with a types list: %q", line)
+	}
+
+	var types []string
+	for item := range strings.SplitSeq(strings.TrimSuffix(declared, "]"), ",") {
+		types = append(types, strings.TrimSpace(item))
+	}
+
+	if !slices.Equal(types, stlview.Types) {
+		t.Errorf("module.yaml names %v and the code reads %v", types, stlview.Types)
+	}
+
+	if (&module{}).methods()[fileapi.MethodAnalyze] == nil {
+		t.Error("the module does not answer the host about a file")
+	}
 }
