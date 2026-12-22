@@ -39,7 +39,8 @@ Watching a print is one task, and a person starts it from any of those places.
 4. Treat a live view with no new frame for a few seconds as lost. Open it again
    with a growing wait and a bounded number of tries, then say why it failed
    and offer to try again. Close the old connection before the new one opens,
-   because some cameras serve one viewer.
+   because some cameras serve one viewer. For the same reason, read no still
+   while a live view is open: a new picture is then its newest frame.
 5. Read no picture and run no live view on a hidden page. A picture in a window
    of its own goes on.
 

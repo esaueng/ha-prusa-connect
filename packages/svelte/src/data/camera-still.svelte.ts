@@ -36,10 +36,19 @@ export interface StillSource {
    * at each multiple of it on the clock; without, at the camera's own pace.
    */
   hold(everyMs?: number): () => void;
-  /** Reads a new picture now. */
+  /**
+   * Reads a new picture now, for a pane that draws the camera. While a live
+   * view is open, its newest frame is the new picture.
+   */
   refresh(): Promise<void>;
   /** Shows a picture from elsewhere, such as the last frame of a live view. */
   keep(blob: Blob, taken: number): Promise<void>;
+}
+
+/** An open live view, as the still of its camera needs it. */
+export interface OpenLive {
+  /** Hands the frame on screen to the still. */
+  share(): Promise<void>;
 }
 
 export interface CameraStillOptions {
@@ -52,6 +61,11 @@ export interface CameraStillOptions {
   readonly visibility?: PageVisibility;
   /** Resolves once the picture at an address can be drawn, and rejects when it cannot. */
   readonly decode?: (url: string) => Promise<void>;
+  /**
+   * The live view that is open on this camera now. No still is read beside it,
+   * because some cameras serve one reader.
+   */
+  readonly openLive?: () => OpenLive | undefined;
   /** Called when nobody looks at this camera any more. */
   readonly onIdle?: () => void;
 }
@@ -100,6 +114,7 @@ export class CameraStill implements StillSource {
   readonly #timers: Timers;
   readonly #visibility: PageVisibility;
   readonly #decode: (url: string) => Promise<void>;
+  readonly #openLive: () => OpenLive | undefined;
   readonly #onIdle: (() => void) | undefined;
 
   #picture = $state.raw<CameraPicture | undefined>(undefined);
@@ -122,6 +137,10 @@ export class CameraStill implements StillSource {
   // screen came from elsewhere since.
   #stamp: string | undefined;
   #kept = false;
+  // The order pictures arrived in, and the place of the one on screen in it.
+  // One that takes long to decode may be ready after a newer one.
+  #arrived = 0;
+  #shown = 0;
   // Counts the times it was let go. A picture from before is not shown after.
   #era = 0;
   #unwatch: (() => void) | undefined;
@@ -135,6 +154,7 @@ export class CameraStill implements StillSource {
     this.#timers = options.timers ?? systemTimers;
     this.#visibility = options.visibility ?? documentVisibility;
     this.#decode = options.decode ?? decodeImage;
+    this.#openLive = options.openLive ?? (() => undefined);
     this.#onIdle = options.onIdle;
   }
 
@@ -197,14 +217,17 @@ export class CameraStill implements StillSource {
     try {
       // A read on its way may carry a picture older than this call.
       await this.#flight;
-      await this.#start();
+      const live = this.#openLive();
+      if (live !== undefined) await live.share();
+      // The page may have been hidden, or the pane gone, while it waited.
+      else if (this.held && !this.#visibility.hidden) await this.#start();
     } finally {
       this.#asked -= 1;
     }
   }
 
   async keep(blob: Blob, taken: number): Promise<void> {
-    if (await this.#show(blob, taken)) this.#kept = true;
+    await this.#show(blob, taken, true);
   }
 
   /** The camera announced a picture, so it is read at once. */
@@ -272,7 +295,15 @@ export class CameraStill implements StillSource {
   #start(): Promise<void> {
     if (this.#flight !== undefined) return this.#flight;
     this.#clear();
-    if (this.#paceMs() === undefined) return Promise.resolve();
+    const pace = this.#paceMs();
+    if (pace === undefined) return Promise.resolve();
+    if (this.#openLive() !== undefined) {
+      this.#timer = this.#timers.set(() => {
+        this.#plan();
+      }, pace);
+
+      return Promise.resolve();
+    }
     this.#readAt = Date.now();
     this.#again = false;
 
@@ -318,16 +349,21 @@ export class CameraStill implements StillSource {
 
         return;
       }
-      if (await this.#show(answer.blob, answer.taken)) this.#kept = false;
-      else this.#missed(true);
+      if (await this.#show(answer.blob, answer.taken, false)) return;
+      throw new Error('the picture cannot be drawn');
     } catch {
       // A read this store let go says nothing of the camera.
       if (this.#ending?.signal === signal) this.#missed(true);
     }
   }
 
-  async #show(blob: Blob, taken: number): Promise<boolean> {
+  // Shows a picture once it can be drawn, unless a newer one is on screen by
+  // then. `live` says that it is a frame of a live view. False is a picture
+  // that cannot be drawn.
+  async #show(blob: Blob, taken: number, live: boolean): Promise<boolean> {
     const era = this.#era;
+    this.#arrived += 1;
+    const place = this.#arrived;
     const url = URL.createObjectURL(blob);
     try {
       await this.#decode(url);
@@ -341,11 +377,28 @@ export class CameraStill implements StillSource {
 
       return true;
     }
+    this.#answer();
+    if (this.#overtaken(place, taken, live)) {
+      URL.revokeObjectURL(url);
+
+      return true;
+    }
     this.#drop();
     this.#picture = { url, blob, taken };
-    this.#answer();
+    this.#shown = place;
+    this.#kept = live;
 
     return true;
+  }
+
+  // Two pictures of one source are as old as the order they arrived in. A
+  // still and a live frame are compared by the time they were taken, because
+  // the server may answer with a picture from before the live view.
+  #overtaken(place: number, taken: number, live: boolean): boolean {
+    const shown = this.#picture;
+    if (shown === undefined) return false;
+
+    return live === this.#kept ? place < this.#shown : taken < shown.taken;
   }
 
   #answer(): void {

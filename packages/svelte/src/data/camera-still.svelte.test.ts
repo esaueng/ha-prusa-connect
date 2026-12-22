@@ -230,6 +230,116 @@ describe('CameraStill', () => {
     expect(still.refreshing).toBe(false);
   });
 
+  // A read a person asked for waits for the one on its way.
+  it.each(['the page is hidden', 'the last pane leaves'])(
+    'starts no read it was asked for before %s',
+    async (what) => {
+      const visibility = fakeVisibility();
+      const { still, reads } = stillOf(
+        (signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              reject(REFUSED);
+            });
+          }),
+        { visibility },
+      );
+      const release = still.hold();
+      const asked = still.refresh();
+      expect(reads).toHaveLength(1);
+
+      if (what === 'the page is hidden') visibility.set(true);
+      else release();
+      await asked;
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(reads).toHaveLength(1);
+      expect(still.refreshing).toBe(false);
+    },
+  );
+
+  /** A still whose pictures are ready to draw when the test says so. */
+  const decoding = (
+    answers: Parameters<typeof stillOf>[0],
+    options: Partial<CameraStillOptions> = {},
+  ) => {
+    const ready: { resolve: () => void; reject: (why: Error) => void }[] = [];
+    const { still } = stillOf(answers, {
+      decode: () =>
+        new Promise((resolve, reject) => {
+          ready.push({ resolve, reject });
+        }),
+      ...options,
+    });
+
+    return { still, ready };
+  };
+
+  it('leaves a newer live frame when a still is ready late', async () => {
+    const { still, ready } = decoding(() => picture('one', 1000));
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const frame = new Blob(['live']);
+    const kept = still.keep(frame, Date.now());
+    ready[1]?.resolve();
+    await kept;
+    ready[0]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(still.picture?.blob).toBe(frame);
+    // It is still the live frame, so the same answer again does not replace it.
+    await vi.advanceTimersByTimeAsync(PACE);
+    expect(ready).toHaveLength(2);
+    expect(still.picture?.blob).toBe(frame);
+  });
+
+  it('leaves a newer still when a live frame is ready late', async () => {
+    const answer = picture('one');
+    const { still, ready } = decoding(() => answer);
+    const kept = still.keep(new Blob(['live']), Date.now() - 5000);
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+
+    ready[1]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    ready[0]?.resolve();
+    await kept;
+
+    expect(still.picture?.blob).toBe(answer.blob);
+  });
+
+  it('leaves the picture of a later read when an earlier one is ready late', async () => {
+    const visibility = fakeVisibility();
+    const answers = [picture('one'), picture('two')];
+    const { still, ready } = decoding(() => answers.shift(), { visibility });
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    const second = answers[0];
+    visibility.set(true);
+    visibility.set(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    ready[1]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    ready[0]?.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(still.picture?.blob).toBe(second?.blob);
+  });
+
+  it('says nothing of a picture that fails once it was let go', async () => {
+    const { still, ready } = decoding(() => picture());
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+
+    still.forget();
+    ready[0]?.reject(REFUSED);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(still.status).toBe('waiting');
+  });
+
   // The last frame of a live view is newer than what the server has.
   it('keeps the last live frame until the server has a newer picture', async () => {
     let answer = picture('one');
