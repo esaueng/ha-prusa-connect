@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CameraSettings, printerOf } from './camera-settings.svelte';
 import type {
   CameraDeclaration,
   CameraSettingsClient,
 } from './services/camera-settings';
-import { StubApiError } from './stubs';
+import { createCameras } from './cameras.svelte';
+import { fakeClock, StubApiError, stubUrlBuilder } from './stubs';
 
 const declaration = (
   name: string,
@@ -270,5 +271,78 @@ describe('printerOf', () => {
     expect(printerOf(declaration('a', { printer: 'p1' }))).toBe('p1');
     expect(printerOf(declaration('a', { printer: 7 }))).toBeUndefined();
     expect(printerOf(declaration('a', {}))).toBeUndefined();
+  });
+});
+
+// The page reads its cameras until the new one is there. A person may save a
+// camera and leave at once.
+describe('CameraSettings beside the cameras of a page that is left', () => {
+  const saving = () => {
+    const clock = fakeClock();
+    const lists: (() => void)[] = [];
+    const cameras = createCameras(
+      {
+        watchCamera: () => Promise.resolve(''),
+        listCameras: () =>
+          new Promise((resolve) => {
+            lists.push(() => {
+              resolve({ items: [] });
+            });
+          }),
+        transport: stubUrlBuilder(),
+      },
+      'p1',
+      { timers: clock },
+    );
+    const settings = new CameraSettings(fakeClient([]).client, {
+      afterWrite: () =>
+        cameras.loadUntil((items) => items.some((row) => row.name === 'bed')),
+    });
+    const saved = settings.save({ name: 'bed', type: 'push', printer: 'p1' });
+
+    return { clock, lists, cameras, settings, saved };
+  };
+
+  /** Longer than every try, with each list that was asked for answered. */
+  const runOut = async ({
+    clock,
+    lists,
+  }: ReturnType<typeof saving>): Promise<void> => {
+    for (let tick = 0; tick < 20; tick += 1) {
+      for (const answer of lists) answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      clock.advance(300);
+    }
+  };
+
+  it.each([
+    ['before the list is asked for', 0],
+    ['while the list is on its way', 1],
+    ['between two tries', 1],
+  ])('asks for no list after it was left %s', async (when, asked) => {
+    const page = saving();
+    if (asked > 0) {
+      await vi.waitFor(() => {
+        expect(page.lists).toHaveLength(asked);
+      });
+    }
+    if (when === 'between two tries') {
+      page.lists[0]?.();
+      await vi.waitFor(() => {
+        expect(page.clock.pending).toBe(1);
+      });
+    }
+
+    page.cameras.close();
+    expect(page.clock.pending).toBe(0);
+    await runOut(page);
+
+    expect(page.lists).toHaveLength(asked);
+    expect(page.clock.pending).toBe(0);
+    expect(await page.saved).toBe(true);
+    expect(page.settings.failed).toBeUndefined();
+    expect(page.settings.error).toBeUndefined();
+    expect(page.settings.pending).toBeUndefined();
+    expect(page.cameras.error).toBeUndefined();
   });
 });

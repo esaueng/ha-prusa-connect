@@ -100,6 +100,8 @@ export class Cameras {
   /* eslint-disable svelte/prefer-svelte-reactivity */
   readonly #stills = new Map<string, CameraStill>();
   readonly #lives = new Map<string, CameraLive>();
+  // What ends each wait for a camera that was just declared.
+  readonly #pauses = new Set<() => void>();
   /* eslint-enable svelte/prefer-svelte-reactivity */
 
   constructor(
@@ -180,8 +182,12 @@ export class Cameras {
     return pushUrl(this.#client, camera);
   }
 
-  /** A second call while one read is in flight is given that read. */
+  /**
+   * A second call while one read is in flight is given that read. A closed
+   * store asks for nothing.
+   */
   load(): Promise<void> {
+    if (this.#closed) return Promise.resolve();
     if (this.#flight) return this.#flight;
 
     const flight = this.#read().finally(() => {
@@ -194,24 +200,40 @@ export class Cameras {
 
   /**
    * Reads until `done` holds of the listing, at most `tries` times, because
-   * the server starts a camera after the write that declares it answered.
+   * the server starts a camera after the write that declares it answered. It
+   * stops waiting, and does not fail, once the store is closed or reset.
    */
   async loadUntil(
     done: (items: readonly Camera[]) => boolean,
     tries = 10,
     waitMs = 300,
   ): Promise<void> {
+    const resets = this.#resets;
+    const over = (): boolean => this.#closed || resets !== this.#resets;
     // A read that started before the write holds the old list.
     await this.#flight;
-    for (let left = tries; left > 0; left -= 1) {
+    for (let left = tries; left > 0 && !over(); left -= 1) {
       await this.load();
-      if (done(this.#items) || left === 1) return;
-      await new Promise<void>((resolve) => this.#timers.set(resolve, waitMs));
+      if (over() || done(this.#items) || left === 1) return;
+      await this.#pause(waitMs);
     }
   }
 
+  // Waits, or until the store is closed.
+  #pause(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const end = (): void => {
+        this.#timers.clear(timer);
+        this.#pauses.delete(end);
+        resolve();
+      };
+      const timer = this.#timers.set(end, ms);
+      this.#pauses.add(end);
+    });
+  }
+
   /**
-   * Ends every live view and every read. The page that built the store calls
+   * Ends every live view, every read and every wait. The page that built the store calls
    * it as it leaves.
    */
   close(): void {
@@ -219,6 +241,7 @@ export class Cameras {
     // A view that ends lets its still read on, so the stills close first.
     for (const still of this.#stills.values()) still.close();
     for (const live of this.#lives.values()) live.end();
+    for (const end of this.#pauses) end();
   }
 
   /**
@@ -380,7 +403,7 @@ export class Cameras {
       this.#loaded = true;
       this.#error = undefined;
     } catch (thrown) {
-      if (resets !== this.#resets) return;
+      if (resets !== this.#resets || this.#closed) return;
       // The cameras read before are still the best answer there is.
       this.#error = faultOf(thrown);
     } finally {
