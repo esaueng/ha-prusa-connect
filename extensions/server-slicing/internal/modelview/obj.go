@@ -189,12 +189,11 @@ type joiner struct {
 func (j *joiner) join(line []byte) ([]byte, error) {
 	if !j.more {
 		j.held = j.held[:0]
-
-		// A comment may end with a backslash of its own, as a path does.
-		if bytes.HasPrefix(line, []byte("#")) {
-			return nil, nil
-		}
 	}
+
+	// A comment may follow a face on its line, and may end with a backslash of
+	// its own, as a path does.
+	line, _, _ = bytes.Cut(line, []byte("#"))
 
 	start, more := bytes.CutSuffix(line, []byte(`\`))
 	if !more && !j.more {

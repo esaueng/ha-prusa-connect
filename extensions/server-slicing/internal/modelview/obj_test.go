@@ -63,6 +63,8 @@ func TestEveryKindOfOBJIsRead(t *testing.T) {
 		"points with a colour":          strings.ReplaceAll(points, "\n", " 0.5 0.5 0.5\n") + faces,
 		"a face over two lines":         points + strings.ReplaceAll(faces, "f 1 3", "f 1 \\\n 3"),
 		"a comment that ends as a path": `# C:\parts\` + "\n" + points + faces,
+		"a comment beside every line":   strings.ReplaceAll(points+faces, "\n", ` # C:\parts\`+"\n"),
+		"a comment that ends a face":    points + strings.ReplaceAll(faces, "\n", " \\\n# the last corner\n"),
 		"an edge and a point beside it": points + "v 900 900 900\nl 1 9\np 9\n" + faces,
 	} {
 		t.Run(name, func(t *testing.T) {
