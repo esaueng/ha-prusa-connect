@@ -310,6 +310,29 @@ describe('JobsScreen', () => {
     }
   });
 
+  // The columns are the same in both windows, so nothing but the table itself
+  // answers the narrower one.
+  it('fits a narrower window after a column was resized', async () => {
+    await page.viewport(585, 900);
+    const { container } = await render(JobsScreen, {
+      props: {
+        jobs: jobsRead(),
+        store: remembering({ fields: ['preview', 'file', 'state'] }),
+      },
+    });
+    const scroller = container.querySelector('table')!.parentElement!;
+    const handle = header('File').getByRole('button', {
+      name: 'Resize column',
+    });
+    (handle.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+
+    await page.viewport(530, 900);
+    await expect
+      .poll(() => scroller.scrollWidth - scroller.clientWidth)
+      .toBe(0);
+  });
+
   it('has the state under the file where text is enlarged on a phone', async () => {
     document.documentElement.style.fontSize = '24px';
     onTestFinished(() => {
