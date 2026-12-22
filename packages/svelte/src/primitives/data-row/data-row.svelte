@@ -117,7 +117,7 @@
                   : 'hidden @[40rem]/data-row:inline-flex'),
             ]}
           >
-            {#if index > 0}
+            {#if index > 0 && !wrapValues}
               <Separator orientation="vertical" class="h-3 shrink-0" />
             {/if}
             <!-- `[&>*]:max-w-full`: a value that is itself a control, a
@@ -130,6 +130,11 @@
             <span class="min-w-0 truncate [&>*]:max-w-full">
               {#if typeof value === 'string'}{value}{:else}{@render value()}{/if}
             </span>
+            <!-- After the value, so a value that wraps starts its line at the
+                 row's own edge. -->
+            {#if wrapValues && index < values.length - 1}
+              <Separator orientation="vertical" class="h-3 shrink-0" />
+            {/if}
           </span>
         {/each}
       </div>
