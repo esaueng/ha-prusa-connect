@@ -257,8 +257,9 @@ type Job struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
-	// ReplacedAt is when another job wrote its G-code over the file of this
-	// one, whoever asked for it. It stays when that job is forgotten.
+	// ReplacedAt is when another job began to write its G-code over the file of
+	// this one, whoever asked for it. From then on the file may be the other's.
+	// It stays when that job is forgotten.
 	ReplacedAt *time.Time `json:"replaced_at,omitempty"`
 
 	Error  *Problem `json:"error,omitempty"`

@@ -8,8 +8,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/prusa3d/threemf/threemf"
 
@@ -585,13 +585,17 @@ func (m *Manager) write(
 		return storageapi.Written{}, err
 	}
 
+	// The storage does not say when the new bytes took the place of the old, so
+	// the old ones count until the write began.
+	began := m.deps.Now().UTC()
+
 	written, err := m.deps.Files.Write(ctx, params, body)
 	if err == nil {
 		if written.Path == "" {
 			written.Path = params.Path
 		}
 
-		m.markWritten(id, File{Storage: params.Storage, Path: written.Path})
+		m.markWritten(id, File{Storage: params.Storage, Path: written.Path}, began)
 	}
 
 	m.mu.Lock()
@@ -602,17 +606,16 @@ func (m *Manager) write(
 	return written, err //nolint:wrapcheck // the caller tells the refusals of a storage apart.
 }
 
-// markWritten records that the job with this id wrote the file, over the file of
-// every job that wrote it before.
-func (m *Manager) markWritten(id string, file File) {
-	now := m.deps.Now().UTC()
+// markWritten records that the job with this id wrote the file in a write that
+// began then, over the file of every job that wrote it before.
+func (m *Manager) markWritten(id string, file File, began time.Time) {
 	replaced := false
 
 	m.mu.Lock()
 
 	for _, other := range m.jobs {
 		if other.wrote == file && other.ReplacedAt == nil {
-			other.ReplacedAt = &now
+			other.ReplacedAt = &began
 			replaced = true
 		}
 	}
@@ -654,29 +657,42 @@ func (m *Manager) turn(ctx context.Context, file File) (chan struct{}, error) {
 	}
 }
 
-// markReplaced marks the jobs of a version that did not. It wrote no mark, so
-// all but the last job that wrote a file are without one. A file a job of this
+// markReplaced marks the jobs of a version that did not. They say when each of
+// them ran and not when it wrote, so a job keeps its file only when each other
+// one that wrote it had ended before this one started. Two that ran at once are
+// both marked: which of them wrote last is not known. A file a job of this
 // version wrote has one job without a mark, and nothing changes.
 func markReplaced(held []*Job) {
-	var open []*Job
+	open := map[File][]*Job{}
 
 	for _, job := range held {
 		if job.wrote != (File{}) && job.FinishedAt != nil && job.ReplacedAt == nil {
-			open = append(open, job)
+			open[job.wrote] = append(open[job.wrote], job)
 		}
 	}
 
-	slices.SortStableFunc(open, func(a, b *Job) int { return a.FinishedAt.Compare(*b.FinishedAt) })
+	for _, sharing := range open {
+		for _, job := range sharing {
+			for _, other := range sharing {
+				if other == job || other.FinishedAt.Before(startOf(job)) {
+					continue
+				}
 
-	last := map[File]*Job{}
-
-	for _, job := range open {
-		if before := last[job.wrote]; before != nil {
-			before.ReplacedAt = job.FinishedAt
+				if from := startOf(other); job.ReplacedAt == nil || from.Before(*job.ReplacedAt) {
+					job.ReplacedAt = &from
+				}
+			}
 		}
-
-		last[job.wrote] = job
 	}
+}
+
+// startOf is when the job began to run.
+func startOf(job *Job) time.Time {
+	if job.StartedAt == nil {
+		return job.CreatedAt
+	}
+
+	return *job.StartedAt
 }
 
 // step records how far a running job is. A percent of -1 keeps the last one.

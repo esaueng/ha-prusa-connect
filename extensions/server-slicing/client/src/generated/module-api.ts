@@ -769,7 +769,7 @@ export interface components {
             finished_at?: string;
             /**
              * Format: date-time
-             * @description When another job wrote its G-code over the file of this one. The file at the path of the result is that job's from then on. Absent while the file is this job's.
+             * @description When another job began to write its G-code over the file of this one. From then on the file at the path of the result may be that job's. Absent while the file is this job's.
              */
             replaced_at?: string;
             error?: components["schemas"]["JobError"];
