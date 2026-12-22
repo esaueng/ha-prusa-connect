@@ -38,6 +38,9 @@ type stills struct {
 
 	mu   sync.Mutex
 	held cameraapi.Snapshot
+	// fetched is when held was read from the device. The interval counts from
+	// it and never from the device's own time for the frame.
+	fetched time.Time
 }
 
 func newStills(cfg Config, authorize credential) *stills {
@@ -84,7 +87,7 @@ func (s *stills) get(ctx context.Context) (cameraapi.Snapshot, error) {
 	}
 
 	s.mu.Lock()
-	s.held = shot
+	s.held, s.fetched = shot, time.Now()
 	s.mu.Unlock()
 
 	return shot, nil
@@ -97,7 +100,7 @@ func (s *stills) fresh() (cameraapi.Snapshot, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.held.Taken.IsZero() || time.Since(s.held.Taken) >= stillInterval {
+	if s.held.Taken.IsZero() || time.Since(s.fetched) >= stillInterval {
 		return cameraapi.Snapshot{}, false
 	}
 
@@ -163,7 +166,7 @@ func (s *stills) fetch(ctx context.Context) (cameraapi.Snapshot, error) {
 	return cameraapi.Snapshot{
 		Bytes:     body,
 		MediaType: cameraapi.FormatJPEG.MediaType(),
-		Taken:     takenAt(resp),
+		Taken:     takenAt(resp.Header, time.Now().UTC()),
 	}, nil
 }
 
@@ -173,15 +176,32 @@ func isJPEG(body []byte) bool {
 	return len(body) >= 3 && bytes.Equal(body[:3], []byte{0xFF, 0xD8, 0xFF})
 }
 
-// takenAt is the device's Last-Modified time, or the time of the read.
-func takenAt(resp *http.Response) time.Time {
-	if stamp := resp.Header.Get("Last-Modified"); stamp != "" {
-		if parsed, err := http.ParseTime(stamp); err == nil {
-			return parsed.UTC()
+// clockSlack is how far a device's clock may be off before its times are
+// corrected. The Date header counts whole seconds and the answer takes a moment
+// to arrive.
+const clockSlack = 5 * time.Second
+
+// takenAt is when the device produced the frame, on this server's clock. The
+// device says so in Last-Modified, on its own clock, and Date tells how far that
+// clock is off. The answer is never later than now, because a frame from the
+// future would look new for as long as the device's clock is ahead.
+func takenAt(header http.Header, now time.Time) time.Time {
+	taken, err := http.ParseTime(header.Get("Last-Modified"))
+	if err != nil {
+		return now
+	}
+
+	if date, dated := http.ParseTime(header.Get("Date")); dated == nil {
+		if off := now.Sub(date); off.Abs() > clockSlack {
+			taken = taken.Add(off)
 		}
 	}
 
-	return time.Now().UTC()
+	if taken.After(now) {
+		return now
+	}
+
+	return taken.UTC()
 }
 
 // scrub removes the URL from a transport error. net/http puts the whole URL in

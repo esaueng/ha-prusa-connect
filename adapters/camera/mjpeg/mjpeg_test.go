@@ -626,6 +626,57 @@ func TestTheDeviceStampIsWhatAConditionalGetCompares(t *testing.T) {
 	require.Equal(t, stamped, shot.Taken)
 }
 
+// TestAFastCameraClockDoesNotFreezeThePicture is a camera whose clock runs a
+// year ahead. Its frames are dated on this server's clock, and the next one is
+// fetched when the interval has passed.
+func TestAFastCameraClockDoesNotFreezeThePicture(t *testing.T) {
+	t.Parallel()
+
+	for name, dated := range map[string]bool{"with a Date header": true, "without one": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var served atomic.Int32
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				ahead := time.Now().AddDate(1, 0, 0).UTC()
+				w.Header()["Date"] = nil
+
+				if dated {
+					w.Header().Set("Date", ahead.Format(http.TimeFormat))
+				}
+
+				w.Header().Set("Content-Type", "image/jpeg")
+				w.Header().Set("Last-Modified", ahead.Add(-time.Minute).Format(http.TimeFormat))
+				_, _ = w.Write(jpegFrame(byte(served.Add(1))))
+			}))
+			t.Cleanup(server.Close)
+
+			camera, err := mjpeg.New(cameraapi.ProviderSpec{
+				Type: mjpeg.Type, Printer: "mk4-017",
+				Config: map[string]any{"snapshot_url": server.URL, "min_interval": "1ms"},
+			})
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = camera.Close() })
+
+			first, err := camera.Snapshot(t.Context())
+			require.NoError(t, err)
+			require.False(t, first.Taken.After(time.Now()), "a frame is dated in the future")
+
+			if dated {
+				require.WithinDuration(t, time.Now().Add(-time.Minute), first.Taken, 10*time.Second)
+			}
+
+			time.Sleep(5 * time.Millisecond)
+
+			second, err := camera.Snapshot(t.Context())
+			require.NoError(t, err)
+			require.NotEqual(t, first.Bytes, second.Bytes, "the first frame was answered again")
+		})
+	}
+}
+
 // TestSnapshotAfterCloseReportsNoFrame is the reconcile race. A stop and a
 // viewer arrive together often enough that the loser has to be defined, and a
 // closed camera that reached the network again would be a driver the host
