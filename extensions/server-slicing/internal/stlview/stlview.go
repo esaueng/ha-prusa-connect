@@ -90,6 +90,11 @@ func Of(ctx context.Context, file io.ReaderAt, size int64) (fileapi.Analysis, er
 		return fileapi.Analysis{}, err
 	}
 
+	// A small part is drawn without a look at the clock.
+	if err = ctx.Err(); err != nil {
+		return fileapi.Analysis{}, fmt.Errorf("draw the model: %w", err)
+	}
+
 	picture, err := drawn.png()
 	if err != nil {
 		return fileapi.Analysis{}, err

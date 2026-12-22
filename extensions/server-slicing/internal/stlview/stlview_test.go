@@ -191,6 +191,37 @@ func TestThePictureFramesThePart(t *testing.T) {
 
 // A small box before a large one is drawn over it, whichever comes first in
 // the file, and each side of a box has a shade of its own.
+// mustMatch fails when the order of the triangles changed the picture.
+func mustMatch(t *testing.T, first, last image.Image) {
+	t.Helper()
+
+	for y := range first.Bounds().Dy() {
+		for x := range first.Bounds().Dx() {
+			if first.At(x, y) != last.At(x, y) {
+				t.Fatalf("the picture depends on the order of the triangles at %d, %d", x, y)
+			}
+		}
+	}
+}
+
+// A text STL may place a part far from the origin, where the depths of its two
+// sides differ in their last digits alone.
+func TestWhatIsNearerHidesWhatIsBehindFarAway(t *testing.T) {
+	t.Parallel()
+
+	const far = 1_000_000_000
+
+	side := func(back int, tilt int) string {
+		return fmt.Sprintf("facet\nvertex 0 %d 0\nvertex 40 %d 0\nvertex 0 %d 40\nendfacet\n",
+			far+back, far+back, far+back+tilt)
+	}
+	draw := func(facets string) image.Image {
+		return pictureOf(t, describe(t, []byte("solid part\n"+facets+"endsolid part\n")))
+	}
+
+	mustMatch(t, draw(side(0, 0)+side(1, 20)), draw(side(1, 20)+side(0, 0)))
+}
+
 func TestWhatIsNearerHidesWhatIsBehind(t *testing.T) {
 	t.Parallel()
 
@@ -199,15 +230,12 @@ func TestWhatIsNearerHidesWhatIsBehind(t *testing.T) {
 
 	first := pictureOf(t, describe(t, binarySTL("", append(append([]facet{}, wall...), small...))))
 	last := pictureOf(t, describe(t, binarySTL("", append(append([]facet{}, small...), wall...))))
+	mustMatch(t, first, last)
 
 	shades := map[color.Color]int{}
 
 	for y := range first.Bounds().Dy() {
 		for x := range first.Bounds().Dx() {
-			if first.At(x, y) != last.At(x, y) {
-				t.Fatalf("the picture depends on the order of the triangles at %d, %d", x, y)
-			}
-
 			if _, _, _, a := first.At(x, y).RGBA(); a == math.MaxUint16 {
 				shades[first.At(x, y)]++
 			}
@@ -321,6 +349,30 @@ func TestTheWorkEndsWithTheCaller(t *testing.T) {
 	reader := readerFunc(func(into []byte, from int64) (int, error) {
 		// The header and the triangles are read once to frame the part. The
 		// caller leaves as they are read again.
+		if reads++; reads == 4 {
+			defer cancel()
+		}
+
+		return bytes.NewReader(file).ReadAt(into, from)
+	})
+
+	if _, err := stlview.Of(ctx, reader, int64(len(file))); !errors.Is(err, context.Canceled) {
+		t.Errorf("the answer is %v, want the work to end", err)
+	}
+}
+
+// One triangle is read and drawn before the work looks whether it is still
+// wanted.
+func TestAShortFileIsNotDrawnForNobody(t *testing.T) {
+	t.Parallel()
+
+	file := binarySTL("", []facet{{{0, 0, 0}, {10, 0, 0}, {0, 0, 10}}})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	reads := 0
+	reader := readerFunc(func(into []byte, from int64) (int, error) {
 		if reads++; reads == 4 {
 			defer cancel()
 		}
