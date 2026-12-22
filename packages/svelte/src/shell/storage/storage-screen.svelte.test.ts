@@ -903,8 +903,9 @@ describe('StorageScreen', () => {
       .toBeVisible();
   });
 
-  // Every ask opens the file on the server.
-  it('asks nothing about a file the server cannot read a picture out of', async () => {
+  // Every ask opens the file on the server. A module may have a picture of a
+  // model, and only the server knows which modules it runs.
+  it('asks about models too, and nothing about a file of another kind', async () => {
     const asked: string[] = [];
     await render(StorageScreen, {
       props: {
@@ -924,7 +925,9 @@ describe('StorageScreen', () => {
       },
     });
 
-    await expect.poll(() => asked).toEqual(['benchy.3mf']);
+    await expect
+      .poll(() => [...asked].sort())
+      .toEqual(['benchy.3mf', 'shell.stl']);
   });
 
   it('asks the server about each file exactly once', async () => {

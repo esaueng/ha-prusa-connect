@@ -1,23 +1,19 @@
 // What the storage listing asks the server about the files it is drawing.
+import { isPrintFile } from '../../domain';
 import type { FolderCrumb } from '../../primitives';
 
-/**
- * A print file: what a slicer writes and what this server can open.
- *
- * The server picks its parser from the first bytes of the file and not from
- * the name (`internal/printfile`), so a text G-code file reads the same under
- * every spelling the slicers use. `.gco` and `.g` are text G-code as much as
- * `.gcode` is.
- *
- * One list, because it answers two questions that must not drift apart: which
- * glyph a row shows, and which file the screen asks the server about. A row
- * drawn as a plate that nothing asks about would be a plate with no picture
- * for no reason a reader can see.
- */
-const PRINT_FILE = /\.(?:bgcode|gcode|gco|g|3mf)$/i;
+/** The models a slicer opens. The server reads some, a module reads others. */
+const MODEL_FILE = /\.(?:3mf|stl|obj|step|stp|amf)$/i;
 
-/** Whether this name is a file a slicer wrote. */
-export const isPrintFile = (name: string): boolean => PRINT_FILE.test(name);
+/**
+ * Whether the server may know what is inside a file of this name, and hold a
+ * picture of it. A print file carries both. A model has them when a module
+ * reads its type, and only the server knows which modules it runs.
+ *
+ * Every other file is left out, because each question opens the file there.
+ */
+export const isWorthAsking = (name: string): boolean =>
+  isPrintFile(name) || MODEL_FILE.test(name);
 
 /**
  * How many files are asked about at the same time.

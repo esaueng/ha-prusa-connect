@@ -3,6 +3,7 @@
   "fileDetail.action.download": "Download",
   "fileDetail.action.print": "Print",
   "fileDetail.action.rename": "Rename",
+  "fileDetail.contents.facts.heading": "About this file",
   "fileDetail.contents.heading": "Slicer settings",
   "fileDetail.contents.none.detail": "This server could not read any slicer settings out of this file.",
   "fileDetail.contents.none.heading": "Nothing inside to read",

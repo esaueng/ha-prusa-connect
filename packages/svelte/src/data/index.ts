@@ -358,6 +358,7 @@ export {
 } from './services/settings';
 export {
   BODY_TOO_LARGE,
+  type FileFact,
   isTemporarySource,
   type PrintDetails,
   type SavedObject,

@@ -188,6 +188,16 @@
     thumbnailUrl: plate,
   };
 
+  // A model that a module drew and measured.
+  const measured: FileDescription = {
+    details: undefined,
+    thumbnailUrl: plate,
+    facts: [
+      { key: 'size', label: 'Size', value: '120 x 80 x 45 mm' },
+      { key: 'triangles', label: 'Triangles', value: '12 480' },
+    ],
+  };
+
   // The server opened the file and it said nothing.
   const unread: FileDescription = {
     details: undefined,
@@ -271,6 +281,20 @@
     {acts}
     prints={[]}
     description={unread}
+  />
+</Story>
+
+<!-- What a module that reads this file type listed about the model. -->
+<Story name="A Measured Model" asChild>
+  <FileDetailScreen
+    path={model.path}
+    entry={model}
+    rootLabel="Storage"
+    rootHref="/storage/local"
+    {folderHref}
+    {acts}
+    prints={[]}
+    description={measured}
   />
 </Story>
 

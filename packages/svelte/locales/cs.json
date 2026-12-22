@@ -450,6 +450,7 @@
   "fileDetail.action.download": "Stáhnout",
   "fileDetail.action.print": "Tisknout",
   "fileDetail.action.rename": "Přejmenovat",
+  "fileDetail.contents.facts.heading": "O tomto souboru",
   "fileDetail.contents.heading": "Nastavení sliceru",
   "fileDetail.contents.none.detail": "Server z tohoto souboru nepřečetl žádné nastavení sliceru.",
   "fileDetail.contents.none.heading": "Není co přečíst",

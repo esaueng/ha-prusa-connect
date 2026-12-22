@@ -28,6 +28,11 @@ export type StoredFile = Awaited<ReturnType<PrusaConnect['statStorageEntry']>>;
  */
 export type PrintDetails = NonNullable<StoredFile['print']>;
 
+/** One line a module lists about a file, such as the size of a model. */
+export type FileFact = NonNullable<
+  NonNullable<StoredFile['analysis']>['facts']
+>[number];
+
 /** What `upload-storage-object` answers: the path, the length and the digest. */
 export type SavedObject = Awaited<
   ReturnType<PrusaConnect['uploadStorageObject']>

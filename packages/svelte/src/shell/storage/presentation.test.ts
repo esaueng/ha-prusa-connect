@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DESCRIBE_AT_ONCE,
   describeInTurn,
-  isPrintFile,
+  isWorthAsking,
   siblingPath,
   splitName,
   type DescribeSource,
@@ -28,25 +28,27 @@ const counted = () => {
   return { source, asked, peak: () => peak };
 };
 
-describe('isPrintFile', () => {
+describe('isWorthAsking', () => {
   // The server picks its parser from the first bytes and not from the name
   // (internal/printfile), so every spelling a slicer writes text G-code under
   // reads the same.
-  it('names every file a slicer writes', () => {
-    expect(isPrintFile('bracket.bgcode')).toBe(true);
-    expect(isPrintFile('bracket.gcode')).toBe(true);
-    expect(isPrintFile('bracket.gco')).toBe(true);
-    expect(isPrintFile('bracket.g')).toBe(true);
-    expect(isPrintFile('Bracket.3MF')).toBe(true);
+  it('asks about every file a slicer writes', () => {
+    for (const name of ['a.bgcode', 'a.gcode', 'a.gco', 'a.g']) {
+      expect(isWorthAsking(name), name).toBe(true);
+    }
   });
 
-  // Asking about these can only ever answer "no picture", and every ask opens
-  // the file on the server.
-  it('leaves out a file that is not a print', () => {
-    expect(isPrintFile('bracket.stl')).toBe(false);
-    expect(isPrintFile('notes.txt')).toBe(false);
-    expect(isPrintFile('bracket.gcode.bak')).toBe(false);
-    expect(isPrintFile('gcode')).toBe(false);
+  it('asks about every model, which a module may have a picture of', () => {
+    for (const name of ['Bracket.3MF', 'a.stl', 'a.obj', 'a.step', 'a.stp']) {
+      expect(isWorthAsking(name), name).toBe(true);
+    }
+  });
+
+  // Every ask opens the file on the server.
+  it('leaves out a file nothing reads', () => {
+    for (const name of ['notes.txt', 'fw.bbf', 'bracket.gcode.bak', 'gcode']) {
+      expect(isWorthAsking(name), name).toBe(false);
+    }
   });
 });
 

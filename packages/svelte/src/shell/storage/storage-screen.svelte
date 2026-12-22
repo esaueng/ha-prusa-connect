@@ -41,7 +41,7 @@
   import { browserStore } from '../printers/presentation';
   import {
     describeInTurn,
-    isPrintFile,
+    isWorthAsking,
     siblingPath,
     splitName,
     trailOf,
@@ -408,13 +408,13 @@
       .map((device) => device.id),
   );
 
-  // This asks the server what is inside each print file on the open page.
+  // This asks the server what is inside each print file and model on the page.
   // Paging and sorting change the page, so the reads follow it, and the
   // controller stops the reads for a page the reader has left.
   $effect(() => {
     const target = storage.storage;
     const wanted = listing.page
-      .filter((entry) => !entry.folder && isPrintFile(entry.name))
+      .filter((entry) => !entry.folder && isWorthAsking(entry.name))
       .map((entry) => entry.path);
     if (wanted.length === 0) return;
 
