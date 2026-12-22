@@ -78,6 +78,9 @@ type Mesh struct {
 	STL []byte
 	// Bodies is how many solids they are.
 	Bodies int
+	// Until is when the time of the file is over. What is done with the mesh
+	// belongs to that time too.
+	Until time.Time
 }
 
 // Reader reads STEP files, one at a time.
@@ -121,7 +124,8 @@ func (r *Reader) KeepIn(dir, release string) {
 //
 // The wait for a turn and the first compile are bounded by ctx alone. A caller
 // that has its own limit then sees them as time that ran out, which says
-// nothing about the file.
+// nothing about the file. A read of file is not ended here, so file needs a
+// limit of its own.
 func (r *Reader) Read(ctx context.Context, file io.ReaderAt, size int64, fine Fineness) (Mesh, error) {
 	if size > MaxBytes {
 		return Mesh{}, fmt.Errorf("%w: it has %d bytes, and at most %d are read", ErrTooLarge, size, MaxBytes)
@@ -149,10 +153,15 @@ func (r *Reader) Read(ctx context.Context, file io.ReaderAt, size int64, fine Fi
 
 	defer engine.close(ctx)
 
-	ctx, cancel := context.WithTimeout(ctx, r.patience)
+	until := time.Now().Add(r.patience)
+
+	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
 
-	return engine.mesh(ctx, file, size, fine)
+	mesh, err := engine.mesh(ctx, file, size, fine)
+	mesh.Until = until
+
+	return mesh, err
 }
 
 // startsAsSTEP reads the start of the file, so that another file costs no

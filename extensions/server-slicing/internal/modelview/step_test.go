@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/fileapi"
 
@@ -94,13 +95,20 @@ func (s solids) Read(context.Context, io.ReaderAt, int64, remus.Fineness) (remus
 func TestASTEPFileThatCannotBeMeshedShowsNothing(t *testing.T) {
 	t.Parallel()
 
+	later := time.Now().Add(time.Hour)
+	part := box(0, 0, 0, 10, 10, 10)
+
 	for name, held := range map[string]struct {
 		solids solids
 		want   error
 	}{
 		"refused":        {solids{err: remus.ErrRefused}, remus.ErrRefused},
-		"no triangles":   {solids{mesh: remus.Mesh{STL: binarySTL("", nil), Bodies: 1}}, remus.ErrNoSolid},
-		"a mesh cut off": {solids{mesh: remus.Mesh{STL: []byte("x"), Bodies: 1}}, modelview.ErrNotSTL},
+		"no triangles":   {solids{mesh: remus.Mesh{STL: binarySTL("", nil), Bodies: 1, Until: later}}, remus.ErrNoSolid},
+		"a mesh cut off": {solids{mesh: remus.Mesh{STL: []byte("x"), Bodies: 1, Until: later}}, modelview.ErrNotSTL},
+		// Reading and drawing share one limit.
+		"its time is over": {
+			solids{mesh: remus.Mesh{STL: binarySTL("", part), Bodies: 1, Until: time.Now()}}, context.DeadlineExceeded,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

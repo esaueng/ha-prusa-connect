@@ -26,6 +26,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/fileapi"
 	"github.com/prusa3d/prusa-connect/sdk/storageapi"
+	"github.com/prusa3d/prusa-connect/sdk/wirerpc"
 
 	"github.com/prusa3d/server-slicing/internal/remus"
 )
@@ -36,6 +37,11 @@ const (
 	// Patience is how long one file may take. The host waits longer for the
 	// page of a file, and keeps the answer for the next listing.
 	Patience = 15 * time.Second
+	// callLimit is how long one call may take in all, with the wait for the
+	// file, for the turn of a STEP file and for a first compile. It is a
+	// second over what the host waits, so a call that ends here says nothing
+	// about the file, and the host asks again.
+	callLimit = 21 * time.Second
 )
 
 // Types is the file types this module reads for the core. module.yaml names
@@ -62,7 +68,23 @@ type Reader struct {
 	STEP Solids
 }
 
-// Analyze is what the module serves as fileapi.MethodAnalyze.
+// Serve answers fileapi.MethodAnalyze. files is the module's storage client.
+//
+// The context of a call is the one of the session, and it alone bounds each
+// read of the file. The limit set here therefore ends a read that a storage
+// never answers, which frees the turn of the next STEP file.
+func (r Reader) Serve(files *storageapi.Client) wirerpc.Handler {
+	answer := fileapi.Serve(files, r.Analyze)
+
+	return func(ctx context.Context, call wirerpc.Call) (any, error) {
+		ctx, cancel := context.WithTimeout(ctx, callLimit)
+		defer cancel()
+
+		return answer(ctx, call)
+	}
+}
+
+// Analyze describes the file of one call.
 func (r Reader) Analyze(ctx context.Context, params fileapi.Params, file *storageapi.File) (fileapi.Analysis, error) {
 	answered, err := r.Of(ctx, params.Name, file, file.Size())
 	if err != nil {
@@ -148,7 +170,7 @@ func (r Reader) describeSTEP(ctx context.Context, file io.ReaderAt, size int64) 
 		return fileapi.Analysis{}, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, Patience)
+	ctx, cancel := context.WithDeadline(ctx, mesh.Until)
 	defer cancel()
 
 	seen, picture, err := draw(ctx, func(take func(triangle) error) error {
