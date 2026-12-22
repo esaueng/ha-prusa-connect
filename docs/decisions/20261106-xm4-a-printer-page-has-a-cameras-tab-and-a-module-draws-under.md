@@ -14,7 +14,7 @@ tags:
 
 <!-- nav:related -->
 > [!NOTE]
-> Index: [decisions](README.md) | Amends [ADR-20260911-4p6](20260911-4p6-a-module-extends-the-ui-through-one-library-and-four-slots.md) | Related: [ADR-20261029-dgv](20261029-dgv-a-file-page-has-tabs-a-module-may-add-to.md), [ADR-20261106-ypn](20261106-ypn-a-camera-is-one-generic-type-with-a-still-source-and-an.md), [ADR-20261106-2er](20261106-2er-a-module-hands-a-frame-to-a-push-camera.md)
+> Index: [decisions](README.md) | Amends [ADR-20260911-4p6](20260911-4p6-a-module-extends-the-ui-through-one-library-and-four-slots.md) | Amended by [ADR-20261222-adf](20261222-adf-one-camera-player-with-live-states-and-one-large-view.md) rules 2, 6 and 8 | Related: [ADR-20261029-dgv](20261029-dgv-a-file-page-has-tabs-a-module-may-add-to.md), [ADR-20261106-ypn](20261106-ypn-a-camera-is-one-generic-type-with-a-still-source-and-an.md), [ADR-20261106-2er](20261106-2er-a-module-hands-a-frame-to-a-push-camera.md)
 
 A printer's cameras had no place of their own. The Status tab drew the first
 camera's picture, and nothing in the app added, changed or removed a camera.

@@ -12,7 +12,7 @@ tags:
 
 <!-- nav:related -->
 > [!NOTE]
-> Index: [decisions](README.md)
+> Index: [decisions](README.md) | Amended by [ADR-20261222-adf](20261222-adf-one-camera-player-with-live-states-and-one-large-view.md) rule 10
 
 Many cameras, such as those behind a UniFi Protect console, offer an RTSP
 stream and no still image. A Generic camera with only a stream address shows
