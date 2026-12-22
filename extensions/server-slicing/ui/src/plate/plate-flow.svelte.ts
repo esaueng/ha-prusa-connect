@@ -170,6 +170,8 @@ export class PlateFlow {
    * press sends it again.
    */
   #canceled: string | undefined;
+  /** The last request of a print is out, so it can no longer be taken back. */
+  #committed = false;
   #saved: { meshKey: string; storage: string; path: string } | undefined;
   #savedProject:
     | { meshKey: string; pictures: string; storage: string; path: string }
@@ -195,6 +197,11 @@ export class PlateFlow {
   /** What the steps under way are for, so the button pressed shows them. */
   get acting(): FlowAction | undefined {
     return this.#acting;
+  }
+
+  /** A print or a queue entry was asked for and is on its way. */
+  get sending(): boolean {
+    return this.#acting === 'print' || this.#acting === 'queue';
   }
 
   /** The job being sliced, while one is. */
@@ -246,6 +253,26 @@ export class PlateFlow {
       if (!this.#signal.aborted && this.#current?.job.id === current.job.id)
         this.#fault = refused;
     }
+  }
+
+  /**
+   * Takes back a print or a queue entry before it reached the printer: stops
+   * the job it waits for, then calls `stop`, which ends the rest. It answers
+   * false, and stops nothing more, once the last request is out.
+   */
+  async withdraw(stop: () => void): Promise<boolean> {
+    if (!this.sending || this.#isOut()) return false;
+    await this.cancel();
+    // The request may have gone out during the wait. `stop` runs in the same
+    // turn as this reading, so it never cuts one off.
+    if (this.#isOut()) return false;
+    stop();
+    return true;
+  }
+
+  /** A function of its own, so each wait reads it anew. */
+  #isOut(): boolean {
+    return this.#committed;
   }
 
   get fault(): FaultText | undefined {
@@ -478,6 +505,7 @@ export class PlateFlow {
         }
         if (step === 'final') {
           committed = true;
+          this.#committed = true;
           release();
         }
       },
@@ -501,6 +529,7 @@ export class PlateFlow {
   ): Promise<T | undefined> {
     if (this.busy) return undefined;
     this.#acting = action;
+    this.#committed = false;
     this.#fault = undefined;
     this.#notice = undefined;
     try {

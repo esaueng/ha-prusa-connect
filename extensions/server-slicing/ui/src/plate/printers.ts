@@ -25,6 +25,8 @@ export interface PrinterChoice {
   readonly stateKey: string;
   /** How far the print on it is, in whole percent, while one runs. */
   readonly progress: number | undefined;
+  /** How long the print on it still takes, while one runs and says. */
+  readonly remainingMs: number | undefined;
   /** The material loaded in the tool printing now, such as PETG. */
   readonly material: string | undefined;
   /** The print volume the driver reports, from 0 in X and Y. */
@@ -85,6 +87,8 @@ export const printerChoiceOf = (device: Device): PrinterChoice => {
       device.job?.running === true
         ? Math.round(device.job.progress)
         : undefined,
+    remainingMs:
+      device.job?.running === true ? device.job.time_remaining_ms : undefined,
     material: activeMaterialOf(SNAPSHOT_ONLY, device),
     bed:
       volume && volume.x_mm > 0 && volume.y_mm > 0 && volume.z_mm > 0
@@ -187,6 +191,12 @@ export const canRecheckQueue = (block: PrintBlock | undefined): boolean =>
   block === 'queuePrinterUnknown' ||
   block === 'queueOffline';
 
+/** What the Print button does with this printer: it queues for one at work. */
+export const actionFor = (
+  printer: PrinterChoice | undefined,
+): PrintDecision['action'] =>
+  printer && LATER.has(printer.state) ? 'queue' : 'print';
+
 export interface PrintDecision {
   /** Print starts the file now; queue adds it to the printer's queue. */
   readonly action: 'print' | 'queue';
@@ -225,12 +235,8 @@ export const decidePrint = (
   plate: PlateReadiness,
   queueBlock: QueueBlock | undefined,
 ): PrintDecision => {
-  const action =
-    printer && LATER.has(printer.state)
-      ? ('queue' as const)
-      : ('print' as const);
   const block = plateBlockOf(plate) ?? printerBlockOf(printer, queueBlock);
-  return { action, block };
+  return { action: actionFor(printer), block };
 };
 
 /** Why the plate itself cannot be sliced, whatever the printer does. */

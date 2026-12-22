@@ -3,6 +3,7 @@ import {
   NoPrinterStorage,
   printFile,
   readDeviceStorages,
+  thumbnailUrlOf,
 } from '@prusa/connect-ui/data';
 import { describeFault } from '@prusa/connect-ui/i18n';
 import { parseFileRef, type ModuleHost } from '@prusa/connect-ui/slots';
@@ -25,10 +26,14 @@ import type { QueueBlock } from '../../plate/printers';
 import type { SendGuard } from '../../plate/sendable';
 import { maxBytesOf, ModelLimitError } from './import-limits';
 
+/** The folder of a storage the sliced plates go to. */
+export const SLICED_FOLDER = 'Sliced';
+
 /**
  * A fresh name for a file the plate is saved as, from the name of the file
- * it came from: `bracket-placed-<hex>.stl` for an STL, and
- * `bracket-plate-<hex>.3mf` for the project it is sliced as.
+ * it came from: `bracket-placed-<hex>.stl` for an STL a person saves, and
+ * `Sliced/bracket-<hex>.3mf` for the project it is sliced as. The G-code is
+ * written beside the project, so both stay out of the folder of the models.
  */
 export const placedName = (
   fileName: string,
@@ -38,14 +43,34 @@ export const placedName = (
     .replace(/\.[^.]+$/u, '')
     .replace(/[^\p{L}\p{N}._-]/gu, '-');
   const stem = Array.from(clean).slice(0, 40).join('') || 'model';
-  const suffix = Array.from(
-    crypto.getRandomValues(new Uint8Array(16)),
-    (byte) => byte.toString(16).padStart(2, '0'),
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
   ).join('');
   return kind === 'stl'
     ? `${stem}-placed-${suffix}.stl`
-    : `${stem}-plate-${suffix}.3mf`;
+    : `${SLICED_FOLDER}/${stem}-${suffix}.3mf`;
 };
+
+/** A storage whose files the person may open. */
+export interface StorageSource {
+  readonly name: string;
+  readonly label: string;
+}
+
+/** A folder of a storage, or a model the plate can open. */
+export interface StoredModel {
+  readonly path: string;
+  readonly name: string;
+  readonly folder: boolean;
+  readonly size: number;
+  /** When it last changed, as an RFC 3339 string. */
+  readonly modified: string;
+  /** The picture the file carries, for a kind of file that may carry one. */
+  readonly thumbnailUrl: string | undefined;
+}
+
+/** The file types the readers in mesh-import.ts take. */
+const MODEL = /\.(?:stl|3mf|step|stp)$/iu;
 
 export interface Destination {
   name: string;
@@ -72,6 +97,14 @@ export const COMMAND_REFUSED = 'core.printer/COMMAND_REFUSED';
 
 export interface PrepareApi {
   readonly destinations: (signal: AbortSignal) => Promise<Destination[]>;
+  /** The storages a model can be opened from. */
+  readonly sources: (signal: AbortSignal) => Promise<StorageSource[]>;
+  /** The folders and the models of one folder, folders first, newest next. */
+  readonly browse: (
+    storage: string,
+    path: string,
+    signal: AbortSignal,
+  ) => Promise<StoredModel[]>;
   readonly read: (ref: string, signal: AbortSignal) => Promise<File>;
   readonly save: (
     storage: string,
@@ -177,6 +210,11 @@ export interface PrepareApi {
    * back. Without one the plate lasts as long as the page.
    */
   readonly plates?: PlateShelf;
+  /**
+   * Aborted once the person has signed out. A print goes on when its page is
+   * left, and it must not go out as whoever signs in next.
+   */
+  readonly signedIn?: AbortSignal;
 }
 
 const PRINT_QUEUE = 'com.github.aux.prusa3d.simple-queue';
@@ -258,6 +296,35 @@ export const prepareOn = (
           ]
         : [];
     });
+  },
+  async sources(signal) {
+    const page = await client.listStorages({}, signal);
+    return (page.items ?? []).flatMap((item) =>
+      item.browse ? [{ name: item.name, label: item.display_name }] : [],
+    );
+  },
+  async browse(storage, path, signal) {
+    const page = await client.listStorageFiles(
+      { path: { storage }, query: path === '' ? {} : { path } },
+      signal,
+    );
+    return (page.items ?? [])
+      .filter((item) => item.folder || MODEL.test(item.name))
+      .map((item) => ({
+        path: item.path,
+        name: item.name,
+        folder: item.folder,
+        size: item.size,
+        modified: item.modified,
+        thumbnailUrl: /\.3mf$/iu.test(item.name)
+          ? thumbnailUrlOf(client, storage, item.path)
+          : undefined,
+      }))
+      .sort((a, b) =>
+        a.folder || b.folder
+          ? Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name)
+          : b.modified.localeCompare(a.modified),
+      );
   },
   async read(ref, signal) {
     const file = parseFileRef(ref);

@@ -52,6 +52,8 @@ import PreparePanel from './prepare-panel.svelte';
 /** An API that answers like the fixtures and records each call. */
 const recording = (more: Partial<PrepareApi> = {}) => ({
   destinations: vi.fn(more.destinations ?? testPrepare.destinations),
+  sources: vi.fn(more.sources ?? testPrepare.sources),
+  browse: vi.fn(more.browse ?? testPrepare.browse),
   read: vi.fn(more.read ?? testPrepare.read),
   save: vi.fn(more.save ?? testPrepare.save),
   submit: vi.fn(more.submit ?? testPrepare.submit),
@@ -935,30 +937,6 @@ describe('what the re-check found', () => {
     expect(api.print).not.toHaveBeenCalled();
   });
 
-  it('sends nothing once the workspace closes while the plate is sliced', async () => {
-    let finish: (job: Job) => void = () => undefined;
-    const api = recording({
-      job: () =>
-        new Promise<Job>((resolve) => {
-          finish = resolve;
-        }),
-    });
-    await page.viewport(1440, 900);
-    const screen = await render(PreparePanel, { props: props(api) });
-    await expect.element(status()).toMatchTextContent('1 part');
-
-    await page.getByRole('button', { name: 'Print', exact: true }).click();
-    // The first reading of the job comes after one poll interval.
-    await expect
-      .poll(() => api.job.mock.calls.length, { timeout: 5000 })
-      .toBe(1);
-    await screen.unmount();
-    finish(slicedJob);
-    // Give the print every chance to run.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(api.print).not.toHaveBeenCalled();
-  });
-
   it('adds a file dropped while a model from Storage is still read', async () => {
     let read: (file: File) => void = () => undefined;
     const api = recording({
@@ -1272,7 +1250,7 @@ describe('the objects of the plate', () => {
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
     const [storage, name, body] = api.save.mock.calls[0] ?? [];
     expect(storage).toBe('local');
-    expect(name).toMatch(/^bracket-plate-[0-9a-f]{32}\.3mf$/u);
+    expect(name).toMatch(/^Sliced\/bracket-[0-9a-f]{12}\.3mf$/u);
     expect(api.submit.mock.calls[0]?.[0].path).toBe(name);
     if (!(body instanceof Blob)) throw new Error('no project was saved');
     const { parts } = await readMeshFile(new File([body], 'plate.3mf'));

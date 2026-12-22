@@ -35,10 +35,33 @@ describe('a printer in the picker', () => {
       state: 'PRINTING',
       stateKey: 'state.PRINTING',
       progress: 63,
+      remainingMs: 3_600_000,
       material: 'PETG',
       bed: { min_x: 0, min_y: 0, max_x: 250, max_y: 210, height: 220 },
       mayPrint: true,
       nozzle: { mm: 0.4, highFlow: true },
+    });
+  });
+
+  it('reads how long the print on it still takes, while one runs', () => {
+    const job = {
+      device_job_id: '7',
+      display_name: 'bracket.gcode',
+      id: 'job-7',
+      path: 'usb/bracket.gcode',
+      progress: 12.4,
+      state: 'PRINTING',
+      time_remaining_ms: 3_600_000,
+    };
+    const at = { ...job, running: true };
+    expect(printerChoiceOf({ ...henry, job: at })).toMatchObject({
+      progress: 12,
+      remainingMs: 3_600_000,
+    });
+    const over = { ...job, running: false };
+    expect(printerChoiceOf({ ...henry, job: over })).toMatchObject({
+      progress: undefined,
+      remainingMs: undefined,
     });
   });
 

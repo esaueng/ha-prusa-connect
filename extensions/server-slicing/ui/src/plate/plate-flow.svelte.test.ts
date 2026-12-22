@@ -84,6 +84,8 @@ const changingTo = (first: SendSnapshot, then: SendSnapshot) => {
 /** An API that answers like the fixtures and records each call. */
 const recording = (more: Partial<PrepareApi> = {}) => ({
   destinations: vi.fn(more.destinations ?? testPrepare.destinations),
+  sources: vi.fn(more.sources ?? testPrepare.sources),
+  browse: vi.fn(more.browse ?? testPrepare.browse),
   read: vi.fn(more.read ?? testPrepare.read),
   save: vi.fn(more.save ?? testPrepare.save),
   submit: vi.fn(more.submit ?? testPrepare.submit),
@@ -114,7 +116,7 @@ describe('slicing and printing the plate', () => {
 
     const [storage, name, body] = api.save.mock.calls[0] ?? [];
     expect(storage).toBe('local');
-    expect(name).toMatch(/^bracket-plate-[0-9a-f]{32}\.3mf$/u);
+    expect(name).toMatch(/^Sliced\/bracket-[0-9a-f]{12}\.3mf$/u);
     expect(api.submit).toHaveBeenCalledWith(
       {
         storage: 'local',
@@ -643,6 +645,54 @@ describe('once the final request is sent', () => {
     );
     expect(flow.notice).toBeUndefined();
     expect(flow.fault?.title).toMatch(/connection reset/u);
+  });
+
+  it('takes a print back while its job runs, and stops the job', async () => {
+    let answer: (job: Job) => void = () => undefined;
+    const api = recording({
+      submit: () => Promise.resolve(running),
+      job: () =>
+        new Promise<Job>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const input = inputOf();
+    const printing = flow.print(input, henryPrinter, unchangedFor(input));
+    await expect.poll(() => flow.slicing?.state).toBe('running');
+    expect(flow.sending).toBe(true);
+
+    const stop = vi.fn();
+    await expect(flow.withdraw(stop)).resolves.toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(api.cancel).toHaveBeenCalledWith(running.id, expect.anything());
+    answer({ ...running, state: 'canceled' });
+    await expect(printing).resolves.toBe(false);
+    expect(api.print).not.toHaveBeenCalled();
+  });
+
+  it('takes no print back once its last request is out', async () => {
+    let started: () => void = () => undefined;
+    const api = recording({
+      print: async (_request, _signal, guard) => {
+        guard('final');
+        await new Promise<void>((resolve) => {
+          started = resolve;
+        });
+      },
+    });
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const input = inputOf();
+    const printing = flow.print(input, henryPrinter, unchangedFor(input));
+    await expect.poll(() => api.print.mock.calls.length).toBe(1);
+
+    const stop = vi.fn();
+    await expect(flow.withdraw(stop)).resolves.toBe(false);
+    expect(stop).not.toHaveBeenCalled();
+    started();
+    await expect(printing).resolves.toBe(true);
+    // Nor is there anything to take back once nothing is being sent.
+    await expect(flow.withdraw(stop)).resolves.toBe(false);
   });
 
   it('stops reading the closed page once it closes', async () => {

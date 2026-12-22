@@ -35,6 +35,7 @@
   const prepare = {
     ...prepareOn(host.client, api),
     plates: plateShelfIn(`${namespace}.plates`, host.principal.id),
+    signedIn: host.signal,
   };
 
   $effect(() => {
