@@ -11,6 +11,7 @@ import { STATE_PATH } from '../../domain';
 import { toast } from '../../primitives';
 import { expectNoViolations } from '../../test/axe';
 import { fakeDevice, fakeListingStore } from '../../test/fakes';
+import { expectListingFits } from '../../test/listing-fit';
 import StorageScreen from './storage-screen.svelte';
 import type {
   FolderSharing,
@@ -45,6 +46,10 @@ const pictureOf =
   (file: string): StorageSource['describedFile'] =>
   (_storage, path) =>
     path === file ? { details: undefined, thumbnailUrl: PICTURE } : undefined;
+
+/** A name with no room on one line beside its picture and the row's acts. */
+const LONG =
+  'Planetary_Gear_16T_reinforced_v4_FINAL_0.2mm_PLA_MK4S_1h32m.gcode';
 
 const store = fakeListingStore();
 
@@ -624,6 +629,87 @@ describe('StorageScreen', () => {
     ).toBe('archive');
   });
 
+  // Each column and each act comes with a pane that has room for it, so a
+  // tablet never scrolls the table sideways, with large pictures as well.
+  it.each(['small', 'large'])(
+    'fits the pane from a large phone to a laptop with %s pictures',
+    async (size) => {
+      const { container } = await render(StorageScreen, {
+        props: {
+          storage: source({
+            entries: [folderOf('archive'), fileOf(LONG)],
+            describedFile: pictureOf(LONG),
+          }),
+          fileHref: () => '#/followed',
+          devices: [waiting('printer-1', 'MK4S')],
+          onPrint: () => Promise.resolve(started),
+          store,
+        },
+      });
+      await expect.element(page.getByRole('table')).toBeVisible();
+      if (size === 'large') {
+        await page.getByRole('slider', { name: 'Thumbnail size' }).click();
+        await userEvent.keyboard('{End}');
+      }
+
+      await expectListingFits(container, LONG);
+    },
+  );
+
+  it('keeps Print on the row of a tablet and folds the other acts', async () => {
+    await page.viewport(560, 900);
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: [fileOf(LONG)] }),
+        devices: [waiting('printer-1', 'MK4S')],
+        onPrint: () => Promise.resolve(started),
+        store,
+      },
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: `Print ${LONG}` }))
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: `Rename ${LONG}` }).query(),
+    ).toBeNull();
+    expect(page.getByRole('columnheader', { name: 'Size' }).query()).toBeNull();
+
+    await page.getByRole('button', { name: `Actions for ${LONG}` }).click();
+    for (const name of ['Print', 'Rename', 'Delete']) {
+      await expect
+        .element(page.getByRole('menuitem', { name, exact: true }))
+        .toBeVisible();
+    }
+  });
+
+  // The menu holds the acts and nothing else holds the size, so Size comes
+  // first.
+  it('shows the size before the acts a menu holds', async () => {
+    await page.viewport(610, 900);
+    await render(StorageScreen, {
+      props: { storage: source({ entries: [fileOf(LONG)] }), store },
+    });
+
+    await expect
+      .element(page.getByRole('columnheader', { name: 'Size' }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole('button', { name: `Actions for ${LONG}` }))
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: `Rename ${LONG}` }).query(),
+    ).toBeNull();
+
+    await page.viewport(690, 900);
+    await expect
+      .element(page.getByRole('button', { name: `Rename ${LONG}` }))
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: `Actions for ${LONG}` }).query(),
+    ).toBeNull();
+  });
+
   it('gives the narrowest pane to the name alone', async () => {
     await page.viewport(280, 800);
     await render(StorageScreen, {
@@ -1160,6 +1246,31 @@ describe('StorageScreen sharing', () => {
     await expect
       .element(page.getByRole('columnheader', { name: 'Shared' }))
       .not.toBeInTheDocument();
+  });
+
+  // A folder inside a shared one names it, and a name has no bound.
+  it.each([
+    ['a switch', {}],
+    ['words alone', { canChange: false }],
+  ])('fits the pane at every width with %s in the column', async (_, over) => {
+    const root = 'Left_and_right_mounting_brackets_for_the_frame';
+    const { container } = await render(StorageScreen, {
+      props: {
+        storage: source({
+          entries: [
+            folderOf(root),
+            folderOf('left', `${root}/left`),
+            folderOf('archive'),
+            fileOf(LONG),
+          ],
+        }),
+        store,
+        sharing: sharingOf([root], over).sharing,
+      },
+    });
+    await expect.element(page.getByText(`Inside shared ${root}`)).toBeVisible();
+
+    await expectListingFits(container, LONG);
   });
 
   it('asks before it shares a folder, and shares it once confirmed', async () => {

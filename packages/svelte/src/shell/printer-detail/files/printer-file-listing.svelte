@@ -194,10 +194,10 @@
               />
             </Label>
           </TableHead>
-          {@render column('name', '@xl/printer-file-listing:w-1/2')}
+          {@render column('name', '@2xl/printer-file-listing:w-1/2')}
           {#if row.shows('size')}{@render column(
               'size',
-              '@max-lg/printer-file-listing:hidden @xl/printer-file-listing:w-1/10',
+              '@max-lg/printer-file-listing:hidden @2xl/printer-file-listing:w-1/10',
             )}{/if}
           <!-- Drawn whenever the pane has room, and never offered as a
                field: a toggle the pane overrules would do nothing. -->

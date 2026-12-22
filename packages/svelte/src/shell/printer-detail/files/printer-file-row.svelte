@@ -29,12 +29,9 @@
   const PHONE_PREVIEW =
     '@max-sm/printer-file-listing:size-printer-print-preview @max-3xs/printer-file-listing:hidden';
 
-  // A phone-width pane has room for the box and a badge, and little more. The
-  // steps in are half as wide there and end at the second folder, and a badge
-  // without room wraps.
+  // A badge without room wraps, in a pane where the name does.
   const BADGE =
-    'shrink-0 @max-sm/printer-file-listing:shrink @max-sm/printer-file-listing:wrap-anywhere @max-sm/printer-file-listing:whitespace-normal';
-  const step = (count: number) => `calc(var(--spacing) * ${String(count)})`;
+    'shrink-0 @max-2xl/printer-file-listing:shrink @max-2xl/printer-file-listing:wrap-anywhere @max-2xl/printer-file-listing:whitespace-normal';
 
   let {
     entry,
@@ -49,19 +46,38 @@
     row: PrinterFileRowContext;
   } = $props();
 
+  const step = (count: number) => `calc(var(--spacing) * ${String(count)})`;
+
+  // A pane too narrow for the control that folds a folder has room for the
+  // picture and a badge, and little more. The steps in are half as wide there
+  // and end at the second folder. In a wider one the control, which every row
+  // keeps the room for, and the steps in come off a large picture and not off
+  // the name. They end at the sixth folder, where the picture is at its
+  // smallest.
+  const steps = $derived.by(() => {
+    const wide = Math.min(depth, 6) * 4;
+
+    return {
+      wide: step(wide),
+      narrow: step(Math.min(depth, 2) * 2),
+      preview: `max(var(--spacing-printer-print-preview), var(--container-file-preview) - ${step(12 + wide)})`,
+    };
+  });
+
   const print = $derived(row.printControl(entry));
   const open = $derived(row.isOpen(entry));
   const children = $derived(open ? row.childrenOf(entry) : undefined);
 </script>
 
-<!-- A picture leaves a phone-width pane too little room for the name on one
-     line, so the whole name stands beside it over several. -->
+<!-- Beside a picture and the row's acts, a pane has room for the name on one
+     line from 42rem up. A narrower one shows the whole name over as many lines
+     as it needs, which also lets the table shrink to the pane. -->
 {#snippet rowName(className?: string)}
   <ClippedName
     name={row.nameOf(entry)}
     wraps
     class={[
-      '@max-sm/printer-file-listing:block @max-sm/printer-file-listing:leading-tight @max-sm/printer-file-listing:wrap-anywhere @max-sm/printer-file-listing:whitespace-pre-wrap',
+      '@max-2xl/printer-file-listing:block @max-2xl/printer-file-listing:leading-tight @max-2xl/printer-file-listing:wrap-anywhere @max-2xl/printer-file-listing:whitespace-pre-wrap',
       className,
     ]}
   />
@@ -97,9 +113,10 @@
   </TableCell>
   <TableCell>
     <div
-      class="flex items-center gap-3 ps-(--indent) font-semibold @max-sm/printer-file-listing:ps-(--phone-indent)"
-      style:--indent={step(depth * 4)}
-      style:--phone-indent={step(Math.min(depth, 2) * 2)}
+      class="flex items-center gap-3 ps-(--narrow-indent) font-semibold @md/printer-file-listing:ps-(--indent)"
+      style:--indent={steps.wide}
+      style:--narrow-indent={steps.narrow}
+      style:--preview-room={steps.preview}
     >
       {#if row.discloses() && entry.folder}
         <!-- The row's own press walks into the folder. -->
@@ -129,7 +146,13 @@
         thumbnailUrl={row.thumbnailOf(entry)}
         glyphSrc={entry.folder ? folderIcon : fileIcon}
         size={entry.folder ? 'md' : 'wide'}
-        class={[PHONE_PREVIEW, !entry.folder && fileRowPreview(thumbnailSize)]}
+        class={[
+          PHONE_PREVIEW,
+          !entry.folder && [
+            fileRowPreview(thumbnailSize),
+            '@md/printer-file-listing:max-w-(--preview-room)',
+          ],
+        ]}
       />
       {#if entry.folder}
         <!-- eslint-disable-next-line svelte/no-restricted-html-elements -- a ROW_LINK button, the documented composition for a row that opens a folder -->
@@ -145,7 +168,7 @@
              so a narrow column never trades the name for the badge. A name
              over several lines has no such floor and takes the whole line. -->
         <div class="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          {@render rowName('flex-1 @max-sm/printer-file-listing:basis-full')}
+          {@render rowName('flex-1 @max-2xl/printer-file-listing:basis-full')}
           {@render badges()}
         </div>
       {/if}
@@ -166,10 +189,10 @@
   <TableCell class="text-end">
     <div class="flex items-center justify-end gap-1">
       {#if children !== undefined}
-        <!-- Only an expanded folder carries a count, and only where the
-             pane has room for it. -->
+        <!-- Only an expanded folder carries a count, and only beside the
+             control that folds it. -->
         <span
-          class="shrink-0 text-xs text-muted-foreground @max-sm/printer-file-listing:hidden"
+          class="shrink-0 text-xs text-muted-foreground @max-md/printer-file-listing:hidden"
         >
           {t('printerDetailFiles.tree.items', { count: children.length })}
         </span>
@@ -178,7 +201,7 @@
       {#if print}
         <Button
           size="sm"
-          class={['@max-sm/printer-file-listing:hidden', ABOVE_ROW_LINK]}
+          class={['@max-md/printer-file-listing:hidden', ABOVE_ROW_LINK]}
           disabled={print.disabled}
           aria-label={print.reason === undefined
             ? t('printerDetail.files.printFor', { name: row.nameOf(entry) })
@@ -200,7 +223,7 @@
       {#if row.canFlash(entry)}
         <Button
           size="sm"
-          class={['@max-md/printer-file-listing:hidden', ABOVE_ROW_LINK]}
+          class={['@max-xl/printer-file-listing:hidden', ABOVE_ROW_LINK]}
           aria-label={t('printerDetail.files.flashFor', {
             name: row.nameOf(entry),
           })}

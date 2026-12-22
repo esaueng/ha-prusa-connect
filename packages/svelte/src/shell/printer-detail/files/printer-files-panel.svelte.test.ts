@@ -8,6 +8,7 @@ import type { Device } from '../../../domain';
 import { toast } from '../../../primitives';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
+import { expectListingFits } from '../../../test/listing-fit';
 import PrinterFilesPanel from './printer-files-panel.svelte';
 import type {
   PrinterFileEntry,
@@ -410,6 +411,133 @@ describe('PrinterFilesPanel', () => {
     const name = container.querySelector('tbody [data-slot="clipped-name"]')!;
     expect(getComputedStyle(name).display).toBe('grid');
     expect(name.getBoundingClientRect().height).toBeLessThan(30);
+  });
+
+  // Each column and each act comes with a pane that has room for it, so a
+  // tablet never scrolls the table sideways. Open folders push a row in, and
+  // that comes off its picture and not off its name.
+  it.each(['small', 'large'])(
+    'fits the pane from a large phone to a laptop with %s pictures',
+    async (size) => {
+      const inside = 'usb/a/b';
+      const { container } = await render(PrinterFilesPanel, {
+        props: props({
+          device: {
+            ...printer(),
+            capabilities: [
+              'core.command.start_print',
+              'core.command.flash',
+              'core.command.delete_file',
+              'core.command.delete_folder',
+            ],
+          },
+          files: source({
+            entries: [
+              entry({ folder: true, name: 'a', path: 'usb/a', size: 0 }),
+              entry({ name: 'MK4S_6.3.2.bbf', path: 'usb/MK4S_6.3.2.bbf' }),
+            ],
+            expanded: {
+              'usb/a': [
+                entry({ folder: true, name: 'b', path: inside, size: 0 }),
+              ],
+              [inside]: [
+                entry({ name: LONG, path: `${inside}/${LONG}` }),
+                entry({ name: 'part.3mf', path: `${inside}/part.3mf` }),
+              ],
+            },
+          }),
+        }),
+      });
+      await expect.element(page.getByText('Model only')).toBeVisible();
+      if (size === 'large') {
+        await page.getByRole('slider', { name: 'Thumbnail size' }).click();
+        await userEvent.keyboard('{End}');
+      }
+
+      await expectListingFits(container, LONG);
+    },
+  );
+
+  // However far in a file lies, its picture and the steps in leave its name
+  // the room it has elsewhere.
+  it('fits a file many folders in at every width', async () => {
+    const names = Array.from({ length: 16 }, (_, at) => `f${String(at)}`);
+    const paths = names.map((_, at) =>
+      ['usb', ...names.slice(0, at + 1)].join('/'),
+    );
+    const folders = paths.map((path, at) =>
+      entry({ folder: true, name: names[at]!, path, size: 0 }),
+    );
+    const last = paths.at(-1)!;
+    const inside = [
+      entry({ name: LONG, path: `${last}/${LONG}` }),
+      entry({ name: 'part.3mf', path: `${last}/part.3mf` }),
+    ];
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({
+          entries: folders.slice(0, 1),
+          expanded: Object.fromEntries(
+            paths.map((path, at) => {
+              const next = folders[at + 1];
+
+              return [path, next === undefined ? inside : [next]];
+            }),
+          ),
+        }),
+      }),
+    });
+    await expect.element(page.getByText('Model only')).toBeVisible();
+    await page.getByRole('slider', { name: 'Thumbnail size' }).click();
+    await userEvent.keyboard('{End}');
+
+    await expectListingFits(container, LONG);
+
+    // Another language may say more in a badge, which then wraps.
+    page.getByText('Model only').element().textContent =
+      'A model without a plate to print';
+    await expectListingFits(container, LONG);
+  });
+
+  it('keeps Print on the row of a tablet and folds Flash', async () => {
+    await page.viewport(490, 900);
+    const image = entry({ name: 'MK4S.bbf', path: 'usb/MK4S.bbf' });
+    await render(PrinterFilesPanel, {
+      props: props({
+        device: {
+          ...printer(),
+          capabilities: ['core.command.start_print', 'core.command.flash'],
+        },
+        files: source({ entries: [PLATE, image] }),
+      }),
+    });
+
+    await expect
+      .element(page.getByRole('button', { name: /^Print bracket\.bgcode/ }))
+      .toBeVisible();
+    expect(
+      page.getByRole('button', { name: 'Flash MK4S.bbf' }).query(),
+    ).toBeNull();
+
+    await page.getByRole('button', { name: 'Actions for MK4S.bbf' }).click();
+    await expect
+      .element(page.getByRole('menuitem', { name: 'Flash' }))
+      .toBeVisible();
+    await userEvent.keyboard('{Escape}');
+
+    // Nothing but its column holds the size, so Size comes first.
+    const size = page.getByRole('columnheader', { name: 'Size' });
+    expect(size.query()).toBeNull();
+    await page.viewport(580, 900);
+    await expect.element(size).toBeVisible();
+    expect(
+      page.getByRole('button', { name: 'Flash MK4S.bbf' }).query(),
+    ).toBeNull();
+
+    await page.viewport(640, 900);
+    await expect
+      .element(page.getByRole('button', { name: 'Flash MK4S.bbf' }))
+      .toBeVisible();
   });
 
   // The trail is rooted at the drive.
