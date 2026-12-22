@@ -195,6 +195,15 @@ describe('lastSentBefore', () => {
         'BRACKE~1.GCO',
       ),
     ).toBeUndefined();
+    // A whole name can end like a short one and still be the whole name.
+    expect(
+      lastSentBefore(
+        [{ ...y, path: 'usb/Bracket final~2.gco' }],
+        '/usb/BRACKE~1.GCO',
+        START,
+        'Bracket final~2.gco',
+      )?.transferId,
+    ).toBe('y');
     // A send to a folder the short name does not fit changes nothing.
     const elsewhere = {
       ...newer,
