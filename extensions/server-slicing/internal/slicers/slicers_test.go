@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,6 +131,45 @@ func TestThePrusaSlicerOfTheMachineIsFoundWithNoSetting(t *testing.T) {
 				t.Fatalf("a place with no file is reported as a problem: %+v", view.Problems)
 			}
 		})
+	}
+}
+
+// Two executables of one version are one slicer, and the one the operator
+// named is the one that runs.
+func TestTheOperatorsSlicerWinsOverTheMachinesOfTheSameVersion(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	machine := filepath.Join(dir, "prusa-slicer")
+
+	if err := os.Symlink(fake(t), machine); err != nil {
+		t.Fatal(err)
+	}
+
+	service, err := slicers.Open(slicers.Config{
+		Dir: dir, OS: runtime.GOOS, Arch: runtime.GOARCH,
+		LocalBinaries: []string{fake(t)}, MachineBinaries: []string{machine},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service.Load(t.Context())
+
+	view := service.View(true)
+
+	if len(view.Installed) != 1 || view.Installed[0].Path != fake(t) {
+		t.Fatalf("the installed slicers are %+v, want the one at %s alone", view.Installed, fake(t))
+	}
+}
+
+// The module runs what it finds with no setting, so it looks only where an
+// administrator of the machine alone can write.
+func TestTheMachinesSlicerIsLookedForOnlyWhereAnAdministratorWrites(t *testing.T) {
+	t.Parallel()
+
+	if got := slicers.MachineBinaries("linux"); !slices.Equal(got, []string{"/usr/bin/prusa-slicer"}) {
+		t.Fatalf("on Linux the module looks at %q", got)
 	}
 }
 
