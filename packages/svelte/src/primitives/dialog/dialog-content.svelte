@@ -15,10 +15,11 @@
   import DialogPortal from './dialog-portal.svelte';
   import type { DialogContentProps, DialogSize } from './types';
 
-  const WIDTH: Record<DialogSize, string> = {
-    md: 'sm:max-w-lg',
-    lg: 'sm:max-w-2xl',
-    xl: 'sm:max-w-4xl',
+  const SIZE: Record<DialogSize, string> = {
+    md: 'max-w-dialog gap-4 p-6 sm:max-w-lg',
+    lg: 'max-w-dialog gap-4 p-6 sm:max-w-2xl',
+    xl: 'max-w-dialog gap-4 p-6 sm:max-w-4xl',
+    picture: 'max-w-dialog-picture max-h-dialog-height overflow-y-auto',
   };
 
   let {
@@ -43,8 +44,8 @@
     data-slot="dialog-content"
     data-size={size}
     class={[
-      'fixed top-1/2 left-1/2 z-50 grid w-full max-w-dialog -translate-x-1/2 -translate-y-1/2 grid-cols-1 gap-4 rounded-md border border-border bg-background p-6 outline-none state-open:animate-scale-in state-closed:animate-scale-out',
-      WIDTH[size],
+      'fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 grid-cols-1 rounded-md border border-border bg-background outline-none state-open:animate-scale-in state-closed:animate-scale-out',
+      SIZE[size],
       className,
     ]}
     {...rest}

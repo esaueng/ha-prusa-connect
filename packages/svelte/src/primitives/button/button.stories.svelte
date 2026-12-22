@@ -4,6 +4,7 @@
   import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
   import PauseIcon from '@lucide/svelte/icons/pause';
+  import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 
   import {
     DropdownMenu,
@@ -88,6 +89,30 @@
 
 <Story name="Ghost Has A Resting Colour" asChild>
   <Button variant="ghost">Details</Button>
+</Story>
+
+<!-- Over the brightest and the darkest picture a camera sends. -->
+<Story name="Overlay On A Picture" asChild>
+  <div class="flex w-fit gap-3 bg-linear-to-r from-white to-black p-4">
+    <Button variant="overlay" size="sm">Try again</Button>
+    <Button variant="overlay" size="sm" disabled>Try again</Button>
+    <Button variant="overlay" size="icon-md" label="Refresh">
+      <RefreshCwIcon aria-hidden="true" />
+    </Button>
+    <Button variant="overlay" size="sm" pending>Try again</Button>
+  </div>
+</Story>
+
+<!-- The whole of a picture is pressed. -->
+<Story name="Cover" asChild>
+  <div class="relative h-24 w-40 rounded-sm bg-black">
+    <Button
+      variant="ghost"
+      size="cover"
+      class="absolute inset-0 hover:bg-transparent"
+      aria-label="Open the picture"
+    />
+  </div>
 </Story>
 
 <Story name="Has One Radius Across Sizes" asChild>

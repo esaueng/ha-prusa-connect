@@ -14,8 +14,11 @@ export type DialogOverlayProps = DialogPrimitive.OverlayProps;
 /**
  * How wide the panel grows on a screen that has the room: `md` for a form,
  * `lg` for a form with a list or a table, `xl` for two columns side by side.
+ * `picture` is as large as a 16:9 picture with a column beside it can be drawn
+ * on this screen. Its content goes to the panel's edges and scrolls when the
+ * screen is too low for it.
  */
-export type DialogSize = 'md' | 'lg' | 'xl';
+export type DialogSize = 'md' | 'lg' | 'xl' | 'picture';
 
 export type DialogContentProps = DialogPrimitive.ContentProps & {
   /** Draw the close control in the corner of the panel. */

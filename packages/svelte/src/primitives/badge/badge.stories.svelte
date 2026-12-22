@@ -41,6 +41,13 @@
   </div>
 </Story>
 
+<Story name="Overlay On A Picture" asChild>
+  <div class="flex w-fit gap-6 bg-linear-to-r from-white to-black p-4">
+    <Badge variant="overlay">Live</Badge>
+    <Badge variant="overlay">12s ago</Badge>
+  </div>
+</Story>
+
 <Story name="Status Variants Clear AA Contrast" asChild>
   <div class="flex flex-wrap gap-2">
     <Badge variant="default">Default</Badge>
