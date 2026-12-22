@@ -143,6 +143,37 @@ describe('lastSentBefore', () => {
     );
   });
 
+  // The transfer names the file with no leading slash, and the machine with
+  // one. FAT ignores case.
+  it('finds a send whose path the machine writes in its own way', () => {
+    const landed = { ...y, path: 'usb/Plate.bgcode' };
+
+    expect(lastSentBefore([landed], PATH, START)?.transferId).toBe('y');
+  });
+
+  it('finds a file the print names by its short name, by the name on the screen', () => {
+    const landed = { ...y, path: 'usb/jobs/long plate name.bgcode' };
+    const short = '/usb/jobs/LONGPL~1.BGC';
+
+    expect(
+      lastSentBefore([landed], short, START, 'Long plate name.bgcode')
+        ?.transferId,
+    ).toBe('y');
+    expect(
+      lastSentBefore([landed], short, START, 'long plate two.bgcode'),
+    ).toBeUndefined();
+    expect(lastSentBefore([landed], short, START)).toBeUndefined();
+    // A path that is no short name is the file it says, whatever it is called.
+    expect(
+      lastSentBefore(
+        [landed],
+        '/usb/jobs/other.bgcode',
+        START,
+        'long plate name.bgcode',
+      ),
+    ).toBeUndefined();
+  });
+
   it('answers nothing for another path or with no send before the print', () => {
     expect(lastSentBefore([x], '/usb/other.bgcode', START)).toBeUndefined();
     expect(lastSentBefore([late], PATH, START)).toBeUndefined();

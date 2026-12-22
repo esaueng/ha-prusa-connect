@@ -40,6 +40,7 @@
       transfers.rows,
       source.job.path,
       source.job.started,
+      source.job.display_name,
     );
 
     return sent === undefined || isTemporarySource(sent.source)

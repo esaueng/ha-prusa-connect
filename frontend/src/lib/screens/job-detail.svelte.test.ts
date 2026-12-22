@@ -16,7 +16,8 @@ const job = {
   display_name: 'bracket.bgcode',
   ended: '2026-09-01T09:00:00Z',
   id: JOB_ID,
-  path: 'usb/bracket.bgcode',
+  // As the machine writes it, where a transfer has no leading slash.
+  path: '/usb/bracket.bgcode',
   progress: 100,
   started: '2026-09-01T08:00:00Z',
   state: 'FINISHED',

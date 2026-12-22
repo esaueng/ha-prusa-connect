@@ -120,10 +120,38 @@ export const thumbnailByLanding = (
   return pictures;
 };
 
+/** A path as FAT compares it: in any case, and with no leading slash. */
+const plainPath = (path: string): string =>
+  path.replace(/^\/+/u, '').toLowerCase();
+
+/** A name FAT made up for a file whose own is too long, such as PLATE~1.GCO. */
+const SHORT_NAME = /~\d+(?:\.[^./]{0,3})?$/u;
+
+/**
+ * Whether a send landed on the file a print names. The print names it as the
+ * machine does: with a leading slash, and on a FAT drive by the short name,
+ * which only the name on the printer's screen then tells from another file.
+ */
+const landedOn = (
+  landed: string,
+  printed: string,
+  displayName: string | undefined,
+): boolean => {
+  const [a, b] = [plainPath(landed), plainPath(printed)];
+  if (a === b) return true;
+  if (displayName === undefined || !SHORT_NAME.test(b)) return false;
+
+  return (
+    a === `${b.slice(0, b.lastIndexOf('/') + 1)}${displayName.toLowerCase()}`
+  );
+};
+
 /**
  * The transfer that put the file a print ran on the printer: the newest one
  * to that path that had finished when the print started. A send still running
  * then had not replaced the file, and a send after the print is another file.
+ * `displayName` is what the printer calls the file on its screen, which finds
+ * a file the print names by its short name.
  *
  * The rows are compared by their times, never by their order. Two sends that
  * finished at the same moment are told apart by the later start. A row with no
@@ -133,6 +161,7 @@ export const lastSentBefore = (
   rows: readonly TransferRow[],
   path: string,
   printStarted: string,
+  displayName?: string,
 ): TransferRow | undefined => {
   const printAt = Date.parse(printStarted);
   const timeOf = (value: string | undefined): number =>
@@ -140,7 +169,8 @@ export const lastSentBefore = (
 
   let found: TransferRow | undefined;
   for (const row of rows) {
-    if (row.path !== path || row.state !== 'done') continue;
+    if (row.state !== TRANSFER_DONE) continue;
+    if (!landedOn(row.path, path, displayName)) continue;
     const ended = timeOf(row.endedAt);
     if (Number.isNaN(ended) || ended > printAt) continue;
 
