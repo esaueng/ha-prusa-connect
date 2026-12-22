@@ -31,6 +31,11 @@ export {
   type CameraPlayerProps,
   type CameraPlayerVariant,
 } from './camera-player';
+export {
+  CameraMonitor,
+  type CameraMonitorProps,
+  type MonitoredPrinter,
+} from './camera-monitor';
 export { FileDetailScreen, type FilePrint } from './file-detail';
 export {
   JobDetailScreen,
