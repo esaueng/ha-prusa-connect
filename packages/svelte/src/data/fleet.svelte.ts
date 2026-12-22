@@ -73,15 +73,20 @@ export const FLEET_TRANSFER_EVENTS: readonly EventType[] = TRANSFER_EVENTS;
 export const CAMERA_FRAME_EVENT: EventType =
   'com.prusa.connect.camera.frame.received';
 
+/** The type that says which cameras watch a printer, or what they offer, changed. */
+export const CAMERAS_CHANGED_EVENT: EventType =
+  'com.prusa.connect.device.cameras.changed';
+
 /**
- * What a host subscribes to for the fleet: the rows, the prints on them, and
- * the files on their way to them.
+ * What a host subscribes to for the fleet: the rows, the prints on them, the
+ * files on their way to them, and the cameras that watch them.
  */
 export const FLEET_STREAM_EVENTS: readonly EventType[] = [
   ...FLEET_EVENTS,
   ...FLEET_JOB_EVENTS,
   ...FLEET_TRANSFER_EVENTS,
   CAMERA_FRAME_EVENT,
+  CAMERAS_CHANGED_EVENT,
 ];
 
 /**
@@ -503,9 +508,10 @@ export class Fleet implements ReadonlyFleet {
     if (FLEET_TRANSFER_EVENTS.includes(event.type)) return;
     if (DEVICE_FILES_EVENTS.includes(event.type)) return;
 
-    // A frame names its camera in the device subject, not a printer, so it
-    // is left to the cameras store.
+    // A frame names its camera in the device subject, not a printer, and the
+    // printer's row says nothing of its cameras. Both are the cameras store's.
     if (event.type === CAMERA_FRAME_EVENT) return;
+    if (event.type === CAMERAS_CHANGED_EVENT) return;
 
     const id = deviceIdOf(event);
     if (id === undefined) return;

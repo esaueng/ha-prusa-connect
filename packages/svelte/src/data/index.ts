@@ -4,6 +4,26 @@ export { AccessGrants, accessKey } from './access-grants.svelte';
 export { AppPairingReview, type AppPairingOutcome } from './app-pairing.svelte';
 export { AppSettings, UI_DEFAULTS } from './app-settings.svelte';
 export {
+  type LiveKind,
+  type Upstream,
+  type UpstreamEvents,
+} from './camera-upstream';
+export {
+  CameraLive,
+  type LivePhase,
+  type LiveSource,
+  NoFrames,
+} from './camera-live.svelte';
+export { type CameraSources } from './camera-sources';
+export {
+  type CameraPicture,
+  CameraStill,
+  type StillSource,
+  type StillStatus,
+} from './camera-still.svelte';
+export { documentVisibility, type PageVisibility } from './page-visibility';
+export { seconds } from './seconds';
+export {
   Cameras,
   type CamerasOptions,
   createCameras,

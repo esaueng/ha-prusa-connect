@@ -17,6 +17,8 @@ import type {
   StreamEvent,
 } from '@prusa/connect';
 
+import type { LiveKind, Upstream, UpstreamEvents } from './camera-upstream';
+import type { PageVisibility } from './page-visibility';
 import type { Timers } from './timers';
 
 /** A test clock. `advance(ms)` runs the tasks whose delay has elapsed. */
@@ -185,10 +187,23 @@ export class StubApiError extends Error {
   }
 }
 
-/** A transport that fills a path template, for the camera URLs. */
+/**
+ * A transport that fills a path template, for the camera URLs. A raw call
+ * answers that the camera has no picture, unless the test answers it.
+ */
 export const stubUrlBuilder = (
   base = 'https://printer.example',
-): { urlOf(operation: Operation, request: OperationRequest): string } => ({
+  call: (
+    operation: Operation,
+    request: OperationRequest,
+    signal?: AbortSignal,
+  ) => Promise<Response> = () =>
+    Promise.resolve(new Response(null, { status: 204 })),
+): {
+  urlOf(operation: Operation, request: OperationRequest): string;
+  call: typeof call;
+} => ({
+  call,
   urlOf: (operation, request) => {
     const path = operation.path.replace(
       /\{([^}]+)\}/g,
@@ -205,3 +220,61 @@ export const stubUrlBuilder = (
     return base + path + (search === '' ? '' : `?${search}`);
   },
 });
+
+/** A page a test hides and shows. */
+export interface FakeVisibility extends PageVisibility {
+  set(hidden: boolean): void;
+}
+
+export const fakeVisibility = (): FakeVisibility => {
+  let hidden = false;
+  const listeners = new Set<() => void>();
+
+  return {
+    get hidden() {
+      return hidden;
+    },
+    onChange: (listener) => {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (next) => {
+      hidden = next;
+      for (const listener of listeners) listener();
+    },
+  };
+};
+
+/** A live connection a test drives. Each `open` is recorded with its events. */
+export interface FakeUpstream extends Upstream {
+  readonly opened: UpstreamEvents[];
+  /** How many connections are open now. */
+  readonly running: number;
+}
+
+export const fakeUpstream = (kind: LiveKind = 'pictures'): FakeUpstream => {
+  const opened: UpstreamEvents[] = [];
+  let running = 0;
+
+  return {
+    kind,
+    opened,
+    get running() {
+      return running;
+    },
+    open: (events) => {
+      opened.push(events);
+      running += 1;
+      let closed = false;
+
+      return () => {
+        if (closed) return;
+        closed = true;
+        running -= 1;
+      };
+    },
+  };
+};
