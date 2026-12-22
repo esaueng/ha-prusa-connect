@@ -18,7 +18,8 @@
 #   5. starts the demo, signs in, checks that the approved install granted
 #      the module write_storage on the storages, uploads a project into the
 #      demo's storage, asks the module to slice its second bed, and reads the
-#      G-code back from the storage
+#      G-code back from the storage. It also asks for the picture of an OBJ
+#      and a STEP file
 #
 # The real PrusaSlicer is not run here: it needs a download of a few hundred
 # megabytes and a Mac. `make integration` runs it.
@@ -404,17 +405,18 @@ write_granted() {
 }
 
 # upload puts a project of testdata into the demo's storage, under gate/, as
-# the signed-in person. three-cubes.3mf is the default. The demo answers before
-# its storage is ready, and until then the core answers a 503 it documents as
-# retryable.
+# the signed-in person. three-cubes.3mf is the default, and a second argument
+# names another file to send. The demo answers before its storage is ready, and
+# until then the core answers a 503 it documents as retryable.
 upload() {
 	project=${1:-three-cubes.3mf}
+	sent=${2:-$MODULE_DIR/testdata/$project}
 	tries=0
 	while :; do
 		tries=$((tries + 1))
 		status=$(curl -sS -o "$WORK/upload.json" -w '%{http_code}' -b "$WORK/cookies" \
 			-X PUT "$BASE_URL/api/v1/storages/local/content?path=gate/$project" \
-			-H 'content-type: application/octet-stream' --data-binary @"$MODULE_DIR/testdata/$project")
+			-H 'content-type: application/octet-stream' --data-binary @"$sent")
 		[ "$status" = 200 ] || [ "$status" = 201 ] && return 0
 		if [ "$status" != 503 ] || [ "$tries" -ge 10 ]; then
 			echo "the upload answered $status after $tries attempt(s):" >&2
@@ -463,6 +465,28 @@ read_back() {
 	curl -fsS -b "$WORK/cookies" -o "$WORK/result.bgcode" \
 		"$BASE_URL/api/v1/storages/local/content?path=$OUTPUT" &&
 		[ "$(head -c 4 "$WORK/result.bgcode")" = GCDE ]
+}
+
+# drawn asks for an OBJ and a STEP file as their pages in Storage do: what the
+# module read in the file, and its picture. The module compiles its STEP reader
+# for the first one.
+drawn() {
+	printf 'v 0 0 0\nv 20 0 0\nv 20 10 0\nv 0 10 0\nv 0 0 5\nf 1 2 3 4\nf 1 2 5\n' > "$WORK/plate.obj"
+	upload plate.obj "$WORK/plate.obj" &&
+		upload pair.step "$UI_DIR/src/views/prepare-panel/testdata/mapped-pair-inch.step" || return 1
+
+	while read -r file size; do
+		curl -fsS -b "$WORK/cookies" "$BASE_URL/api/v1/storages/local/stat?path=gate/$file" > "$WORK/stat.json" || return 1
+		grep -qF "\"value\":\"$size\"" "$WORK/stat.json" ||
+			{ echo "$file does not have the size $size:" >&2; cat "$WORK/stat.json" >&2; tail -n 20 "$WORK/demo.log" >&2; return 1; }
+		curl -fsS -b "$WORK/cookies" -o "$WORK/picture.png" \
+			"$BASE_URL/api/v1/storages/local/thumbnail?path=gate/$file" || return 1
+		[ "$(od -An -tx1 -N4 "$WORK/picture.png" | tr -d ' ')" = 89504e47 ] ||
+			{ echo "the picture of $file is no PNG" >&2; return 1; }
+	done <<-SIZES
+		plate.obj 20 × 10 × 5 mm
+		pair.step 41.3 × 63.5 × 12.7 mm
+	SIZES
 }
 
 # submit asks for a job of one project under gate/ and sets JOB_ID.
@@ -684,6 +708,7 @@ step "the G-code is read back from the storage" read_back
 step "a page follows a running job's progress through the host" follow
 step "a canceled job stops the slicer and leaves no G-code" cancel
 step "the pictures of the plate are written into the G-code" pictured
+step "an OBJ and a STEP file have a picture and a size" drawn
 step "a version no manifest offers is refused" not_offered
 step "a read token reads, and an operate token installs nothing" scopes
 step "a preset of the person's own is saved through the host by its id" own_preset

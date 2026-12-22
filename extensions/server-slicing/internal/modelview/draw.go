@@ -1,4 +1,4 @@
-package stlview
+package modelview
 
 import (
 	"bytes"

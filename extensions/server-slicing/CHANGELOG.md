@@ -6,6 +6,10 @@ What changed in this module, newest first. The top heading is the version
 
 ## 0.27.0 - 2026-12-22
 
+### Added
+
+- A STEP and an OBJ file in Storage show a picture of the part, as an STL does. Their page gives its size, with the bodies of a STEP file or the triangles of an OBJ. This works with no slicer installed.
+
 ### Fixed
 
 - A STEP assembly from Shapr3D is added to the build plate, with each part where the assembly places it. The plate refused it with `unsupported STEP entity: MAPPED_ITEM`.

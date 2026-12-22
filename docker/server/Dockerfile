@@ -179,8 +179,9 @@ RUN BINARY="/tmp/buddy3d-camera_${TARGETOS}_${TARGETARCH}" && \
 
 # The server-slicing extension, from this checkout. Its Go module reads 3MF
 # projects with the reader in extensions/threemf, which a replace in its go.mod
-# binds to the folder beside it. The builder stage holds the whole checkout, so
-# the build downloads nothing. The release carries no PrusaSlicer.
+# binds to the folder beside it, and the builder stage holds the whole checkout.
+# The build downloads the modules its go.sum names, which are not the core's.
+# The release carries no PrusaSlicer.
 FROM packages-builder AS server-slicing-ui
 COPY extensions/server-slicing ./extensions/server-slicing
 RUN cd extensions/server-slicing/client && pnpm install --frozen-lockfile && pnpm run build && \

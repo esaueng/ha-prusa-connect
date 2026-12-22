@@ -52,6 +52,8 @@ which draws the Slicing page. The page opens on a build plate. Its ⋯ menu lead
 | `internal/runner/` | one run of the slicer, with its bounds |
 | `internal/gcodemeta/` | what a G-code file says about its print |
 | `internal/thumbnails/` | the pictures of the plate, written into the G-code |
+| `internal/modelview/` | the picture and the size of an STL, an OBJ and a STEP file in Storage |
+| `internal/remus/` | the STEP reader of the server |
 | `internal/project/` | the project prepared for one selection, with the reader of the threemf module |
 | `internal/options/` | the settings an object and a part may change, generated from PrusaSlicer's config definitions |
 | `internal/fixture/` | the small projects the tests slice |
@@ -543,18 +545,45 @@ closes with Escape outside a field, and gives the focus back to that button.
 The progress bar of a slice jumps to each new reading when the browser asks
 for reduced motion.
 
-### Pictures of STL files
+### Pictures of STL, OBJ and STEP files
 
-An STL holds triangles and no picture. The server asks this module about each
+These files hold a shape and no picture. The server asks this module about each
 one (`file_analysis` in `module.yaml`), and the module draws the part from the
 front, a little to the right and from above. Storage shows the picture in the
-list and on the page of the file, with the size of the part and its number of
-triangles. The size takes the file to be in millimetres, as PrusaSlicer does.
+list and on the page of the file, with the size of the part. The page also
+gives the number of triangles of an STL and an OBJ, and the number of bodies of
+a STEP file.
 
-The module reads the file in pieces and keeps none of it, so a large file
-needs no more memory than a small one. A file over 256 MiB, or one that takes
-longer than 15 seconds, shows no picture. The server keeps each answer until
-the file changes.
+| file | largest | how it is read |
+|---|---|---|
+| `.stl` | 256 MiB | in pieces, and none is kept, so a large file needs no more memory than a small one |
+| `.obj` | 128 MiB and 5 million points | in pieces. The points stay in memory, at 12 bytes each |
+| `.step`, `.stp` | 20 MiB, as on the plate | by Remus, one file at a time, with at most 256 MiB of WebAssembly memory |
+
+A file over its limit, or one that takes longer than 15 seconds, shows no
+picture. The server keeps each answer until the file changes.
+
+An STL and an OBJ name no unit. The size takes them to be in millimetres, with
+the height along Z, as PrusaSlicer does. Many programs write an OBJ with the
+height along Y, and such a part lies on its back in the picture and in the
+slicer. An OBJ is not added to the build plate.
+
+A STEP file is read with the same copy of
+[Remus](#step-files) that the page uses, so what one refuses the other refuses
+too. The module holds the WebAssembly and runs it with
+[wazero](https://github.com/tetratelabs/wazero), so no slicer has to be
+installed. No point of the triangles is further than 0.025 mm from the exact
+surface, and the size is read from them. A file of 19 MiB took the module to
+360 MiB while it was read, beside what a running slicer holds. The module
+gives that memory back when the file is read.
+
+The first STEP file after an install or an update makes the module compile
+Remus. That took 2 seconds and 250 MiB on a desktop computer, and takes longer
+on a Raspberry Pi. The list does not wait for it, and shows the picture the
+next time it is opened. The result, about 20 MB, is kept in the folder
+`step-reader` of the module's data, and later files start in a tenth of a
+second. A processor wazero cannot compile for runs Remus about ten times
+slower.
 
 ### The slices and prints of a model
 

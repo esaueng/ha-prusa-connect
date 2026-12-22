@@ -9,9 +9,9 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/fileapi"
 
+	"github.com/prusa3d/server-slicing/internal/modelview"
 	"github.com/prusa3d/server-slicing/internal/routes"
 	"github.com/prusa3d/server-slicing/internal/settings"
-	"github.com/prusa3d/server-slicing/internal/stlview"
 )
 
 // The manifest is read here the way an operator reads it, so an author who
@@ -413,8 +413,8 @@ func TestTheManifestNamesTheTypesTheCodeReads(t *testing.T) {
 		types = append(types, strings.TrimSpace(item))
 	}
 
-	if !slices.Equal(types, stlview.Types) {
-		t.Errorf("module.yaml names %v and the code reads %v", types, stlview.Types)
+	if !slices.Equal(types, modelview.Types) {
+		t.Errorf("module.yaml names %v and the code reads %v", types, modelview.Types)
 	}
 
 	if (&module{}).methods()[fileapi.MethodAnalyze] == nil {

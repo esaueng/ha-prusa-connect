@@ -1,4 +1,4 @@
-package stlview_test
+package modelview_test
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 
 	"github.com/prusa3d/prusa-connect/sdk/fileapi"
 
-	"github.com/prusa3d/server-slicing/internal/stlview"
+	"github.com/prusa3d/server-slicing/internal/modelview"
 )
 
 type corner [3]float32
@@ -83,10 +83,17 @@ func textSTL(facets []facet) []byte {
 	return []byte(out.String())
 }
 
+// describe describes an STL.
 func describe(t *testing.T, file []byte) fileapi.Analysis {
 	t.Helper()
 
-	answered, err := stlview.Of(t.Context(), bytes.NewReader(file), int64(len(file)))
+	return describeAs(t, modelview.Reader{}, "part.stl", file)
+}
+
+func describeAs(t *testing.T, reader modelview.Reader, name string, file []byte) fileapi.Analysis {
+	t.Helper()
+
+	answered, err := reader.Of(t.Context(), name, bytes.NewReader(file), int64(len(file)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,16 +196,14 @@ func TestThePictureFramesThePart(t *testing.T) {
 	}
 }
 
-// A small box before a large one is drawn over it, whichever comes first in
-// the file, and each side of a box has a shade of its own.
-// mustMatch fails when the order of the triangles changed the picture.
+// mustMatch fails when two files that hold the same part give two pictures.
 func mustMatch(t *testing.T, first, last image.Image) {
 	t.Helper()
 
 	for y := range first.Bounds().Dy() {
 		for x := range first.Bounds().Dx() {
 			if first.At(x, y) != last.At(x, y) {
-				t.Fatalf("the picture depends on the order of the triangles at %d, %d", x, y)
+				t.Fatalf("the pictures differ at %d, %d: %v and %v", x, y, first.At(x, y), last.At(x, y))
 			}
 		}
 	}
@@ -222,6 +227,8 @@ func TestWhatIsNearerHidesWhatIsBehindFarAway(t *testing.T) {
 	mustMatch(t, draw(side(0, 0)+side(1, 20)), draw(side(1, 20)+side(0, 0)))
 }
 
+// A small box before a large one is drawn over it, whichever comes first in
+// the file, and each side of a box has a shade of its own.
 func TestWhatIsNearerHidesWhatIsBehind(t *testing.T) {
 	t.Parallel()
 
@@ -266,13 +273,13 @@ func TestAFileThatIsNoPartIsRefused(t *testing.T) {
 		file []byte
 		want error
 	}{
-		"empty":                     {nil, stlview.ErrNotSTL},
-		"something else":            {[]byte(strings.Repeat("G1 X10 Y10\n", 40)), stlview.ErrNotSTL},
-		"a text file cut short":     {[]byte("solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\n"), stlview.ErrNotSTL},
-		"a corner that is no text":  {[]byte("solid part\nfacet\nvertex 1 2 x\n"), stlview.ErrNotSTL},
-		"a binary file cut short":   {binarySTL("", part)[:300], stlview.ErrNotSTL},
-		"a file of no triangles":    {binarySTL("", nil), stlview.ErrNotSTL},
-		"corners that are no place": {binarySTL("", []facet{{{nowhere}, {}, {}}, {{far}, {}, {}}}), stlview.ErrNotSTL},
+		"empty":                     {nil, modelview.ErrNotSTL},
+		"something else":            {[]byte(strings.Repeat("G1 X10 Y10\n", 40)), modelview.ErrNotSTL},
+		"a text file cut short":     {[]byte("solid part\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\n"), modelview.ErrNotSTL},
+		"a corner that is no text":  {[]byte("solid part\nfacet\nvertex 1 2 x\n"), modelview.ErrNotSTL},
+		"a binary file cut short":   {binarySTL("", part)[:300], modelview.ErrNotSTL},
+		"a file of no triangles":    {binarySTL("", nil), modelview.ErrNotSTL},
+		"corners that are no place": {binarySTL("", []facet{{{nowhere}, {}, {}}, {{far}, {}, {}}}), modelview.ErrNotSTL},
 		"a part of one point":       {binarySTL("", []facet{{}}), nil},
 		"a text of numbers past it": {
 			[]byte("solid part\nfacet\nvertex 1e308 1e308 1e308\nvertex -1e308 0 0\nvertex 0 0 0\n"), nil,
@@ -281,7 +288,7 @@ func TestAFileThatIsNoPartIsRefused(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := stlview.Of(t.Context(), bytes.NewReader(held.file), int64(len(held.file)))
+			_, err := modelview.Reader{}.Of(t.Context(), "part.stl", bytes.NewReader(held.file), int64(len(held.file)))
 			if err == nil || (held.want != nil && !errors.Is(err, held.want)) {
 				t.Errorf("the answer is %v, want %v", err, held.want)
 			}
@@ -313,7 +320,8 @@ func (f failing) ReadAt([]byte, int64) (int, error) {
 func TestAFilePastTheLimitIsNotRead(t *testing.T) {
 	t.Parallel()
 
-	if _, err := stlview.Of(t.Context(), failing{t}, stlview.MaxBytes+1); err == nil {
+	_, err := modelview.Reader{}.Of(t.Context(), "part.stl", failing{t}, modelview.MaxBytes+1)
+	if err == nil {
 		t.Error("the file was described")
 	}
 }
@@ -324,7 +332,7 @@ func TestAFileThatEndsEarlyIsRefused(t *testing.T) {
 
 	whole := binarySTL("part", box(0, 0, 0, 10, 10, 10))
 
-	_, err := stlview.Of(t.Context(), bytes.NewReader(whole[:len(whole)-70]), int64(len(whole)))
+	_, err := modelview.Reader{}.Of(t.Context(), "part.stl", bytes.NewReader(whole[:len(whole)-70]), int64(len(whole)))
 	if err == nil {
 		t.Error("a file that ended early was drawn")
 	}
@@ -356,7 +364,8 @@ func TestTheWorkEndsWithTheCaller(t *testing.T) {
 		return bytes.NewReader(file).ReadAt(into, from)
 	})
 
-	if _, err := stlview.Of(ctx, reader, int64(len(file))); !errors.Is(err, context.Canceled) {
+	_, err := modelview.Reader{}.Of(ctx, "part.stl", reader, int64(len(file)))
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("the answer is %v, want the work to end", err)
 	}
 }
@@ -380,7 +389,8 @@ func TestAShortFileIsNotDrawnForNobody(t *testing.T) {
 		return bytes.NewReader(file).ReadAt(into, from)
 	})
 
-	if _, err := stlview.Of(ctx, reader, int64(len(file))); !errors.Is(err, context.Canceled) {
+	_, err := modelview.Reader{}.Of(ctx, "part.stl", reader, int64(len(file)))
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("the answer is %v, want the work to end", err)
 	}
 }

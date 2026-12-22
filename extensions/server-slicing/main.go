@@ -27,8 +27,9 @@
 // Each path is relative to the address the server gives this module, so a
 // caller reaches the first one at /api/v1/modules/<namespace>/status.
 //
-// The core also asks it about each .stl file, and it answers with a picture
-// and the size of the part (internal/stlview, ADR-20261027-wvj).
+// The core also asks it about each .stl, .obj, .step and .stp file, and it
+// answers with a picture and the size of the part (internal/modelview,
+// ADR-20261027-wvj).
 package main
 
 import (
@@ -55,13 +56,14 @@ import (
 
 	"github.com/prusa3d/server-slicing/internal/install"
 	"github.com/prusa3d/server-slicing/internal/jobs"
+	"github.com/prusa3d/server-slicing/internal/modelview"
 	"github.com/prusa3d/server-slicing/internal/presets"
 	"github.com/prusa3d/server-slicing/internal/project"
+	"github.com/prusa3d/server-slicing/internal/remus"
 	"github.com/prusa3d/server-slicing/internal/routes"
 	"github.com/prusa3d/server-slicing/internal/runner"
 	"github.com/prusa3d/server-slicing/internal/settings"
 	"github.com/prusa3d/server-slicing/internal/slicers"
-	"github.com/prusa3d/server-slicing/internal/stlview"
 	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
@@ -81,6 +83,12 @@ const mebibyte = 1 << 20
 //
 //go:embed openapi.json
 var openAPI []byte
+
+// remusWASM is Remus, which reads STEP files. The Slicing page carries the
+// same copy.
+//
+//go:embed ui/vendor/remus-wasm-io/remus_wasm_io_bg.wasm
+var remusWASM []byte
 
 func main() {
 	if err := run(); err != nil {
@@ -118,12 +126,15 @@ func run() error {
 
 	files := storageapi.NewClient(conn)
 
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("module", name)
+
 	held := &module{
 		files:   files,
 		handles: files,
 		access:  accessapi.NewClient(conn),
 		calls:   routesapi.NewClient(conn),
-		log:     slog.New(slog.NewTextHandler(os.Stderr, nil)).With("module", name),
+		step:    remus.New(remusWASM, modelview.Patience, log),
+		log:     log,
 	}
 	defer held.stop()
 
@@ -147,7 +158,9 @@ type module struct {
 	handles *storageapi.Client
 	access  jobs.Access
 	calls   routesapi.Modules
-	log     *slog.Logger
+	// step reads the STEP files the host asks about.
+	step *remus.Reader
+	log  *slog.Logger
 
 	mu     sync.Mutex
 	state  routes.State
@@ -175,9 +188,9 @@ func (m *module) methods() wirerpc.Methods {
 		routesapi.MethodServe: routesapi.Serve(
 			routes.New(routes.Service{State: m.current, Access: m.access, Calls: m.calls}),
 		),
-		// The file type this module reads for the core. The host calls it with
-		// a read handle for one .stl file, also before the settings arrived.
-		fileapi.MethodAnalyze: fileapi.Serve(m.handles, stlview.Analyze),
+		// The file types this module reads for the core. The host calls it with
+		// a read handle for one file, also before the settings arrived.
+		fileapi.MethodAnalyze: fileapi.Serve(m.handles, modelview.Reader{STEP: m.step}.Analyze),
 	}
 }
 
@@ -219,6 +232,8 @@ func (m *module) configure(ctx context.Context, sent settings.Settings, grants w
 
 		return nil
 	}
+
+	m.step.KeepIn(filepath.Join(grants.Data, "step-reader"), string(release))
 
 	// The workers and the installs outlive this call and end when the host
 	// stops the module, so they run under a context of their own.

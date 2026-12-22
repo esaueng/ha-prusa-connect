@@ -2,7 +2,9 @@
 
 These files are the `remus-wasm-io` package of
 [Remus](https://github.com/esaueng/remus), copied byte for byte. The Prepare
-editor reads STEP files with it, in `src/views/prepare-panel/step-remus.ts`.
+editor reads STEP files with it, in `src/views/prepare-panel/step-worker.ts`.
+The Go half embeds the same WebAssembly and draws the pictures of STEP files
+with it, in `../internal/remus`.
 
 | file | where it comes from |
 |---|---|
@@ -58,8 +60,9 @@ not list.
 
 3. Set `version` in `package.json` to the version in
    `crates/wasm-io/pkg/package.json` at that commit.
-4. Run `node scripts/remus-vendor.mjs verify`, `pnpm run check` and the STEP
-   tests. Commit, and name the Remus commit in the commit body.
+4. Run `node scripts/remus-vendor.mjs verify`, `pnpm run check`, and
+   `go test ./internal/remus ./internal/modelview` in the module's folder.
+   Commit, and name the Remus commit in the commit body.
 
 If anything goes wrong,
 `git restore --source=HEAD --staged --worktree -- vendor/remus-wasm-io` puts

@@ -1,4 +1,4 @@
-package stlview
+package modelview
 
 import (
 	"bufio"
@@ -61,10 +61,10 @@ func (a vec) finite() bool {
 
 type triangle [corners]vec
 
-// each calls take for every triangle of the file, in the order of the file.
+// eachSTL calls take for every triangle of the file, in the order of the file.
 // It holds one batch at a time, so a large file costs no more memory than a
 // small one.
-func each(ctx context.Context, file io.ReaderAt, size int64, take func(triangle) error) error {
+func eachSTL(ctx context.Context, file io.ReaderAt, size int64, take func(triangle) error) error {
 	header := make([]byte, headerBytes)
 
 	read, err := file.ReadAt(header, 0)
