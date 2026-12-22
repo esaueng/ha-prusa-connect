@@ -1,5 +1,5 @@
 {
-  "debt": 196,
+  "debt": 193,
   "routes": {
     "app": {
       "radii": 3,
@@ -51,7 +51,7 @@
       "greys": 2,
       "borders": 6,
       "primaryButtons": 2,
-      "icons": 25,
+      "icons": 22,
       "namelessIcons": 0,
       "mixedPunctuation": 1,
       "looseFigures": 1

@@ -130,18 +130,14 @@
       onShare(entry, next);
     };
 
-  // A Shared column takes the room a row's acts had, so with it the acts fold
-  // into the row's menu one pane width sooner, and Size goes sooner too.
-  const folded = $derived(
-    sharing ? '@max-md/storage-files:hidden' : '@max-sm/storage-files:hidden',
-  );
-  const menuShown = $derived(
-    sharing
-      ? 'inline-flex @md/storage-files:hidden'
-      : 'inline-flex @sm/storage-files:hidden',
-  );
+  // The name keeps some 10rem in every pane, so what is beside it appears one
+  // at a time: Print, then Size, then the other acts, which the row's menu
+  // holds until then. A Shared column comes with those acts and takes the room
+  // of Size, which then comes last.
+  const FOLDED = '@max-xl/storage-files:hidden';
+  const MENU_SHOWN = 'inline-flex @xl/storage-files:hidden';
   const sizeShown = $derived(
-    sharing ? '@max-xl/storage-files:hidden' : '@max-md/storage-files:hidden',
+    sharing ? '@max-3xl/storage-files:hidden' : '@max-lg/storage-files:hidden',
   );
 
   /** The folder's share the row's menu can flip, when only this row decides it. */
@@ -175,10 +171,10 @@
 {#snippet printAction(entry: StorageRow)}
   {#if printsFrom(entry)}
     <!-- The word goes where the pane has no room for it; the name stays. On
-         a phone-width pane the act moves into the row's menu. -->
+         a phone-width pane the act is in the row's menu alone. -->
     <Button
       size="sm"
-      class={[folded, ABOVE_ROW_LINK]}
+      class={['@max-md/storage-files:hidden', ABOVE_ROW_LINK]}
       aria-label={t('storage.printFor', {
         name: entry.name,
       })}
@@ -202,13 +198,14 @@
   />
 {/snippet}
 
-<!-- A picture leaves a phone-width pane too little room for the name on one
-     line, so the whole name stands beside it over several. -->
+<!-- Beside a picture and the row's acts, a pane has room for the name on one
+     line from 42rem up. A narrower one shows the whole name over as many lines
+     as it needs, which also lets the table shrink to the pane. -->
 {#snippet rowName(entry: StorageRow)}
   <ClippedName
     name={entry.name}
     wraps
-    class="@max-sm/storage-files:block @max-sm/storage-files:leading-tight @max-sm/storage-files:wrap-anywhere @max-sm/storage-files:whitespace-pre-wrap"
+    class="@max-2xl/storage-files:block @max-2xl/storage-files:leading-tight @max-2xl/storage-files:wrap-anywhere @max-2xl/storage-files:whitespace-pre-wrap"
   />
 {/snippet}
 
@@ -309,7 +306,7 @@
               />
             </Label>
           </TableHead>
-          {@render column('name', '@xl/storage-files:w-1/2')}
+          {@render column('name', '@2xl/storage-files:w-1/2')}
           {#if shows('size')}{@render column('size', sizeShown)}{/if}
           <!-- Drawn whenever the pane has room, and never offered as a
                field: a toggle the pane overrules would do nothing. -->
@@ -317,9 +314,7 @@
           {#if sharing}
             <!-- Gone where the acts fold, so the switch and the menu's
                  checkbox never both flip one share. -->
-            <TableHead class="@max-md/storage-files:hidden"
-              >{t('storage.column.shared')}</TableHead
-            >
+            <TableHead class={FOLDED}>{t('storage.column.shared')}</TableHead>
           {/if}
           <TableHead class="sr-only">
             {t('storage.column.actions')}
@@ -437,11 +432,13 @@
             {#if sharing}
               <!-- A folder inside a shared one is shared with it, so it says
                    which, and only the folder that is shared has the switch. -->
-              <TableCell class="whitespace-nowrap @max-md/storage-files:hidden">
+              <TableCell class={FOLDED}>
                 {#if entry.folder}
                   {@const root = rootOf(entry)}
                   {#if root !== undefined && root !== entry.path}
-                    <span class="text-xs text-muted-foreground">
+                    <span
+                      class="block max-w-40 text-xs wrap-anywhere whitespace-normal text-muted-foreground"
+                    >
                       {t('storage.share.inside', { folder: baseName(root) })}
                     </span>
                   {:else if sharing.canChange}
@@ -467,7 +464,7 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  class={[folded, ABOVE_ROW_LINK]}
+                  class={[FOLDED, ABOVE_ROW_LINK]}
                   aria-label={t('storage.renameFor', {
                     name: entry.name,
                   })}
@@ -480,7 +477,7 @@
                 <Button
                   variant="ghost"
                   size="sm"
-                  class={[folded, ABOVE_ROW_LINK]}
+                  class={[FOLDED, ABOVE_ROW_LINK]}
                   aria-label={t('storage.deleteFor', {
                     name: entry.name,
                   })}
@@ -500,12 +497,12 @@
                 {@render fileActions(
                   storageName,
                   entry,
-                  folding ? { items: folds, shown: menuShown } : undefined,
+                  folding ? { items: folds, shown: MENU_SHOWN } : undefined,
                 )}
               {:else if folding}
-                <!-- A phone-width pane has room for one control per row, so
-                     every act folds into the row's menu there. -->
-                <span class={[menuShown, ABOVE_ROW_LINK]}>
+                <!-- A narrow pane has no room for a button per act, so they
+                     fold into the row's menu there. -->
+                <span class={[MENU_SHOWN, ABOVE_ROW_LINK]}>
                   <RowActions name={entry.name}>{@render folds()}</RowActions>
                 </span>
               {/if}
