@@ -21,6 +21,9 @@ export interface CameraPicture {
  */
 export type StillStatus = 'waiting' | 'shown' | 'empty' | 'silent';
 
+/** A frame of a live view, or what gives it once it is encoded. */
+export type Frame = Blob | Promise<Blob | undefined>;
+
 /** What a player reads of one camera's pictures. */
 export interface StillSource {
   readonly picture: CameraPicture | undefined;
@@ -38,8 +41,11 @@ export interface StillSource {
   hold(everyMs?: number): () => void;
   /** Reads a new picture now, for a pane that draws the camera. */
   refresh(): Promise<void>;
-  /** Shows a picture from elsewhere, such as the last frame of a live view. */
-  keep(blob: Blob, taken: number): Promise<void>;
+  /**
+   * Shows a frame of a live view. It counts from this call, however long its
+   * encoding takes.
+   */
+  keep(frame: Frame, taken: number): Promise<void>;
 }
 
 /** An open live view, as the still of its camera needs it. */
@@ -222,10 +228,12 @@ export class CameraStill implements StillSource {
     }
   }
 
-  async keep(blob: Blob, taken: number): Promise<void> {
+  async keep(frame: Frame, taken: number): Promise<void> {
+    const turn = this.#nextTurn();
+    const blob = frame instanceof Blob ? frame : await frame;
     // A live view that stalls has the same frame to give again.
-    if (this.#kept && this.#picture?.taken === taken) return;
-    await this.#show(blob, taken, true);
+    if (blob === undefined || blob === this.#picture?.blob) return;
+    await this.#show(blob, taken, true, turn);
   }
 
   /**
@@ -364,10 +372,12 @@ export class CameraStill implements StillSource {
   // Shows a picture once it can be drawn, unless a newer one is on screen by
   // then. `live` says that it is a frame of a live view. False is a picture
   // that cannot be drawn.
-  async #show(blob: Blob, taken: number, live: boolean): Promise<boolean> {
-    const era = this.#era;
-    this.#arrived += 1;
-    const place = this.#arrived;
+  async #show(
+    blob: Blob,
+    taken: number,
+    live: boolean,
+    { era, place } = this.#nextTurn(),
+  ): Promise<boolean> {
     const url = URL.createObjectURL(blob);
     try {
       await this.#decode(url);
@@ -393,6 +403,12 @@ export class CameraStill implements StillSource {
     this.#kept = live;
 
     return true;
+  }
+
+  #nextTurn(): { era: number; place: number } {
+    this.#arrived += 1;
+
+    return { era: this.#era, place: this.#arrived };
   }
 
   // Two pictures of one source are as old as the order they arrived in. A

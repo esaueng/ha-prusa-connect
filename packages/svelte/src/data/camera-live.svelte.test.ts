@@ -313,7 +313,7 @@ describe('CameraLive', () => {
 
   it('hands its last frame on, and shows it until it is taken', async () => {
     let taken: (() => void) | undefined;
-    const onLast = vi.fn(
+    const onLast = vi.fn<NonNullable<CameraLiveOptions['onLast']>>(
       () =>
         new Promise<void>((resolve) => {
           taken = resolve;
@@ -326,7 +326,10 @@ describe('CameraLive', () => {
 
     upstream.opened[0]?.onEnd();
     await vi.advanceTimersByTimeAsync(0);
-    expect(onLast).toHaveBeenCalledWith(FRAME, at);
+    expect(onLast).toHaveBeenCalledOnce();
+    const [frame, since] = onLast.mock.calls[0] ?? [];
+    expect(await frame).toBe(FRAME);
+    expect(since).toBe(at);
     expect(live.showing).toBe(true);
 
     taken?.();
