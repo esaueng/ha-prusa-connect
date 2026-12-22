@@ -64,13 +64,46 @@
   />
 {/snippet}
 
+<!-- Lifted over the row's own overlay. -->
+{#snippet printerLink(row: JobRow, linkClass: string, nameClass: string)}
+  <a
+    href={row.printerHref}
+    title={row.printerName}
+    class={[
+      'max-w-full min-w-0 items-center gap-1.5 rounded-sm underline underline-offset-4 hover:text-link focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
+      linkClass,
+      ABOVE_ROW_LINK,
+    ]}
+  >
+    <PrinterGlyphIcon aria-hidden="true" class="size-3 shrink-0" />
+    <span class={['min-w-0', nameClass]}>{row.printerName}</span>
+  </a>
+{/snippet}
+
+{#snippet stateBadge(row: JobRow, className?: string)}
+  <Badge
+    variant={stateBadgeVariant(row.state)}
+    mono={false}
+    class={['font-mono', className]}
+  >
+    {t(PRINTER_STATE_LABEL_KEY[row.state])}
+  </Badge>
+{/snippet}
+
+<!-- What stands beside the name comes as the pane gets room for it: the
+     picture, Started, Progress, Duration, and last a column for the printer,
+     whose name is under the file's until then. The state is there too in the
+     narrowest pane, of a small phone or one with its text enlarged. Beside every column, a pane has
+     room for the file's name on one line from 64rem up. A narrower one shows
+     the whole name over as many lines as it needs, which also lets the table
+     shrink to the pane. -->
 <div class="jobs-table @container/jobs-table">
   <Table>
     <TableCaption class="sr-only">{t('jobs.caption')}</TableCaption>
     <TableHeader>
       <TableRow>
         {#if shows('preview')}
-          <TableHead class="sr-only @max-lg/jobs-table:hidden"
+          <TableHead class="sr-only @max-md/jobs-table:hidden"
             >{t('jobs.preview')}</TableHead
           >
         {/if}
@@ -78,22 +111,27 @@
         {#if shows('printer')}{@render heading(
             t('jobs.printer'),
             'printer',
+            '@max-jobs-printer/jobs-table:hidden',
           )}{/if}
-        {#if shows('state')}{@render heading(t('jobs.state'), 'state')}{/if}
+        {#if shows('state')}{@render heading(
+            t('jobs.state'),
+            'state',
+            '@max-2xs/jobs-table:hidden',
+          )}{/if}
         {#if shows('started')}{@render heading(
             t('jobs.started'),
             'started',
-            '@max-lg/jobs-table:hidden',
+            '@max-xl/jobs-table:hidden',
           )}{/if}
         {#if shows('duration')}{@render heading(
             t('jobs.duration'),
             'duration',
-            '@max-lg/jobs-table:hidden @xl/jobs-table:w-(--jobs-duration-column)',
+            '@max-3xl/jobs-table:hidden @5xl/jobs-table:w-(--jobs-duration-column)',
           )}{/if}
         {#if shows('progress')}{@render heading(
             t('jobs.progress'),
             'progress',
-            '@max-lg/jobs-table:hidden @xl/jobs-table:w-1/12',
+            '@max-2xl/jobs-table:hidden @5xl/jobs-table:w-1/12',
           )}{/if}
         <!-- The menu acts on the row the File column names. -->
         <TableHead class="sr-only">{t('jobs.actions')}</TableHead>
@@ -103,7 +141,7 @@
       {#each rows as row (row.id)}
         <TableRow class={[THUMBNAIL_ROW_MIN_HEIGHT, LINKED_ROW]}>
           {#if shows('preview')}
-            <TableCell roomy class="@max-lg/jobs-table:hidden">
+            <TableCell roomy class="@max-md/jobs-table:hidden">
               <FileThumbnail
                 name={row.fileName}
                 glyph={FileCode2Icon}
@@ -116,48 +154,56 @@
               />
             </TableCell>
           {/if}
-          <TableCell class="max-w-72">
+          <TableCell class="@5xl/jobs-table:max-w-72">
             <a href={row.detailHref} class={['block rounded-sm', ROW_LINK]}>
-              <ClippedName name={row.fileName} class="font-mono text-sm" />
+              <ClippedName
+                name={row.fileName}
+                wraps
+                class="font-mono text-sm @max-5xl/jobs-table:block @max-5xl/jobs-table:leading-tight @max-5xl/jobs-table:wrap-anywhere @max-5xl/jobs-table:whitespace-pre-wrap"
+              />
             </a>
+            {#if shows('state')}
+              <div class="mt-1 @2xs/jobs-table:hidden">
+                {@render stateBadge(
+                  row,
+                  'max-w-full wrap-anywhere @max-2xs/jobs-table:whitespace-normal',
+                )}
+              </div>
+            {/if}
+            {#if shows('printer')}
+              <div
+                class="mt-1 text-xs text-muted-foreground @jobs-printer/jobs-table:hidden"
+              >
+                {@render printerLink(
+                  row,
+                  'inline-flex',
+                  'wrap-anywhere whitespace-normal',
+                )}
+              </div>
+            {/if}
           </TableCell>
           {#if shows('printer')}
-            <TableCell class="max-w-56 overflow-hidden">
-              <!-- Lifted over the row's own overlay. -->
-              <a
-                href={row.printerHref}
-                title={row.printerName}
-                class={[
-                  'flex max-w-full min-w-0 items-center gap-1.5 rounded-sm underline underline-offset-4 hover:text-link focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
-                  ABOVE_ROW_LINK,
-                ]}
-              >
-                <PrinterGlyphIcon aria-hidden="true" class="size-3 shrink-0" />
-                <span class="min-w-0 truncate">{row.printerName}</span>
-              </a>
+            <TableCell
+              class="max-w-56 overflow-hidden @max-jobs-printer/jobs-table:hidden"
+            >
+              {@render printerLink(row, 'flex', 'truncate')}
             </TableCell>
           {/if}
           {#if shows('state')}
-            <TableCell>
-              <Badge
-                variant={stateBadgeVariant(row.state)}
-                mono={false}
-                class="font-mono"
-              >
-                {t(PRINTER_STATE_LABEL_KEY[row.state])}
-              </Badge>
+            <TableCell class="@max-2xs/jobs-table:hidden">
+              {@render stateBadge(row)}
             </TableCell>
           {/if}
           {#if shows('started')}
             <TableCell
-              class="whitespace-nowrap tabular-nums @max-lg/jobs-table:hidden"
+              class="whitespace-nowrap tabular-nums @max-xl/jobs-table:hidden"
             >
               {formatDateTime(row.started)}
             </TableCell>
           {/if}
           {#if shows('duration')}
             <TableCell
-              class="text-start whitespace-nowrap tabular-nums @max-lg/jobs-table:hidden"
+              class="text-start whitespace-nowrap tabular-nums @max-3xl/jobs-table:hidden"
             >
               {row.durationSeconds === undefined
                 ? ''
@@ -165,7 +211,7 @@
             </TableCell>
           {/if}
           {#if shows('progress')}
-            <TableCell class="w-28 @max-lg/jobs-table:hidden">
+            <TableCell class="w-28 @max-2xl/jobs-table:hidden">
               <div class="flex items-center gap-2">
                 <Progress
                   value={row.progress}

@@ -1013,6 +1013,9 @@ body {
   --container-form-control: 19.375rem;
   --container-avatar-crop: 16rem;
   --container-appearance-columns: 57.25rem;
+  /* The table of prints from the width that has room for a column of printers.
+     jobs-table.svelte says what comes before it. */
+  --container-jobs-printer: 60rem;
   /* A file's preview in a list row: at most 35% of its container's width. */
   --container-file-preview: 35cqw;
   --grid-template-columns-settings-panels: repeat(
