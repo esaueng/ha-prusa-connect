@@ -1,0 +1,79 @@
+# Writes the Go build caches every Go job of ci.yml and nightly.yml starts
+# from. Compiling is most of a Go job, so a job that finds its packages built
+# spends its time on the tests.
+#
+# Only main writes them: a pull request reads an entry of main, and one it
+# wrote itself no other pull request could read. The first push of a day
+# writes, and so does a push that changes the dependencies or the Go version.
+# Each entry is built from nothing, so it holds what the jobs use and none of
+# what earlier entries left behind.
+name: Go build cache
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-cache-${{ github.ref }}
+
+jobs:
+  warm:
+    name: Compile for ${{ matrix.cache }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - cache: shared
+            command: make go-cache-warm
+          - cache: binaries
+            command: make build-ci && make binary-check
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Go
+      id: go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - name: Name today's entry
+      id: name
+      env:
+        CACHE: ${{ matrix.cache }}
+        GO_VERSION: ${{ steps.go.outputs.go-version }}
+        SUMS: ${{ hashFiles('go.sum') }}
+      run: echo "key=go-$CACHE-$RUNNER_OS-go$GO_VERSION-$SUMS-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+    - name: Look for today's entry
+      id: today
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.name.outputs.key }}
+        lookup-only: true
+
+    - name: Compile
+      if: steps.today.outputs.cache-hit != 'true'
+      run: ${{ matrix.command }}
+
+    - name: Save the entry
+      if: steps.today.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.name.outputs.key }}

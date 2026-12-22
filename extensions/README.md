@@ -29,9 +29,9 @@ make -C extensions lint                   # golangci-lint over each extension
 make -C extensions shape                  # the shape alone
 ```
 
-The `Extensions` job of `.github/workflows/ci.yml` runs them. On a pull
-request it checks the extensions the change touches, or both when the change
-touches code they build against. A push to `main` checks both.
+`.github/workflows/ci.yml` runs them in one job per extension,
+`Extension / <name>`. It starts the jobs of the extensions the change touches,
+and every one when the change touches code they all build against.
 
 ## The shape of an extension
 
@@ -66,8 +66,8 @@ release adds a new version to both files.
 
 A pull request that changes what an extension ships, anything but Markdown,
 tests and its `scripts/`, has to raise that `version`.
-`scripts/check-version-bump.sh` refuses it otherwise, and the `Extensions` job
-of CI runs it on every pull request it starts for.
+`scripts/check-version-bump.sh` refuses it otherwise, and the
+`Repository gates` job of CI runs it on every pull request.
 
 ## Packing a release
 

@@ -1,6 +1,7 @@
 package arch_test
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,17 +16,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
-// scripts/ci-areas.sh tells `CI / What the change touches` which areas a pull
-// request touches, and a job in pathGatedJobs skips when none of its areas
-// did. A file the script puts in the wrong area is a skip nobody sees, so the
-// tests here hold the script three ways:
+// scripts/ci-areas.sh tells the paths job of ci.yml which areas a change
+// touches, and a job skips when none of its areas did. A file the script puts
+// in the wrong area is a skip nobody sees, so the tests here hold the script
+// three ways:
 //
-//   - it sorts a set of known paths the way ADR-20260923-xcq rule 1 says
-//   - the areas it prints are the outputs of the paths job
+//   - it sorts a set of known paths the way ADR-20261222-qjs says
+//   - the areas it prints are the outputs of the paths job, and a job reads
+//     each of them
 //   - every file outside its own area that Go code, the web packages or the
 //     documentation build reads is in the area of the jobs that read it
 //
@@ -39,10 +39,15 @@ const ciAreasScript = "scripts/ci-areas.sh"
 // ciAreas is every area the script prints, in its order.
 //
 //nolint:gochecknoglobals // a closed list, read by the tests below.
-var ciAreas = []string{"all", "go", "web", "docs", "changes", "removed", "sign_in"}
+var ciAreas = []string{"all", "go", "web", "docs", "changes", "removed", "image", "modules", "sign_in"}
+
+// extensionsOutput is the last line the script prints: a JSON list of the
+// extensions whose gate must run.
+const extensionsOutput = "extensions"
 
 // runCIAreas runs the script over lines of `git diff --name-status` and
-// returns the areas it called true.
+// returns the areas it called true, with `extension:NAME` for each extension
+// it named.
 func runCIAreas(t *testing.T, bash, root, input string, args ...string) map[string]bool {
 	t.Helper()
 
@@ -61,9 +66,25 @@ func runCIAreas(t *testing.T, bash, root, input string, args ...string) map[stri
 
 	areas := map[string]bool{}
 	seen := 0
+	listed := false
 
 	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		name, value, ok := strings.Cut(line, "=")
+		if name == extensionsOutput {
+			var extensions []string
+			if err = json.Unmarshal([]byte(value), &extensions); err != nil {
+				t.Fatalf("%s printed %q, which is no JSON list: %v", ciAreasScript, line, err)
+			}
+
+			for _, extension := range extensions {
+				areas["extension:"+extension] = true
+			}
+
+			listed = true
+
+			continue
+		}
+
 		if !ok || (value != "true" && value != "false") {
 			t.Fatalf("%s printed %q, which is not name=true or name=false", ciAreasScript, line)
 		}
@@ -75,11 +96,30 @@ func runCIAreas(t *testing.T, bash, root, input string, args ...string) map[stri
 		}
 	}
 
-	if seen != len(ciAreas) {
-		t.Fatalf("%s printed %d areas, want %d: %s", ciAreasScript, seen, len(ciAreas), out)
+	if seen != len(ciAreas) || !listed {
+		t.Fatalf("%s printed %d areas, want %d and the extensions: %s", ciAreasScript, seen, len(ciAreas), out)
 	}
 
 	return areas
+}
+
+// ciExtensions is `extension:NAME` for every extension of the tree.
+func ciExtensions(t *testing.T, root string) []string {
+	t.Helper()
+
+	manifests, err := filepath.Glob(filepath.Join(root, "extensions", "*", "module.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requireScanned(t, "extensions", len(manifests), 1)
+
+	extensions := make([]string, 0, len(manifests))
+	for _, manifest := range manifests {
+		extensions = append(extensions, "extension:"+filepath.Base(filepath.Dir(manifest)))
+	}
+
+	return extensions
 }
 
 // lookUpBash finds bash, or skips the test.
@@ -95,56 +135,89 @@ func lookUpBash(t *testing.T) string {
 }
 
 // TestTheAreaScriptSortsEachPath runs the script over paths whose areas
-// ADR-20260923-xcq rule 1 fixes.
+// ADR-20261222-qjs fixes.
 func TestTheAreaScriptSortsEachPath(t *testing.T) {
 	t.Parallel()
 
 	bash := lookUpBash(t)
 	root := repoRoot(t)
 
-	every := slices.Clone(ciAreas)
+	extensions := ciExtensions(t, root)
+	every := append(slices.Clone(ciAreas), extensions...)
+
+	// with adds every extension to a list of areas.
+	with := func(areas ...string) []string { return append(areas, extensions...) }
 
 	for name, testCase := range map[string]struct {
 		input string
 		want  []string
 	}{
-		"a changelog fragment":                  {"A\tdocs/changes/a-fix.md\n", []string{"changes"}},
-		"an ADR":                                {"M\tdocs/decisions/0001-x.md\n", []string{"docs"}},
-		"a page of the site":                    {"M\tdocs/src/content/docs/mqtt.md\n", []string{"docs"}},
-		"a page a generator writes":             {"M\tdocs/src/content/docs/error-codes.md\n", []string{"go", "docs"}},
-		"the error code registry":               {"M\tdocs/errors/error-codes.json\n", []string{"go", "web", "docs"}},
-		"a Go file":                             {"M\tinternal/app/core.go\n", []string{"go"}},
-		"the sdk":                               {"M\tsdk/eventsapi/envelope.go\n", []string{"go"}},
-		"a Go module under packages/":           {"M\tpackages/fractal/fractal.go\n", []string{"go"}},
-		"a README in the Go tree":               {"M\tsdk/README.md\n", []string{"go", "docs"}},
-		"a file of the web app":                 {"M\tfrontend/src/lib/x.svelte\n", []string{"web"}},
-		"a component":                           {"M\tpackages/svelte/src/primitives/button/button.svelte\n", []string{"web"}},
-		"the generated client":                  {"M\tpackages/typescript/src/generated/core-api.ts\n", []string{"go", "web"}},
-		"a file of the library a Go test reads": {"M\tpackages/svelte/src/styles/tokens.css\n", []string{"go", "web"}},
-		"an example module":                     {"M\texamples/spools/main.go\n", []string{"go", "web"}},
-		"the sign-in screen":                    {"M\tpackages/svelte/src/shell/sign-in/x.svelte\n", []string{"web", "sign_in"}},
-		"the login code":                        {"M\tinternal/platform/auth/x.go\n", []string{"go", "sign_in"}},
-		"the sign-in lane's script":             {"M\tscripts/check-oidc-providers.sh\n", []string{"sign_in"}},
-		"another workflow":                      {"M\t.github/workflows/nightly.yml\n", nil},
-		"the agents' rules":                     {"M\t.agents/rules/git-discipline.md\n", []string{"docs"}},
-		"a deleted ADR":                         {"D\tdocs/decisions/0001-x.md\n", []string{"docs", "removed"}},
-		"a renamed Go file":                     {"R100\tinternal/a.go\tinternal/b.go\n", []string{"go", "removed"}},
-		"a path with no status":                 {"frontend/src/app.css\n", []string{"web"}},
-		"no change at all":                      {"", nil},
-		"ci.yml":                                {"M\t.github/workflows/ci.yml\n", every},
-		"the area script":                       {"M\t" + ciAreasScript + "\n", every},
-		"the Makefile":                          {"M\tMakefile\n", every},
-		"a shared script":                       {"M\tscripts/check-writing-style.sh\n", every},
-		"go.sum":                                {"M\tgo.sum\n", every},
-		"a lockfile":                            {"M\tfrontend/pnpm-lock.yaml\n", every},
-		"a manifest":                            {"M\tpackages/svelte/package.json\n", every},
-		"the Node.js pin":                       {"M\t.nvmrc\n", every},
-		"VERSION":                               {"M\tVERSION\n", every},
-		"a fixture":                             {"M\tdocker/postgres-fixture/Dockerfile\n", every},
-		"the image's Dockerfile":                {"M\tdocker/server/Dockerfile\n", every},
-		"a path no rule names":                  {"M\tLICENSE\n", every},
-		"a top-level folder no rule names":      {"A\tnew-folder/x.txt\n", every},
-		"a path git quotes":                     {"M\t\"docs/caf\\303\\251.md\"\n", every},
+		"a changelog fragment":        {"A\tdocs/changes/a-fix.md\n", []string{"changes"}},
+		"an ADR":                      {"M\tdocs/decisions/0001-x.md\n", []string{"docs"}},
+		"a page of the site":          {"M\tdocs/src/content/docs/mqtt.md\n", []string{"docs"}},
+		"a page a generator writes":   {"M\tdocs/src/content/docs/error-codes.md\n", []string{"go", "docs"}},
+		"the error code registry":     {"M\tdocs/errors/error-codes.json\n", []string{"go", "web", "docs"}},
+		"a Go file":                   {"M\tinternal/app/core.go\n", []string{"go"}},
+		"the module host":             {"M\tinternal/extension/host.go\n", with("go")},
+		"a test of the module host":   {"M\tinternal/extension/host_test.go\n", []string{"go"}},
+		"the sdk":                     {"M\tsdk/eventsapi/envelope.go\n", with("go", "image", "modules")},
+		"a test of the sdk":           {"M\tsdk/eventsapi/envelope_test.go\n", []string{"go"}},
+		"a Go module under packages/": {"M\tpackages/fractal/fractal.go\n", []string{"go", "modules"}},
+		"an event sink adapter":       {"M\tadapters/events/kafka/kafka.go\n", []string{"go", "modules"}},
+		"a README in the Go tree":     {"M\tinternal/README.md\n", []string{"go", "docs"}},
+		"a file of the web app":       {"M\tfrontend/src/lib/x.svelte\n", []string{"web"}},
+		"a component": {
+			"M\tpackages/svelte/src/primitives/button/button.svelte\n", with("web"),
+		},
+		"a test of a component": {
+			"M\tpackages/svelte/src/primitives/button/button.test.ts\n", []string{"web"},
+		},
+		"the generated client": {
+			"M\tpackages/typescript/src/generated/core-api.ts\n", with("go", "web", "modules"),
+		},
+		"a file of the library a Go test reads": {
+			"M\tpackages/svelte/src/styles/tokens.css\n", with("go", "web"),
+		},
+		"an example module": {"M\texamples/spools/main.go\n", []string{"go", "web", "modules"}},
+		"an extension":      {"M\textensions/materials/main.go\n", []string{"extension:materials"}},
+		"an extension another one builds": {
+			"M\textensions/threemf/threemf/read.go\n", []string{"extension:threemf", "extension:server-slicing"},
+		},
+		"an extension the web app shows": {
+			"M\textensions/fleet-stats/ui/src/x.svelte\n", []string{"web", "extension:fleet-stats"},
+		},
+		"what the extensions share": {"M\textensions/extension.mk\n", extensions},
+		"an extension that is gone": {"D\textensions/gone/main.go\n", []string{"removed"}},
+		"the sign-in screen": {
+			"M\tpackages/svelte/src/shell/sign-in/x.svelte\n", with("web", "sign_in"),
+		},
+		"the login code":             {"M\tinternal/platform/auth/x.go\n", []string{"go", "sign_in"}},
+		"the sign-in lane's script":  {"M\tscripts/check-oidc-providers.sh\n", []string{"sign_in"}},
+		"another workflow":           {"M\t.github/workflows/nightly.yml\n", nil},
+		"a script of the repo job":   {"M\tscripts/check-writing-style.sh\n", nil},
+		"the agents' rules":          {"M\t.agents/rules/git-discipline.md\n", []string{"docs"}},
+		"a deleted ADR":              {"D\tdocs/decisions/0001-x.md\n", []string{"docs", "removed"}},
+		"a renamed Go file":          {"R100\tinternal/a.go\tinternal/b.go\n", []string{"go", "removed"}},
+		"a path with no status":      {"frontend/src/app.css\n", []string{"web"}},
+		"no change at all":           {"", nil},
+		"the Makefile":               {"M\tMakefile\n", []string{"go", "web", "docs"}},
+		"the app's lockfile":         {"M\tfrontend/pnpm-lock.yaml\n", []string{"web", "image"}},
+		"the library's dependencies": {"M\tpackages/svelte/package.json\n", with("go", "web", "image", "modules")},
+		"the image's Dockerfile":     {"M\tdocker/server/Dockerfile\n", []string{"go", "image"}},
+		"a file of the Home Assistant app": {
+			"M\tdeploy/home-assistant/ha-prusa-connect/config.yaml\n", []string{"go", "image"},
+		},
+		"a fixture":                        {"M\tdocker/postgres-fixture/Dockerfile\n", []string{"go", "modules"}},
+		"ci.yml":                           {"M\t.github/workflows/ci.yml\n", every},
+		"the setup of every job":           {"M\t.github/actions/setup/action.yml\n", every},
+		"the area script":                  {"M\t" + ciAreasScript + "\n", every},
+		"a script no rule names":           {"M\tscripts/new.sh.txt\n", every},
+		"go.sum":                           {"M\tgo.sum\n", every},
+		"the Node.js pin":                  {"M\t.nvmrc\n", every},
+		"VERSION":                          {"M\tVERSION\n", every},
+		"a path no rule names":             {"M\tLICENSE\n", every},
+		"a top-level folder no rule names": {"A\tnew-folder/x.txt\n", every},
+		"a path git quotes":                {"M\t\"docs/caf\\303\\251.md\"\n", every},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -156,7 +229,7 @@ func TestTheAreaScriptSortsEachPath(t *testing.T) {
 				want[area] = true
 			}
 
-			for _, area := range ciAreas {
+			for _, area := range every {
 				if got[area] != want[area] {
 					t.Errorf("%s: %s=%t, want %t", strings.TrimSpace(testCase.input), area, got[area], want[area])
 				}
@@ -168,7 +241,7 @@ func TestTheAreaScriptSortsEachPath(t *testing.T) {
 		t.Parallel()
 
 		got := runCIAreas(t, bash, root, "", "--all")
-		for _, area := range ciAreas {
+		for _, area := range every {
 			if !got[area] {
 				t.Errorf("--all printed %s=false", area)
 			}
@@ -177,48 +250,44 @@ func TestTheAreaScriptSortsEachPath(t *testing.T) {
 }
 
 // TestTheAreasAreTheOutputsOfThePathsJob holds the script, the paths job's
-// outputs and the areas pathGatedJobs reads to one list. An output the
-// script does not print is empty, and an empty answer runs the job, so the
-// drift is safe. It is still a name that means nothing.
+// outputs and the areas the jobs read to one list. An output the script does
+// not print is empty, and a job that reads it never runs.
 func TestTheAreasAreTheOutputsOfThePathsJob(t *testing.T) {
 	t.Parallel()
 
-	body, err := os.ReadFile(filepath.Join(repoRoot(t), ciWorkflow))
-	if err != nil {
-		t.Fatalf("reading %s: %v", ciWorkflow, err)
-	}
-
-	var workflow ciWorkflowJobs
-	if err = yaml.Unmarshal(body, &workflow); err != nil {
-		t.Fatalf("parsing %s: %v", ciWorkflow, err)
-	}
-
-	outputs := workflow.Jobs[changesJob].Outputs
+	workflow := readCIWorkflow(t)
+	want := append(slices.Clone(ciAreas), extensionsOutput)
 
 	var names []string
 
-	for name, value := range outputs {
+	for name, value := range workflow.Jobs[changesJob].Outputs {
 		names = append(names, name)
 
-		if want := "${{ steps.areas.outputs." + name + " }}"; value != want {
-			t.Errorf("output %s of job %q is %q, want %q", name, changesJob, value, want)
+		if source := "${{ steps.areas.outputs." + name + " }}"; value != source {
+			t.Errorf("output %s of job %q is %q, want %q", name, changesJob, value, source)
 		}
 	}
 
 	sort.Strings(names)
 
-	want := slices.Clone(ciAreas)
-	sort.Strings(want)
+	sorted := slices.Clone(want)
+	sort.Strings(sorted)
 
-	if !slices.Equal(names, want) {
-		t.Errorf("job %q gives the outputs %v, and %s prints %v", changesJob, names, ciAreasScript, want)
+	if !slices.Equal(names, sorted) {
+		t.Errorf("job %q gives the outputs %v, and %s prints %v", changesJob, names, ciAreasScript, sorted)
 	}
 
-	for id, job := range pathGatedJobs {
-		for _, area := range job.areas {
-			if !slices.Contains(ciAreas, area) {
-				t.Errorf("pathGatedJobs gates %q on %q, which %s does not print", id, area, ciAreasScript)
-			}
+	read := map[string]bool{}
+
+	for _, job := range workflow.Jobs {
+		for _, match := range areaName.FindAllStringSubmatch(job.If, -1) {
+			read[match[1]] = true
+		}
+	}
+
+	for _, area := range want {
+		if area != "all" && !read[area] {
+			t.Errorf("%s prints the area %q, and no job runs for it", ciAreasScript, area)
 		}
 	}
 }
@@ -231,9 +300,8 @@ func TestTheAreasAreTheOutputsOfThePathsJob(t *testing.T) {
 //nolint:gochecknoglobals // a closed list, read by one test.
 var areaReadExempt = map[string]string{
 	"cmd/generate-config-reference/main_test.go docs/src/content/docs": "It asks whether the page each " +
-		"configuration key's See names exists. `make config-reference-check` runs the same checkSee, and it " +
-		"runs in `Backend / Verify generated code` and `Documentation (Starlight)`, which both run on a " +
-		"change to docs/.",
+		"configuration key's See names exists. `make docs-check` runs the same checkSee through " +
+		"`make config-reference-check`, and the Documentation job runs it on a change to docs/.",
 	"cmd/new-module/main_test.go packages/svelte": "It makes the folder in a scratch checkout it builds " +
 		"in a temporary directory, and reads nothing of this one.",
 }
@@ -278,11 +346,17 @@ func TestEveryFileACIJobReadsIsInItsArea(t *testing.T) {
 			what: "Go code",
 			roots: []string{
 				"cmd", "internal", "adapters", "sdk", "test", "tools", "config", "compose", "deploy",
-				"examples", "packages/fractal", "packages/graphql",
 			},
 			skip:    []string{"internal/arch"},
 			accepts: []string{"go"},
 			floor:   500,
+			names:   goPathNames,
+		},
+		{
+			what:    "a Go module beside the core",
+			roots:   []string{"examples", "packages/fractal", "packages/graphql"},
+			accepts: []string{"modules"},
+			floor:   10,
 			names:   goPathNames,
 		},
 		{
@@ -296,10 +370,18 @@ func TestEveryFileACIJobReadsIsInItsArea(t *testing.T) {
 			what:    "the documentation build",
 			roots:   []string{"docs"},
 			skip:    []string{"docs/src/content", "docs/changes", "docs/decisions"},
-			accepts: []string{"go", "docs"},
+			accepts: []string{"docs"},
 			floor:   3,
 			names:   relativePathNames,
 		},
+	}
+
+	for _, extension := range ciExtensions(t, root) {
+		folder := "extensions/" + strings.TrimPrefix(extension, "extension:")
+		readers = append(readers, areaReader{
+			what: "code in " + folder, roots: []string{folder}, accepts: []string{extension},
+			floor: 1, names: relativePathNames,
+		})
 	}
 
 	used := map[string]bool{}

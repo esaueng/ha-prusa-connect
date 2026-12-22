@@ -412,23 +412,23 @@ var gateTargetsCIExempt = map[string]string{
 	"hooks-check": "It runs scripts/check-hooks.sh, which gateScriptsCIExempt already " +
 		"excuses: CI checks out with no hooks, so a job asserting hooks work would be " +
 		"asserting its own setup.",
-	"go-version-check": "The `Backend / Verify generated code` job runs " +
+	"go-version-check": "The `Go / Generated files and contracts` job runs " +
 		"scripts/check-go-version.sh --refresh, which is this target's script plus the half " +
 		"that needs the network. Offline the target answers from scripts/go-releases.tsv; " +
 		"the job asks go.dev, so a release that appeared since the last commit still fails it.",
 	"vuln-check": "It needs the vulnerability database over the network. CI runs " +
-		"golang/govulncheck-action in the `Backend / Security scan` job, which is the same " +
+		"golang/govulncheck-action in the `Go / Lint and composition` job, which is the same " +
 		"question asked through the runner's own cache.",
-	"docker-check": "It builds the image and drives a compose stack. The `Docker` job runs " +
-		"the same three scripts as separate steps against one build, so the image is built " +
-		"once for the job rather than once for this target.",
+	"docker-check": "It builds the image and drives a compose stack. The `Container image and " +
+		"Home Assistant app` job runs the same three scripts as separate steps against one build, " +
+		"so a red one does not hide the next.",
 	"mockup-check": "It builds one image, starts four servers from it, and stops and starts " +
 		"them again to prove a connection comes back. The whole run takes minutes of a " +
 		"runner's time and proves what the Fractal module's own tests already prove message " +
 		"by message. A developer runs it after changing the module or the mockup.",
 	"client-ui-check": "It runs the four component library gates one after the other for a " +
 		"developer. CI runs each of the four as its own target, client-ui-lint, " +
-		"client-ui-svelte-check, client-ui-test and client-ui-storybook, in three jobs side by " +
+		"client-ui-svelte-check, client-ui-test and client-ui-storybook, in two jobs side by " +
 		"side, because one after the other they took seven minutes of a two-core runner.",
 }
 

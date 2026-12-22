@@ -47,10 +47,11 @@ sequenceDiagram
   PP-->>DE: the push, or the output of the first gate that failed
   DE->>CI: pull request against main
   CI->>CI: the text gates again, generated files, compatibility
-  CI->>CI: unit shards, builds, container image, frontend, documentation
+  CI->>CI: unit shards, builds, web app, documentation, extensions
   CI-->>DE: every job green
   DE->>MA: merge with rebase
-  MA->>CI: the push to main starts every job and the race detector
+  MA->>CI: the push to main starts the same jobs over the merge
+  CI->>CI: every night, every job and the race detector
 ```
 
 1. `.githooks/commit-msg` runs when the message is written. It calls
@@ -72,28 +73,25 @@ sequenceDiagram
    order is `scripts/check-hooks.sh`, `make changelog-check`, `make commit-style-check`, `make style-check`,
    `make makefile-check`, `make go-version-check` and `make lint`.
 5. `.github/workflows/ci.yml` starts on every pull request, whatever its base,
-   and on a push to `main`. On a pull request,
-   `CI / What the change touches` sorts the changed paths into areas, and a
-   job skips when the change leaves all of its areas alone. The section on
-   what runs only in CI lists the areas. CI repeats every gate of step 4 except the hook gate, so a
-   clone that never installed the hooks meets them there.
-   `Repository / Commit, text and workflow gates` runs the changelog, commit
-   style, writing style, Makefile and document number gates, actionlint and
-   the architecture tests, on every change. `Backend / Error codes` runs the
-   error code gates.
-   The Go version gate runs in `Backend / Verify generated code`, the
-   documentation gates in `Documentation (Starlight)`, and the linter in
-   `Backend / Lint`. The web gates run in five jobs whose names start with
-   `Web /`. Inside a job, a failed gate does not stop the gates after it.
+   and on a push to `main`. Its first job, `What changed`, sorts the changed
+   paths into areas, and a job runs only when one of its areas changed. The
+   section on what runs only in CI lists the areas. CI repeats every gate of
+   step 4 except the hook gate, so a clone that never installed the hooks meets
+   them there. `Repository gates` runs on every change. It holds the changelog,
+   commit style, writing style, secret and Makefile gates, actionlint, the
+   extension version gate and the architecture tests. The linter runs in
+   `Go / Lint and composition`, and the Go version, error code and generated
+   file gates in `Go / Generated files and contracts`. The documentation gates
+   run in `Documentation`. Inside a job, a failed gate does not stop the gates
+   after it.
    `CI OK` waits for every other job and runs even on a cancelled run. It
-   fails when the run was cancelled, when a job failed or was cancelled, and
-   when a job skipped where neither the event nor the areas explain it.
-6. The push that a merge makes on `main` starts every job, whatever the
-   change touched. It also
-   starts the `Backend / Race` jobs, which run each unit shard under the race
-   detector with `make test-shard SHARD=<name> RACE=1`. One more job runs the
-   sdk module and the modules under `packages/` under the detector. They run
-   every night at 03:00 UTC as well.
+   fails when the run was cancelled and when a job failed or was cancelled. A
+   merge into `main` needs it green.
+6. The push that a merge makes on `main` starts the same jobs over the merge.
+   Every night `.github/workflows/nightly.yml` runs every job, whatever changed.
+   It also runs each unit shard under the race detector, the tests of the
+   minimal and printer builds, and the linter over the Windows files. A person
+   can start it for any branch from the Actions page.
 
 `make install-hooks` sets `core.hooksPath` to `.githooks`. An install in
 `frontend/` runs husky, which sets `core.hooksPath` to a folder named `_` that
@@ -247,21 +245,22 @@ These differences stay after a full local run:
   machine: `go run ./cmd/wizard-smoke -binary <file>`
 - a runner executes the whole suite on few cores, so a test that depends on
   timing can fail there only
-- no shard of a pull request runs under the race detector. The
-  `Backend / Race` jobs run after the merge and at night
+- no shard of a pull request runs under the race detector. The `Race` jobs of
+  `nightly.yml` run them every night
+- the tests of the minimal and printer builds run at night too. A pull request
+  compiles both builds in `Go / Every shipping binary` and runs none of their
+  tests. `make test-minimal` and `make test-printer` run them here
 - CI runs `scripts/check-go-version.sh --refresh`, which asks go.dev for new
   releases. The vulnerability database of `govulncheck` also changes without a
   commit. Each can fail CI while the tree is the same
-- the Extensions job of `.github/workflows/ci.yml` runs the gates of
-  the extensions under `extensions/`. On a pull request it checks an extension
-  only when the change touches it or a path its gate builds, such as
-  `internal/`, `cmd/`, `go.mod` and `packages/`. `make ci-local` does not run
-  it. Run
-  `make -C extensions check` yourself after a change to the core, `sdk/` or
-  `packages/`
-- the `Home Assistant app` job of `.github/workflows/ci.yml` packages the
-  amd64 app and starts it the way the Supervisor does. It runs when the change
-  touches `go` or `web`
+- the `Extension / <name>` jobs run the gates of the extensions under
+  `extensions/`, one job each. An extension's job starts when the change touches
+  its folder or a path it builds from, such as `sdk/`, `packages/` or the module
+  host under `internal/`. `make ci-local` does not run it. Run
+  `make -C extensions check EXT=<name>` yourself after such a change
+- the `Container image and Home Assistant app` job builds the image, starts it,
+  and starts the packaged amd64 app the way the Supervisor does. It runs when
+  the change touches the `Dockerfile`, `deploy/`, `sdk/` or a dependency
 - the secret scan reads the files of the tree and, in CI, every commit the
   pull request or push added, with its message. A credential committed and
   then deleted is still public in the history. `make secrets-check
@@ -271,21 +270,22 @@ These differences stay after a full local run:
   address. It runs from the base branch, so a pull request cannot change it
 - `.github/workflows/dependency-review.yml` refuses a pull request that adds
   a dependency with a known vulnerability of high or critical severity
-- on a pull request, a job runs only when the change touches one of its
-  areas. `scripts/ci-areas.sh` sorts each path into `go`, `web`, `docs`,
-  `changes`, `removed` or `sign_in`, and a path no rule names runs
-  everything. `bash scripts/ci-areas.sh origin/main HEAD` prints the areas
-  of your branch, and its standard error names the areas of each path.
-  A push to `main`, the
-  nightly run and a run a person starts run every job.
+- a job runs only when the change touches one of its areas.
+  `scripts/ci-areas.sh` sorts each path into `go`, `web`, `docs`, `changes`,
+  `removed`, `image`, `modules` or `sign_in`, and names the extensions the
+  change reaches. A path no rule names runs everything.
+  `bash scripts/ci-areas.sh origin/main HEAD` prints the areas of your branch,
+  and its standard error names the areas of each path.
   `make ci-local` reads no areas and runs every lane.
   `make ci-local CI_LOCAL_ARGS=--changed` reads the areas of the branch
   against `origin/main`, uncommitted and untracked files included, and runs
   only the lanes whose job a pull request would start
-- `Web / Sign-in at <provider>` runs on a pull request only when the change
-  touches a path that reaches the sign-in, the `sign_in` area. The nightly
-  run runs it too, at all three providers. `make oidc-providers-check` runs
-  one provider on your machine, and `OIDC_PROVIDERS=all` runs the three
+- the `Modules /` jobs test the modules under `packages/`, the event sinks
+  against real brokers, the client packages from a registry and the examples.
+  The `Sign-in at <provider>` jobs sign in at a real provider.
+  `make oidc-providers-check` runs one provider here, and `OIDC_PROVIDERS=all`
+  runs the three. A pull request starts these jobs for the `modules` and
+  `sign_in` areas, and the nightly run starts them always
 - the tests that open the real mDNS socket run only where `PCL_NETWORK_TESTS`
   is 1. CI sets it, and `scripts/ci-local.sh` sets it on Linux. Elsewhere they
   skip. To run them yourself, use `PCL_NETWORK_TESTS=1 go test ./internal/discovery/`
@@ -296,6 +296,8 @@ These differences stay after a full local run:
 |---|---|
 | `make test-unit` | `go test -short ./...`, then the packages whose tests need a tag, then the `sdk/` module. `make test` is the same |
 | `make test-shard SHARD=app PART=1/3` | one shard as CI runs it: `app`, `demo`, `httpapi`, `authz`, `internal` or `rest`. `BUILD=minimal` for the minimal build |
+| `make test-shards SHARDS="app:1/2 demo"` | several shards one after the other, as a CI job runs them |
+| `make test-packages` | the tests of every Go module under `packages/` |
 | `make test-race` | the unit suite under the race detector, here with a C compiler and otherwise through `make test-race-linux` |
 | `make test-race-linux PACKAGES=./internal/app/ TAGS=""` | one package under the race detector in the `race` service of `docker-compose.local.yml`, with the Postgres fixture |
 | `make test-engines` | the authorization, database and start-up tests against SQLite and a real Postgres, with a missing engine as a failure |

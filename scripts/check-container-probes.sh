@@ -2,8 +2,8 @@
 # check-container-probes.sh
 #
 # Runs a built image the way a deployment runs it and asks it every question a
-# deployment asks. Used by `make docker-check` and by the "Docker / Hardened
-# image" CI job.
+# deployment asks. Used by `make docker-check` and by the
+# container image job of CI.
 #
 # internal/arch/container_test.go reads docker/server/Dockerfile,
 # docker/server/server.yml and compose/compose.go, and refuses a disagreement

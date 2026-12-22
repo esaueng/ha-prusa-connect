@@ -9,39 +9,23 @@ import (
 	"testing"
 )
 
-// No job skips because a change looks unrelated to it, unless the paths
-// prove it.
-//
-// The owner set the first bar on 2026-08-27: "We should always run the test
-// right, we don't want to find issues for 'unrelated' things to find out that
-// they were related." On 2026-10-24 he narrowed it for pull requests: run only
-// the checks that make sense for what the change touches, and weaken no gate.
+// No job skips because a change looks unrelated to it, unless the paths prove
+// it.
 //
 // A change filter decides from the paths alone that a change cannot break a
 // suite, and it is silent when it is wrong: a job that never started reports
 // nothing. So ci.yml has one filter, the paths job `changes`, and it answers
-// in areas. Each area holds every file its code reads, which
-// ci_areas_test.go holds to the code. A job skips only on a pull request, and
-// only when it is in pathGatedJobs, so CI OK knows which answer explains the
-// skip.
+// in areas. ci_areas_test.go holds each area to the files the code of its jobs
+// reads, and nightly.yml runs every job whatever changed.
 //
 // Three shapes skip work for the paths, and this gate refuses each one
 // outside that design.
 //
 //  1. a change-detection action, whose output another job reads
 //  2. a job-level `if:` reading another job's outputs, which is how the output
-//     of such an action becomes a skip. Only a job in pathGatedJobs, in
-//     ci.yml, may read the answer of `changes`, and only in a condition that
-//     still runs it on every event that is not a pull request
+//     of such an action becomes a skip. Only a job of ci.yml may, and only the
+//     answer of `changes`. ci_ok_test.go holds the shape of its condition
 //  3. `paths:` or `paths-ignore:` under `on:`, where the workflow does not start
-//
-// One workflow may filter by path: extensions.yml, named in
-// triggerFilterAllowed. The first-party extensions under extensions/ are
-// shipped and versioned apart from the core, and running their gates on every
-// core change would lengthen the pipeline every core pull request waits for.
-// The exception is narrow. Only rule 3 is lifted, only for that file, and only
-// while the file also runs on a schedule, so a core change that breaks an
-// extension through a path the filter does not list is still found.
 //
 // What it does not hold: whether the jobs that do start run the whole suite.
 // taggedtests_test.go holds the build tags, and AUTHZ_REQUIRED_ENGINES holds a
@@ -62,18 +46,6 @@ var changeDetectionActions = []string{
 	"marceloprado/has-changed-path",
 }
 
-// triggerFilterAllowed names the workflows that may put `paths:` under `on:`,
-// each with its reason. Rules 1 and 2 still hold in them.
-//
-//nolint:gochecknoglobals // a closed list, read by one function.
-var triggerFilterAllowed = map[string]string{
-	workflowDir + "/extensions.yml": "the extensions' gates stay out of the core's pipeline",
-}
-
-// everyOtherEventRuns is what the condition of a job in pathGatedJobs must
-// contain, so that only a pull request can skip it for the paths.
-const everyOtherEventRuns = "github.event_name != 'pull_request' ||"
-
 // readsTheAreas is how a condition reads the answer of the paths job.
 const readsTheAreas = "needs." + changesJob + ".outputs."
 
@@ -82,11 +54,6 @@ const readsTheAreas = "needs." + changesJob + ".outputs."
 // table below can prove each rule fires without a workflow file to break.
 func changeFilterViolations(name, body string) (violations []string, lines int) {
 	inTriggers := false
-	inJobs := false
-	job := ""
-	_, filterAllowed := triggerFilterAllowed[name]
-	scheduled := false
-	filtered := ""
 
 	for number, line := range strings.Split(body, "\n") {
 		lines++
@@ -101,17 +68,6 @@ func changeFilterViolations(name, body string) (violations []string, lines int) 
 		// The `on:` block runs from its own key to the next one at column 0.
 		if line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#") {
 			inTriggers = strings.HasPrefix(line, "on:")
-			inJobs = strings.HasPrefix(line, "jobs:")
-		}
-
-		// A job's own key sits at two spaces under `jobs:`.
-		if inJobs && strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") &&
-			strings.HasSuffix(trimmed, ":") {
-			job = strings.TrimSuffix(trimmed, ":")
-		}
-
-		if inTriggers && strings.HasPrefix(trimmed, "schedule:") {
-			scheduled = true
 		}
 
 		for _, action := range changeDetectionActions {
@@ -126,9 +82,7 @@ func changeFilterViolations(name, body string) (violations []string, lines int) 
 		// `if:` is deeper than that, and `if: failure()` on a step is a
 		// different thing entirely.
 		if strings.HasPrefix(line, "    if:") && !strings.HasPrefix(line, "     ") {
-			_, gated := pathGatedJobs[job]
-			if name == ciWorkflow && gated && strings.Contains(trimmed, everyOtherEventRuns) &&
-				strings.Count(trimmed, "needs.") == strings.Count(trimmed, readsTheAreas) {
+			if name == ciWorkflow && strings.Count(trimmed, "needs.") == strings.Count(trimmed, readsTheAreas) {
 				continue
 			}
 
@@ -141,22 +95,10 @@ func changeFilterViolations(name, body string) (violations []string, lines int) 
 		}
 
 		if inTriggers && (strings.HasPrefix(trimmed, "paths:") || strings.HasPrefix(trimmed, "paths-ignore:")) {
-			if filterAllowed {
-				filtered = where
-
-				continue
-			}
-
 			violations = append(violations, fmt.Sprintf(
 				"%s puts %s under on:, so the workflow does not start for a change outside it.",
 				where, strings.TrimSuffix(trimmed, ":")))
 		}
-	}
-
-	if filtered != "" && !scheduled {
-		violations = append(violations, fmt.Sprintf(
-			"%s filters by path with no schedule under on:. The exception for %s holds only while "+
-				"a scheduled run still finds what the filter skips.", filtered, name))
 	}
 
 	return violations, lines
@@ -207,41 +149,24 @@ func TestNoWorkflowSkipsAJobBecauseTheChangeLooksUnrelated(t *testing.T) {
 
 	if len(violations) > 0 {
 		t.Errorf("%d change filter(s) in %s:\n  %s\n\n"+
-			"A job skips for the paths only through the paths job `changes`, only when "+
-			"pathGatedJobs names it, and only on a pull request. ADR-20260923-xcq rule 1 says why.",
+			"A job skips for the paths only in ci.yml, through the paths job `changes`. "+
+			"ADR-20261222-qjs says why.",
 			len(violations), workflowDir, strings.Join(violations, "\n  "))
 	}
 }
 
 // TestTheChangeFilterGateRefusesEachShape proves the three rules fire, and
-// that the exceptions stay as narrow as their comments say. A gate
+// that the exception stays as narrow as its comment says. A gate
 // whose only evidence is a green run over a tree that has none of what it
 // refuses has never been seen to work.
 func TestTheChangeFilterGateRefusesEachShape(t *testing.T) {
 	t.Parallel()
-
-	extensions := workflowDir + "/extensions.yml"
 
 	for name, testCase := range map[string]struct {
 		file    string
 		body    string
 		refused bool
 	}{
-		"paths in the extensions workflow, which also runs on a schedule": {
-			file:    extensions,
-			body:    "on:\n  pull_request:\n    paths:\n      - 'extensions/**'\n  schedule:\n    - cron: '0 3 * * *'\njobs:\n  parts: {}\n",
-			refused: false,
-		},
-		"paths in the extensions workflow with no schedule": {
-			file:    extensions,
-			body:    "on:\n  pull_request:\n    paths:\n      - 'extensions/**'\njobs:\n  parts: {}\n",
-			refused: true,
-		},
-		"a change-detection action in the extensions workflow": {
-			file:    extensions,
-			body:    "on:\n  schedule:\n    - cron: '0 3 * * *'\njobs:\n  changes:\n    steps:\n    - uses: dorny/paths-filter@v4\n",
-			refused: true,
-		},
 		"a change-detection action": {
 			body:    "jobs:\n  changes:\n    steps:\n    - uses: dorny/paths-filter@v4\n",
 			refused: true,
@@ -250,41 +175,28 @@ func TestTheChangeFilterGateRefusesEachShape(t *testing.T) {
 			body:    "jobs:\n  unit:\n    runs-on: ubuntu-latest\n    if: needs.changes.outputs.backend == 'true'\n",
 			refused: true,
 		},
-		"a registered job gated on the paths job, on a pull request only": {
-			file: ciWorkflow,
-			body: "jobs:\n  web-app:\n    needs: [ changes ]\n" +
-				"    if: ${{ !cancelled() && github.event_name != 'schedule' && " +
-				"(github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}\n",
-			refused: false,
-		},
-		"the sign-in gated on the paths job, on a pull request only": {
-			file: ciWorkflow,
-			body: "jobs:\n  web-oidc-providers:\n    needs: [ changes ]\n" +
-				"    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.sign_in == 'true') }}\n",
-			refused: false,
-		},
-		"a registered job gated on the paths job on every event": {
+		"a job of ci.yml gated on the paths job": {
 			file: ciWorkflow,
 			body: "jobs:\n  web-app:\n    needs: [ changes ]\n" +
 				"    if: needs.changes.outputs.web == 'true'\n",
-			refused: true,
+			refused: false,
 		},
-		"a job pathGatedJobs does not name, gated on the paths job": {
-			file: ciWorkflow,
-			body: "jobs:\n  repo-gates:\n    needs: [ changes ]\n" +
-				"    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true') }}\n",
-			refused: true,
-		},
-		"a registered job gated on another job's output": {
+		"a job of ci.yml gated on another job's output": {
 			file: ciWorkflow,
 			body: "jobs:\n  web-app:\n    needs: [ other ]\n" +
-				"    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.other.outputs.web == 'true') }}\n",
+				"    if: needs.other.outputs.web == 'true'\n",
 			refused: true,
 		},
-		"a registered job gated on the paths job in another workflow": {
+		"a job of ci.yml gated on the paths job and another job's output": {
+			file: ciWorkflow,
+			body: "jobs:\n  web-app:\n    needs: [ changes, other ]\n" +
+				"    if: needs.changes.outputs.web == 'true' && needs.other.outputs.web == 'true'\n",
+			refused: true,
+		},
+		"a job gated on the paths job in another workflow": {
 			file: workflowDir + "/nightly.yml",
 			body: "jobs:\n  web-app:\n    needs: [ changes ]\n" +
-				"    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') }}\n",
+				"    if: needs.changes.outputs.web == 'true'\n",
 			refused: true,
 		},
 		"paths under a trigger": {

@@ -1,0 +1,117 @@
+# Everything a pull request does not wait for. Once a night it runs all of
+# ci.yml, whatever changed, and the suites that are too slow for a pull
+# request: the race detector, the builds this repository does not ship, and
+# the linter over the Windows files. ADR-20261222-qjs
+# says what waits for the night and why.
+#
+# Start it from the Actions page before a change that needs all of it, on any
+# branch.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# See ci.yml: every runner is Linux, so the tests that open the real mDNS
+# socket run.
+env:
+  PCL_NETWORK_TESTS: "1"
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  race:
+    name: Race (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: internal/app 1/2
+            shards: app:1/2 demo
+          - name: internal/app 2/2
+            shards: app:2/2 httpapi
+          - name: everything else
+            shards: authz internal rest
+
+    services:
+      # The image and the settings of the `go-test` job in ci.yml.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: authz
+          POSTGRES_PASSWORD: authz
+          POSTGRES_DB: authz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U authz"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up the toolchains
+      uses: ./.github/actions/setup
+      with:
+        go: shared
+
+    - name: Run the shards under the race detector
+      env:
+        AUTHZ_TEST_POSTGRES_DSN: postgres://authz:authz@localhost:5432/authz?sslmode=disable
+        AUTHZ_REQUIRED_ENGINES: sqlite,postgres
+      run: make test-shards SHARDS="${{ matrix.shards }}" RACE=1
+
+  # The app on Home Assistant is the full Linux build, and a pull request
+  # tests that one. `make binary-check` compiles the minimal and the printer
+  # binaries there too, so only their tests wait for the night.
+  other-builds:
+    name: Minimal, printer and Windows builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up the toolchains
+      uses: ./.github/actions/setup
+      with:
+        go: shared
+        node: web
+
+    - name: Test the minimal build
+      run: make test-shards SHARDS="app demo httpapi authz internal rest" BUILD=minimal
+
+    - name: Test the printer build
+      if: ${{ !cancelled() }}
+      run: make test-printer
+
+    # MK4S stands in for the printer's model, as in the binary budget.
+    - name: Build the printer binary with the web app in it
+      if: ${{ !cancelled() }}
+      run: make build-printer PRINTER_MODEL=MK4S
+
+    # Nothing else in CI compiles the _windows.go files.
+    - name: Lint the Windows files
+      if: ${{ !cancelled() }}
+      uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      env:
+        GOOS: windows
+      with:
+        version: v2.14.0
+        args: --timeout=15m
