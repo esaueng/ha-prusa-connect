@@ -14,6 +14,7 @@ import {
 } from './services/cameras';
 import {
   fakeClock,
+  fakeDecodeFrame,
   fakeUpstream,
   hubEvent,
   StubApiError,
@@ -458,6 +459,124 @@ describe('Cameras pictures', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(calls.list).toBe(1);
+  });
+
+  // The commands beside a picture go to the printer the camera watches now.
+  it('shows nothing of the last printer once a camera watches another', async () => {
+    const upstream = fakeUpstream();
+    const { store, rows } = await watched([cameraOf('front', 'printer-1')], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+    });
+    const before = store.of(rows[0]!);
+    before.still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    before.live?.hold();
+    upstream.opened[0]?.onFrame(new Blob(['live at printer-1']));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(before.still.picture).toBeDefined();
+
+    rows[0] = cameraOf('front', 'printer-2');
+    await store.load();
+    const after = store.of(rows[0]);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(after.still.picture).toBeUndefined();
+    expect(after.still.status).toBe('waiting');
+    expect(after.live?.showing).toBe(false);
+    // The view of before is closed before a new one can open.
+    expect(upstream.running).toBe(0);
+
+    after.still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(after.still.status).toBe('shown');
+  });
+
+  it('starts a camera that was away with no picture, and ends its view', async () => {
+    const upstream = fakeUpstream();
+    const { store, rows } = await watched([cameraOf('front', 'printer-1')], {
+      upstreamOf: () => upstream,
+    });
+    const before = store.of(rows[0]!);
+    before.still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    before.live?.hold();
+
+    rows.length = 0;
+    await store.load();
+    expect(upstream.running).toBe(0);
+    rows.push(cameraOf('front', 'printer-1'));
+    await store.load();
+
+    expect(store.of(rows[0]!).still.picture).toBeUndefined();
+  });
+
+  it('keeps the picture and the view of a camera whose printer is the same', async () => {
+    const upstream = fakeUpstream();
+    const { store, rows } = await watched([cameraOf('front', 'printer-1')], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+    });
+    const before = store.of(rows[0]!);
+    before.live?.hold();
+
+    rows[0] = declaring(cameraOf('front', 'printer-1'), 5000);
+    await store.load();
+
+    expect(store.of(rows[0]).still).toBe(before.still);
+    expect(store.of(rows[0]).live).toBe(before.live);
+    expect(upstream.running).toBe(1);
+  });
+
+  it('ends the view of a camera that goes to another kind of stream', async () => {
+    const upstream = fakeUpstream();
+    const { store, rows } = await watched([cameraOf('front', 'printer-1')], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+    });
+    store.of(rows[0]!).live?.hold();
+    expect(upstream.running).toBe(1);
+
+    rows[0] = { ...cameraOf('front', 'printer-1'), stream: false, watch: true };
+    await store.load();
+
+    expect(upstream.running).toBe(0);
+  });
+
+  // Some cameras serve one viewer, and the live view is that one.
+  it('takes a new picture from the live view while one is open', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const upstream = fakeUpstream();
+    const { store, reads } = await watched([camera], {
+      upstreamOf: () => upstream,
+      decodeFrame: fakeDecodeFrame,
+    });
+    const { still, live } = store.of(camera);
+    still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads.front).toBe(1);
+    const release = live?.hold();
+
+    // No frame yet, so there is nothing newer to show.
+    const old = still.picture;
+    await still.refresh();
+    expect(still.picture).toBe(old);
+
+    const frame = new Blob(['live']);
+    await vi.advanceTimersByTimeAsync(100);
+    upstream.opened[0]?.onFrame(frame);
+    await vi.advanceTimersByTimeAsync(0);
+    await still.refresh();
+    expect(still.picture?.blob).toBe(frame);
+
+    // The clock of a pane that has not let go yet asks nothing either.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(reads.front).toBe(1);
+
+    release?.();
+    await vi.advanceTimersByTimeAsync(400);
+    await still.refresh();
+    expect(reads.front).toBe(2);
   });
 
   it('ends every view and read when its page leaves', async () => {

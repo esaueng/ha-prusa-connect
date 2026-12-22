@@ -3,8 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
-import { type Camera, CameraLive, CameraStill, NoFrames } from '../../data';
-import { fakeUpstream } from '../../data/stubs';
+import {
+  type Camera,
+  CameraLive,
+  CameraStill,
+  createCameras,
+  NoFrames,
+} from '../../data';
+import { fakeUpstream, stubUrlBuilder } from '../../data/stubs';
 import { expectNoViolations } from '../../test/axe';
 import { cameraFeed, cameraRow, PICTURE } from './camera.fixtures';
 import CameraPlayer from './camera-player.svelte';
@@ -210,6 +216,48 @@ describe('CameraPlayer live', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(source.reads).toBe(before);
+  });
+
+  // Two cards of one dashboard may show one camera, and it may serve one reader.
+  it('refreshes from the live view another player has open', async () => {
+    const frame = await picture();
+    const upstream = fakeUpstream();
+    let reads = 0;
+    const store = createCameras(
+      {
+        listCameras: () => Promise.resolve({ items: [cameraRow()] }),
+        watchCamera: () => Promise.resolve(''),
+        transport: stubUrlBuilder(undefined, () => {
+          reads += 1;
+
+          return Promise.resolve(new Response(frame));
+        }),
+      },
+      undefined,
+      { upstreamOf: () => upstream },
+    );
+    await store.load();
+    const feed = store.of(store.items[0]!);
+    const card = await draw(feed);
+    const wall = await draw(feed, { variant: 'tile', playable: false });
+    await vi.waitFor(() => {
+      expect(pill(wall.container)).toBe('Just now');
+    });
+    await card.getByRole('button', { name: PLAY }).click();
+    upstream.opened[0]?.onFrame(frame);
+    await vi.waitFor(() => {
+      expect(pill(card.container)).toBe('Live');
+    });
+    const before = reads;
+
+    await wall
+      .getByRole('button', { name: 'Get a new picture from MK4S Left now' })
+      .click();
+
+    await vi.waitFor(() => {
+      expect(feed.still.picture?.blob).toBe(frame);
+    });
+    expect(reads).toBe(before);
   });
 
   it('says it is reconnecting, and keeps the last frame meanwhile', async () => {

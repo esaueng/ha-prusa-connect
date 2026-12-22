@@ -3,6 +3,7 @@ import { CameraLive } from './camera-live.svelte';
 import type { CameraSources } from './camera-sources';
 import { CameraStill } from './camera-still.svelte';
 import {
+  type LiveKind,
   pictureUpstream,
   type Upstream,
   videoUpstream,
@@ -37,9 +38,15 @@ export interface CamerasOptions {
   readonly visibility?: PageVisibility;
   /** Resolves once a picture can be drawn. A test hands in its own. */
   readonly decode?: (url: string) => Promise<void>;
+  /** Decodes one picture of a live view. A test hands in its own. */
+  readonly decodeFrame?: (picture: Blob) => Promise<ImageBitmap>;
   /** Opens a camera's live view. A test hands in its own. */
   readonly upstreamOf?: (camera: Camera) => Upstream | undefined;
 }
+
+/** Whether a camera offers one kind of live view and then the other. */
+const streamsOtherwise = (before: Camera, after: Camera): boolean =>
+  before.stream !== after.stream || before.watch !== after.watch;
 
 const DEFAULT_REFRESH_MS = 2000;
 
@@ -60,6 +67,10 @@ export const DEVICE_REFRESH_FLOOR_MS = 500;
  * page shows them at once. A fleet of four hundred would hold them all.
  */
 const IDLE_PICTURES = 24;
+
+const LIVE_KINDS: readonly LiveKind[] = ['pictures', 'video'];
+
+const liveKey = (name: string, kind: LiveKind): string => `${kind} ${name}`;
 
 /**
  * A shared store, so a class (svelte-5.md). The client comes in through the
@@ -241,6 +252,7 @@ export class Cameras {
       (signal) => readPicture(this.#client, name, Date.now(), signal),
       {
         paceMs: () => this.#paceOf(name),
+        openLive: () => this.#openLiveOf(name),
         onIdle: () => {
           this.#rested(name, still);
         },
@@ -269,24 +281,56 @@ export class Cameras {
     if (!camera.stream && !camera.watch) return undefined;
     // A camera that goes from one kind of stream to the other gets a view of
     // its own for each, and the panes that hold the old one let it go.
-    const key = `${camera.stream ? 'pictures' : 'video'} ${name}`;
+    const key = liveKey(name, camera.stream ? 'pictures' : 'video');
     const held = this.#lives.get(key);
     if (held !== undefined) return held;
 
     const upstream = (this.#options.upstreamOf ?? this.#upstreamOf)(camera);
     if (upstream === undefined) return undefined;
 
-    const { timers, visibility } = this.#options;
+    const { timers, visibility, decodeFrame } = this.#options;
+    const still = this.#stillOf(camera);
     const live = new CameraLive(upstream, {
       paceMs: () => this.#declaredOf(name),
+      // A frame from before the camera changed printers has nowhere to go.
       onLast: (picture, taken) =>
-        this.#stills.get(name)?.keep(picture, taken) ?? Promise.resolve(),
+        this.#stills.get(name) === still
+          ? still.keep(picture, taken)
+          : Promise.resolve(),
+      ...(decodeFrame === undefined ? {} : { decodeFrame }),
       ...(timers === undefined ? {} : { timers }),
       ...(visibility === undefined ? {} : { visibility }),
     });
     this.#lives.set(key, live);
 
     return live;
+  }
+
+  #openLiveOf(name: string): CameraLive | undefined {
+    return LIVE_KINDS.map((kind) => this.#lives.get(liveKey(name, kind))).find(
+      (live) =>
+        live !== undefined && live.phase !== 'idle' && live.phase !== 'failed',
+    );
+  }
+
+  // Lets go of what was held for a camera that is gone or watches another
+  // printer now, so the picture of one printer never stands for the other. A
+  // view whose kind of stream changed ends, so no second one opens beside it.
+  #reconcile(next: readonly Camera[]): void {
+    for (const before of this.#items) {
+      const { name } = before;
+      const after = next.find((row) => row.name === name);
+      const same = after?.device_id === before.device_id;
+      if (same && !streamsOtherwise(before, after)) continue;
+      for (const kind of LIVE_KINDS) {
+        const key = liveKey(name, kind);
+        this.#lives.get(key)?.end();
+        this.#lives.delete(key);
+      }
+      if (same) continue;
+      this.#stills.get(name)?.forget();
+      this.#stills.delete(name);
+    }
   }
 
   // A camera that offers both is read as pictures, which every browser draws.
@@ -323,11 +367,9 @@ export class Cameras {
     try {
       const page = await readCameras(this.#client, this.#deviceId);
       if (resets !== this.#resets) return;
-      this.#items = page.items ?? [];
-      // A camera added again under a name starts with no picture.
-      for (const [name, still] of this.#stills) {
-        if (this.#rowOf(name) === undefined) still.forget();
-      }
+      const items = page.items ?? [];
+      this.#reconcile(items);
+      this.#items = items;
       this.#loaded = true;
       this.#error = undefined;
     } catch (thrown) {
