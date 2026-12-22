@@ -348,6 +348,34 @@ describe('FileDetailScreen', () => {
     await expect.poll(() => container.querySelector('img')).not.toBeNull();
   });
 
+  // A model carries no slicer settings, and a module can still read it.
+  it('lists what a module said of the file, with no word of settings', async () => {
+    await render(FileDetailScreen, {
+      props: props({
+        description: {
+          details: undefined,
+          thumbnailUrl: undefined,
+          facts: [
+            { key: 'size', label: 'Size', value: '20 x 20 x 20 mm' },
+            { key: 'size', label: 'Triangles', value: '12' },
+          ],
+        },
+      }),
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'About this file' }))
+      .toBeVisible();
+    await expect.element(page.getByText('20 x 20 x 20 mm')).toBeVisible();
+    await expect.element(page.getByText('Triangles')).toBeVisible();
+    await expect
+      .element(page.getByText('Nothing inside to read'))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole('heading', { name: 'Slicer settings' }))
+      .not.toBeInTheDocument();
+  });
+
   // A file the server opened and found nothing in.
   it('says so when the file carries nothing', async () => {
     await render(FileDetailScreen, {

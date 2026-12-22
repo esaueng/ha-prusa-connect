@@ -5,6 +5,7 @@ import {
   contentUrlOf,
   createStorageFolder,
   deleteStorageEntry,
+  type FileFact,
   moveStorageEntry,
   type PrintDetails,
   readStorageEntry,
@@ -58,10 +59,12 @@ export interface MoveResult {
  * `details` is what the slicer said, absent for a file that said nothing.
  * `thumbnailUrl` is the address of the picture inside the file, absent for a
  * file that carries none, so a row shows its glyph rather than a broken image.
+ * `facts` is what a module that reads the file type listed, in its order.
  */
 export interface FileDescription {
   readonly details: PrintDetails | undefined;
   readonly thumbnailUrl: string | undefined;
+  readonly facts?: readonly FileFact[] | undefined;
 }
 
 /**
@@ -256,6 +259,7 @@ export class Storage {
           file.print?.thumbnail_width === undefined
             ? undefined
             : thumbnailUrlOf(this.#client, storage, path),
+        facts: file.analysis?.facts,
       });
     } catch {
       if (signal?.aborted !== true && resets === this.#resets) {

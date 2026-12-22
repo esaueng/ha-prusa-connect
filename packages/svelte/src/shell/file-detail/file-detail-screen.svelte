@@ -228,6 +228,16 @@
         ).filter((row) => row.value !== ''),
   );
 
+  // What a module that reads this file type listed. Two facts may share a key,
+  // so the place in the list tells them apart.
+  const listed: KeyValueRow[] = $derived(
+    (description?.facts ?? []).map((fact, index) => ({
+      id: `fact-${String(index)}`,
+      label: fact.label,
+      value: fact.value,
+    })),
+  );
+
   const canPrint = $derived(
     printable && acts?.print !== undefined && acts.sending !== true,
   );
@@ -410,34 +420,53 @@
 
 {#snippet coreContents()}
   <Card data-settings-panel>
-    <CardContent>
-      <section class="flex flex-col gap-4">
-        <h2 class="flex items-center gap-2 text-sm font-medium">
-          <FileCode2Icon
-            aria-hidden="true"
-            class="size-4 text-muted-foreground"
-          />
-          {t('fileDetail.contents.heading')}
-        </h2>
-        {#if description === undefined}
-          <!-- The server opens the file to answer, which outlasts the listing. -->
+    <CardContent class="flex flex-col gap-6">
+      {#if description === undefined}
+        <!-- The server opens the file to answer, which outlasts the listing. -->
+        <section class="flex flex-col gap-4">
+          {@render contentsHeading(printable)}
           <Skeleton class="h-20 w-full" />
-        {:else if slicer.length === 0}
+        </section>
+      {:else if slicer.length === 0 && listed.length === 0}
+        <section class="flex flex-col gap-4">
+          {@render contentsHeading(printable)}
           <EmptyState
             icon={FileQuestionIcon}
             heading={t('fileDetail.contents.none.heading')}
             headingLevel="h3"
             description={t('fileDetail.contents.none.detail')}
           />
-        {:else}
-          <KeyValueList rows={slicer} />
-          {#if details !== undefined}
-            <FileToolNeeds {details} />
-          {/if}
+        </section>
+      {:else}
+        {#if listed.length > 0}
+          <section class="flex flex-col gap-4">
+            {@render contentsHeading(false)}
+            <KeyValueList rows={listed} />
+          </section>
         {/if}
-      </section>
+        {#if slicer.length > 0}
+          <section class="flex flex-col gap-4">
+            {@render contentsHeading(true)}
+            <KeyValueList rows={slicer} />
+            {#if details !== undefined}
+              <FileToolNeeds {details} />
+            {/if}
+          </section>
+        {/if}
+      {/if}
     </CardContent>
   </Card>
+{/snippet}
+
+<!-- Settings a slicer wrote, or what the file holds of itself. -->
+{#snippet contentsHeading(sliced: boolean)}
+  {@const Mark = sliced ? FileCode2Icon : Glyph}
+  <h2 class="flex items-center gap-2 text-sm font-medium">
+    <Mark aria-hidden="true" class="size-4 text-muted-foreground" />
+    {sliced
+      ? t('fileDetail.contents.heading')
+      : t('fileDetail.contents.facts.heading')}
+  </h2>
 {/snippet}
 
 {#snippet media()}

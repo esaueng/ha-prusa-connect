@@ -101,6 +101,23 @@ const stubClient = (
         });
       }
 
+      if (path.endsWith('.stl')) {
+        return Promise.resolve({
+          folder: false,
+          modified: '2026-09-22T00:00:00Z',
+          name: path,
+          path,
+          size: 84,
+          analysis: {
+            provider: 'com.github.aux.acme.reader',
+            facts: [
+              { key: 'size', label: 'Size', value: '20 x 20 x 20 mm' },
+              { key: 'triangles', label: 'Triangles', value: '12' },
+            ],
+          },
+        });
+      }
+
       return Promise.resolve({
         folder: false,
         modified: '2026-09-22T00:00:00Z',
@@ -676,6 +693,20 @@ describe('Storage', () => {
     // rerenders does not ask the server to open every file again.
     await store.describe('local', 'models/cube.bgcode');
     expect(calls.stated).toHaveLength(1);
+  });
+
+  it('keeps what a module listed about the file, in its order', async () => {
+    const { client } = stubClient([storageOf('local')], { 'local:': [] });
+    const store = createStorage(client);
+
+    await store.describe('local', 'cube.stl');
+
+    const described = store.describedFile('local', 'cube.stl');
+    expect(described?.details).toBeUndefined();
+    expect(described?.facts?.map((fact) => fact.label)).toEqual([
+      'Size',
+      'Triangles',
+    ]);
   });
 
   it('offers no picture for a file that carries none', async () => {
