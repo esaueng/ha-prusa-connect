@@ -1245,6 +1245,12 @@ body {
   /* A dialog stays 1rem clear of each edge of the viewport. */
   --container-dialog: calc(100% - 2rem);
   --spacing-dialog-height: calc(100dvh - 2rem);
+  /* A 16:9 picture with a 20rem column beside it: as wide as the viewport
+     lets it be before the picture is higher than the viewport. */
+  --container-dialog-picture: min(
+    100% - 2rem,
+    (100dvh - 2rem) * 16 / 9 + 20rem
+  );
   /* Title, a body that is the one row to shrink, footer. */
   --grid-template-rows-dialog: auto minmax(0, 1fr) auto;
   /* An alert dialog's header: the title over the description, with the media

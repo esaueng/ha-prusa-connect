@@ -45,4 +45,10 @@
   args={{ value: null }}
 />
 
+<Story name="On A Picture" asChild>
+  <div class="w-64 bg-black p-4">
+    <Progress value={42} size="sm" surface="picture" aria-label="In motion" />
+  </div>
+</Story>
+
 <Story name="Small" args={{ size: 'sm' }} />

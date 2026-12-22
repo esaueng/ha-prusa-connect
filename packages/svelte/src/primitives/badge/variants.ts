@@ -37,6 +37,8 @@ export const variants: Record<BadgeVariant, string> = {
   info: 'border-info bg-info text-info-foreground',
   destructive:
     'border-destructive bg-destructive text-destructive-foreground [a&]:hover:bg-destructive-hovered',
+  // On a photograph: white on 70% black is 9:1 over the brightest picture.
+  overlay: 'border-white/20 bg-black/70 text-white',
   stateActive:
     'border-state-active border-l-4 border-l-state-active-edge bg-state-active text-state-active-text',
   stateBusy:

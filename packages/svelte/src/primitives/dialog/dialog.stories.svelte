@@ -71,6 +71,19 @@
   </Dialog>
 </Story>
 
+<!-- The largest size holds a picture against the panel's edges. -->
+<Story name="Picture" asChild>
+  <Dialog open>
+    <DialogContent size="picture">
+      <div class="aspect-video w-full bg-black"></div>
+      <div class="flex flex-col gap-2 p-5">
+        <DialogTitle>MK4S Left</DialogTitle>
+        <DialogDescription>The camera on this printer.</DialogDescription>
+      </div>
+    </DialogContent>
+  </Dialog>
+</Story>
+
 <Story
   name="Opens By Keyboard And Returns Focus On Escape"
   tags={['!dev', '!autodocs']}

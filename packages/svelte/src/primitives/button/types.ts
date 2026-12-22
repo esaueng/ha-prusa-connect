@@ -2,17 +2,21 @@ import type { Snippet } from 'svelte';
 import type { ClassValue, HTMLButtonAttributes } from 'svelte/elements';
 
 /**
- * The five looks. `default` is the brand fill, `secondary` the quiet fill,
+ * The six looks. `default` is the brand fill, `secondary` the quiet fill,
  * `ghost` a button with no edge at rest, and `destructive` an outline that
  * fills only when it is touched. `link` is text with no box that underlines on
- * hover, and it inherits the surrounding font size.
+ * hover, and it inherits the surrounding font size. `overlay` sits on a
+ * picture and is dark in both themes.
  */
 export type ButtonVariant =
-  'default' | 'secondary' | 'ghost' | 'destructive' | 'link';
+  'default' | 'secondary' | 'ghost' | 'destructive' | 'link' | 'overlay';
 
-/** Text sizes. Compact gives more room than the small size. */
+/**
+ * Text sizes. Compact gives more room than the small size. `cover` fills the
+ * box the button stands in, such as a picture that is pressed.
+ */
 export type ButtonTextSize =
-  'sm' | 'control' | 'compact' | 'md' | 'field' | 'lg';
+  'sm' | 'control' | 'compact' | 'md' | 'field' | 'lg' | 'cover';
 
 /** The corner. `full` is a round button, such as an avatar that is pressed. */
 export type ButtonRadius = 'sm' | 'full';

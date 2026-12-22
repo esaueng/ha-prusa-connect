@@ -2,7 +2,8 @@ import type { Snippet } from 'svelte';
 import type { ClassValue, HTMLAttributes } from 'svelte/elements';
 
 /**
- * The looks a badge takes. The first seven are the general ones. The
+ * The looks a badge takes. The first seven are the general ones, and
+ * `overlay` sits on a picture, dark in both themes. The
  * `state*` names are printer state, and a caller picks one from the printer's
  * own state rather than from the colour it wants.
  */
@@ -14,6 +15,7 @@ export type BadgeVariant =
   | 'warning'
   | 'info'
   | 'destructive'
+  | 'overlay'
   | 'stateActive'
   | 'stateBusy'
   | 'stateMoving'

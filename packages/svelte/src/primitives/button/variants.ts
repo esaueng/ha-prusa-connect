@@ -46,6 +46,11 @@ export const variants: Record<ButtonVariant, string> = {
     'border border-transparent bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground active:bg-secondary active:text-secondary-foreground disabled:text-disabled-foreground aria-disabled:text-disabled-foreground',
   destructive:
     'border border-destructive bg-transparent text-destructive-text hover:bg-destructive hover:text-destructive-foreground active:bg-destructive-hovered active:text-destructive-foreground disabled:border-transparent aria-disabled:border-transparent disabled:bg-disabled aria-disabled:bg-disabled disabled:text-disabled-foreground aria-disabled:text-disabled-foreground',
+  // On a photograph, so it takes no colour of the theme: white on 60% black is
+  // 6:1 over the brightest picture. The ring keeps to the button's own edge,
+  // because an offset would draw the page's background over the picture.
+  overlay:
+    'border border-white/20 bg-black/60 text-white hover:border-white/60 hover:bg-black active:border-white active:bg-black/80 focus-visible:ring-white focus-visible:ring-offset-0 disabled:opacity-50 aria-disabled:opacity-50',
   link: 'text-link underline-offset-4 hover:underline disabled:text-disabled-foreground aria-disabled:text-disabled-foreground',
 };
 
@@ -63,6 +68,7 @@ export const sizes: Record<ButtonTextSize | ButtonIconSize, string> = {
   md: 'text-sm h-button-medium px-section-inline',
   field: 'text-sm h-input-height px-section-inline',
   lg: 'text-base h-button-large px-button-large-text-inline [&>svg:first-child]:-ms-button-icon-inset',
+  cover: 'text-sm size-full',
   'icon-sm': 'text-sm size-control-height',
   'icon-md': 'size-9 text-sm',
   'icon-lg': 'text-sm size-input-height',

@@ -24,6 +24,7 @@ const GENERAL: BadgeVariant[] = [
   'warning',
   'info',
   'destructive',
+  'overlay',
 ];
 
 const STATES: BadgeVariant[] = [

@@ -20,7 +20,7 @@
   import { Progress as ProgressPrimitive } from 'bits-ui';
 
   import type { ProgressProps } from './types';
-  import { sizes, tones, UNKNOWN } from './variants';
+  import { sizes, surfaces, tones, UNKNOWN } from './variants';
 
   let {
     ref = $bindable(null),
@@ -29,6 +29,7 @@
     max = 100,
     tone = 'primary',
     size = 'md',
+    surface = 'page',
     ...rest
   }: ProgressProps = $props();
 
@@ -44,7 +45,8 @@
   value={value ?? null}
   {max}
   class={[
-    'relative w-full overflow-hidden rounded-sm bg-border',
+    'relative w-full overflow-hidden rounded-sm',
+    surfaces[surface],
     sizes[size],
     className,
   ]}

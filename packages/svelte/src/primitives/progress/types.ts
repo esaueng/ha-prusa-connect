@@ -12,7 +12,11 @@ export type ProgressTone =
 /** The track's height. `sm` is the hairline bar of a printer's card or row. */
 export type ProgressSize = 'sm' | 'md';
 
+/** What the track is drawn on. `picture` is a dark scrim, in both themes. */
+export type ProgressSurface = 'page' | 'picture';
+
 export type ProgressProps = ProgressPrimitive.RootProps & {
   tone?: ProgressTone;
   size?: ProgressSize;
+  surface?: ProgressSurface;
 };
