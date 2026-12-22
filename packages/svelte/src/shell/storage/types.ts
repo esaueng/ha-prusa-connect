@@ -1,6 +1,6 @@
 import type { Snippet } from 'svelte';
 
-import type { PrinterStorages, Storage } from '../../data';
+import type { PrinterStorages, RunningTransferRow, Storage } from '../../data';
 import type { Device, PrintAction, StateTransition } from '../../domain';
 import type { ListingStore } from '../../primitives';
 
@@ -121,6 +121,11 @@ export interface StorageScreenProps {
    * printers again, and one with no USB drive is offered with that reason.
    */
   printerStorages?: Pick<PrinterStorages, 'check' | 'noStorage'> | undefined;
+  /**
+   * Every transfer the server is running, newest first. The print dialog
+   * shows a printer the file is on its way to with how far it got.
+   */
+  transfers?: readonly RunningTransferRow[] | undefined;
   /** Sends one file to one printer. */
   onPrint?: PrintAction | undefined;
   /** Called with the printers' ids once every one of them has taken the file. */

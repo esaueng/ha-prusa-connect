@@ -83,6 +83,7 @@
     transitions,
     locked,
     printerStorages,
+    transfers,
     onPrint,
     onPrinted,
   }: StorageScreenProps = $props();
@@ -623,6 +624,7 @@
     {transitions}
     {locked}
     {noStorage}
+    {transfers}
     {onPrint}
     {onPrinted}
   />
