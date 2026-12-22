@@ -174,6 +174,27 @@ describe('lastSentBefore', () => {
     ).toBeUndefined();
   });
 
+  // The printer writes the folder's short name too, and nothing says which
+  // folder that is. An older send recorded under the same short name would
+  // otherwise get a print of the file that took its place.
+  it('names no older send when a newer one may have taken its place', () => {
+    const old = { ...x, path: 'usb/SUMMER~1/BRACKE~1.GCO' };
+    const newer = { ...y, path: 'usb/Summer prints/Bracket final.gcode' };
+    const path = '/usb/SUMMER~1/BRACKE~1.GCO';
+    const shown = 'Bracket final.gcode';
+
+    expect(lastSentBefore([old], path, START, shown)?.transferId).toBe('x');
+    expect(lastSentBefore([old, newer], path, START, shown)).toBeUndefined();
+    // A send to a folder the short name does not fit changes nothing.
+    const elsewhere = {
+      ...newer,
+      path: 'usb/Winter prints/Bracket final.gcode',
+    };
+    expect(
+      lastSentBefore([old, elsewhere], path, START, shown)?.transferId,
+    ).toBe('x');
+  });
+
   it('answers nothing for another path or with no send before the print', () => {
     expect(lastSentBefore([x], '/usb/other.bgcode', START)).toBeUndefined();
     expect(lastSentBefore([late], PATH, START)).toBeUndefined();

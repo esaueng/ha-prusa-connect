@@ -73,6 +73,8 @@ export interface FileDetailScreenProps {
   prints?: readonly FilePrint[] | undefined;
   /** True while `prints` is still being read, so an empty list is not final. */
   printsLoading?: boolean | undefined;
+  /** Why `prints` could not be read, shown in their tab in place of an empty list. */
+  printsFault?: unknown;
   /**
    * What the file turned out to hold, once the server has opened it. Undefined
    * while that read is on its way, which is what separates "not asked yet"

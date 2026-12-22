@@ -2,7 +2,7 @@ import type { TransferRow } from '@prusa/connect-ui/data';
 import type { JobRecord, JobsPrinter } from '@prusa/connect-ui/shell';
 import { describe, expect, it } from 'vitest';
 
-import { filePrints, isGcode, printersThatRan } from './file-prints';
+import { filePrints, isGcode, printersThatRan, printsKey } from './file-prints';
 
 const file = { storage: 'local', path: 'Sliced/bracket.gcode' };
 
@@ -53,18 +53,35 @@ describe('isGcode', () => {
 });
 
 describe('the prints of a file', () => {
-  it('asks only the printers that ran a file of its name', () => {
+  it('asks every printer that ran anything', () => {
     const printers = [
       printer('a', [job('1')]),
-      printer('b', [
-        job('2', { path: '/usb/other.gcode', display_name: 'other.gcode' }),
-      ]),
-      // A FAT drive cuts a long name, and the screen shows the whole one.
-      printer('c', [job('3', { path: '/usb/BRACKE~1.GCO' })]),
-      printer('d', undefined),
+      printer('b', []),
+      printer('c', undefined),
     ];
 
-    expect(printersThatRan(file, printers)).toEqual(['a', 'c']);
+    expect(printersThatRan(printers)).toEqual(['a']);
+  });
+
+  it('reads the transfers again for a new print, not for a new reading', () => {
+    const before = printsKey([printer('a', [job('1')])]);
+
+    expect(printsKey([printer('a', [job('1', { progress: 7 })])])).toBe(before);
+    expect(printsKey([printer('a', [job('2'), job('1')])])).not.toBe(before);
+  });
+
+  // A send may give the file another name on the printer.
+  it('lists a print of the file under another name', () => {
+    const other = { path: '/usb/product.gcode', display_name: 'product.gcode' };
+
+    expect(
+      filePrints(
+        file,
+        [printer('a', [job('1', other)])],
+        () => [sent({ path: 'usb/product.gcode' })],
+        model,
+      ),
+    ).toHaveLength(1);
   });
 
   it('lists the prints this server sent the file for, newest first', () => {
