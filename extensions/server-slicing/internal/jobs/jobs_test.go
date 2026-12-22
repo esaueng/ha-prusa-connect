@@ -1130,11 +1130,18 @@ func TestJobsThatWriteOneFileTakeTurns(t *testing.T) {
 	w.reopen(t)
 
 	// The first write is held after its bytes arrived and before its job knows.
+	// The second is slow to say that its bytes are there.
 	arrived, release := make(chan struct{}), make(chan struct{})
+	there := make(chan time.Time, 1)
 	w.shelf.setHold(func(write int) {
-		if write == 1 {
+		switch write {
+		case 1:
 			close(arrived)
 			<-release
+		case 2:
+			there <- time.Now()
+
+			time.Sleep(50 * time.Millisecond)
 		}
 	})
 
@@ -1165,12 +1172,13 @@ func TestJobsThatWriteOneFileTakeTurns(t *testing.T) {
 
 	let()
 
-	if job := w.wait(t, first); job.ReplacedAt == nil {
-		t.Error("the job that wrote first does not say that its file was replaced")
-	}
-
 	if job := w.wait(t, second); job.State != jobs.Done || job.ReplacedAt != nil {
 		t.Errorf("the job that wrote last ended as %+v", job)
+	}
+
+	// A print that starts once the bytes are there is not one of the first job.
+	if job := w.wait(t, first); job.ReplacedAt == nil || job.ReplacedAt.After(<-there) {
+		t.Errorf("the job that wrote first says that its file was replaced at %v", job.ReplacedAt)
 	}
 }
 
@@ -1232,6 +1240,8 @@ func TestAJobStaysReplacedOnceTheOtherIsForgotten(t *testing.T) {
 }
 
 // The jobs of a version that did not write the mark get it as they are read.
+// Of two that ran at once it is not known which wrote last, so neither may take
+// the prints of the file.
 func TestTheJobsOfAnOlderVersionAreMarked(t *testing.T) {
 	t.Parallel()
 
@@ -1251,23 +1261,46 @@ func TestTheJobsOfAnOlderVersionAreMarked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	older := regexp.MustCompile(`"replaced_at":"[^"]+",?`).ReplaceAll(data, nil)
+	older := regexp.MustCompile(`"replaced_at":"[^"]+",?`).ReplaceAllString(string(data), "")
 	if len(older) == len(data) {
 		t.Fatal("the jobs were kept without the mark")
 	}
 
-	if err = os.WriteFile(path, older, 0o600); err != nil {
-		t.Fatal(err)
+	read := func(kept string) (jobs.Job, jobs.Job) {
+		t.Helper()
+
+		w.manager.Stop()
+
+		if err = os.WriteFile(path, []byte(kept), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		w.reopen(t)
+
+		one, _ := w.manager.Get(first.ID)
+		two, _ := w.manager.Get(last.ID)
+
+		return one, two
 	}
 
-	w.reopen(t)
-
-	if job, _ := w.manager.Get(first.ID); job.ReplacedAt == nil || !job.ReplacedAt.Equal(*last.FinishedAt) {
-		t.Errorf("the job whose file was replaced is read as %+v", job)
+	one, two := read(older)
+	if one.ReplacedAt == nil || !one.ReplacedAt.Equal(*last.StartedAt) {
+		t.Errorf("the job whose file was replaced is read as %+v", one)
 	}
 
-	if job, _ := w.manager.Get(last.ID); job.ReplacedAt != nil {
-		t.Errorf("the job whose file stands is read as %+v", job)
+	if two.ReplacedAt != nil {
+		t.Errorf("the job whose file stands is read as %+v", two)
+	}
+
+	written := func(at *time.Time) string { return `"started_at":"` + at.Format(time.RFC3339Nano) + `"` }
+
+	atOnce := strings.ReplaceAll(older, written(last.StartedAt), written(first.StartedAt))
+	if atOnce == older {
+		t.Fatal("the start of the last job was not found")
+	}
+
+	if one, two = read(atOnce); one.ReplacedAt == nil || two.ReplacedAt == nil {
+		t.Errorf("the jobs that ran at once are read as %+v and %+v", one, two)
 	}
 }
 

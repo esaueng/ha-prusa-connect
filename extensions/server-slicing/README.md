@@ -784,9 +784,9 @@ module records them and never reads them.
 `GET /jobs?file=local:models/part.stl` lists only the jobs that name this file,
 as their source or as a model.
 
-A job whose G-code was written over by another job says when, in
-`replaced_at`. The file at its `result.path` is the other job's from then on.
-Two jobs that write the same file take turns.
+A job whose G-code another job writes over says when that write began, in
+`replaced_at`. From then on the file at its `result.path` may be the other
+job's. Two jobs that write the same file take turns.
 
 The answer is the job, queued. `GET /jobs/{id}` then shows its `progress`,
 from 0 to 100, and its `stage`: `reading`, `preparing`, `starting`, `slicing`,

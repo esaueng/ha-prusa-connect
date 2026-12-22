@@ -4644,7 +4644,7 @@
           },
           "replaced_at": {
             "type": "string",
-            "description": "When another job wrote its G-code over the file of this one. The file at the path of the result is that job's from then on. Absent while the file is this job's.",
+            "description": "When another job began to write its G-code over the file of this one. From then on the file at the path of the result may be that job's. Absent while the file is this job's.",
             "format": "date-time"
           },
           "error": {
