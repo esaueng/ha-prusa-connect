@@ -35,7 +35,8 @@ export const PRINTER_STATE_VARIANT: Record<PrinterState, StatusVariant> = {
   UNKNOWN: 'notReporting',
 };
 
-const number = (
+/** One reading: the live one, else the one in the record. */
+export const readingAt = (
   telemetry: TelemetrySource | undefined,
   device: Device,
   path: string,
@@ -86,7 +87,7 @@ export const jobOf = (
   device: Device,
 ): StatusJob => {
   const progress =
-    number(telemetry, device, JOB_PROGRESS_PATH) ?? device.job?.progress;
+    readingAt(telemetry, device, JOB_PROGRESS_PATH) ?? device.job?.progress;
   const remainingMs = device.job?.time_remaining_ms;
 
   return {
@@ -98,11 +99,11 @@ export const jobOf = (
     ),
     progress: typeof progress === 'number' ? Math.round(progress) : null,
     remainingSeconds:
-      number(telemetry, device, JOB_TIME_REMAINING_PATH) ??
+      readingAt(telemetry, device, JOB_TIME_REMAINING_PATH) ??
       (typeof remainingMs === 'number' && remainingMs > 0
         ? remainingMs / MS_PER_SECOND
         : undefined),
-    elapsedSeconds: number(telemetry, device, JOB_TIME_PRINTING_PATH),
+    elapsedSeconds: readingAt(telemetry, device, JOB_TIME_PRINTING_PATH),
   };
 };
 
