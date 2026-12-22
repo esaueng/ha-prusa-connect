@@ -325,6 +325,24 @@ describe('JobDetailScreen', () => {
     expect(onPrint).not.toHaveBeenCalled();
   });
 
+  it('leads from a running print to its printer, and from an ended one not', async () => {
+    const running = await render(JobDetailScreen, {
+      props: props({
+        device: printer('PRINTING'),
+        source: answered(printing),
+      }),
+    });
+    await expect
+      .element(page.getByRole('link', { name: 'Watch print' }))
+      .toHaveAttribute('href', '/printers/printer-1');
+    await running.unmount();
+
+    await render(JobDetailScreen, {
+      props: props({ device: printer('PRINTING') }),
+    });
+    expect(page.getByRole('link', { name: 'Watch print' }).query()).toBeNull();
+  });
+
   it('offers no Print again on a print that is still running', async () => {
     await render(JobDetailScreen, {
       props: props({

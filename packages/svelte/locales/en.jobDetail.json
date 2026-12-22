@@ -1,5 +1,6 @@
 {
   "jobDetail.action.printAgain": "Print again",
+  "jobDetail.action.watch": "Watch print",
   "jobDetail.failed.detail": "This server does not record why a print failed.",
   "jobDetail.failed.heading": "This print failed",
   "jobDetail.file.heading": "File",

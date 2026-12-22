@@ -26,7 +26,7 @@ export {
   JobsScreen,
   type JobsSource,
 } from './jobs';
-export { FileDetailScreen } from './file-detail';
+export { FileDetailScreen, type FilePrint } from './file-detail';
 export {
   JobDetailScreen,
   type JobDetailScreenProps,
