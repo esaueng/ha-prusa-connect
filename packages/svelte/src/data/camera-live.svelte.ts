@@ -43,6 +43,8 @@ export interface CameraLiveOptions {
   readonly paceMs?: () => number | undefined;
   /** Takes the last frame of a view that ends, so the still under it is that frame. */
   readonly onLast?: (picture: Blob, taken: number) => Promise<void>;
+  /** Called before the view opens, and once it ended or failed. */
+  readonly onTurn?: () => void;
   readonly timers?: Timers;
   readonly visibility?: PageVisibility;
   /** Decodes one picture of a stream, and rejects when it is none. */
@@ -140,6 +142,7 @@ export class CameraLive implements LiveSource {
   readonly #paceMs: () => number | undefined;
   readonly #onLast:
     ((picture: Blob, taken: number) => Promise<void>) | undefined;
+  readonly #onTurn: (() => void) | undefined;
   readonly #timers: Timers;
   readonly #visibility: PageVisibility;
   readonly #decodeFrame: (picture: Blob) => Promise<ImageBitmap>;
@@ -176,6 +179,7 @@ export class CameraLive implements LiveSource {
     this.#upstream = upstream;
     this.#paceMs = options.paceMs ?? (() => undefined);
     this.#onLast = options.onLast;
+    this.#onTurn = options.onTurn;
     this.#timers = options.timers ?? systemTimers;
     this.#visibility = options.visibility ?? documentVisibility;
     this.#decodeFrame =
@@ -189,6 +193,11 @@ export class CameraLive implements LiveSource {
   /** Read-only by design: `hold` and `retry` move it. */
   get phase(): LivePhase {
     return this.#phase;
+  }
+
+  /** Whether the view holds the camera, or is about to again. */
+  get open(): boolean {
+    return this.#phase !== 'idle' && this.#phase !== 'failed';
   }
 
   get fault(): unknown {
@@ -305,6 +314,7 @@ export class CameraLive implements LiveSource {
     this.#tries = 0;
     this.#fault = undefined;
     this.#phase = 'connecting';
+    this.#onTurn?.();
     this.#open();
   }
 
@@ -408,7 +418,9 @@ export class CameraLive implements LiveSource {
     this.#close = undefined;
     this.#view += 1;
     this.#arrival = undefined;
+    const ended = this.open && (next === 'idle' || next === 'failed');
     this.#phase = next;
+    if (ended) this.#onTurn?.();
   }
 
   // The last frame becomes the still, and the element that drew it stays on

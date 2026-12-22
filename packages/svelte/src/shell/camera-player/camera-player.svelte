@@ -158,15 +158,9 @@
     };
   };
 
-  // A live view that runs, here or in another pane, is the only reader of its
-  // camera: some cameras serve one.
-  const polls = $derived(
-    near &&
-      camera.serving &&
-      camera.snapshot &&
-      !playing &&
-      (live === undefined || live.phase === 'idle' || live.phase === 'failed'),
-  );
+  // While another pane plays the camera, the still takes its pictures from
+  // that view, so this one stays current and asks the camera nothing.
+  const polls = $derived(near && camera.serving && camera.snapshot && !playing);
   $effect(() => {
     if (!polls) return undefined;
     const source = still;
