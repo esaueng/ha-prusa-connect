@@ -99,10 +99,17 @@
     },
   });
 
+  // A WebRTC view relays the camera's own codec, which the listing names among
+  // its formats.
   const liveOf = (row: Camera): string => {
-    if (row.stream && row.watch) return t('printerCameras.info.liveBoth');
+    const codec = row.formats?.some((format) => format.startsWith('h265'))
+      ? 'H.265'
+      : 'H.264';
+    if (row.stream && row.watch) {
+      return t('printerCameras.info.liveBoth', { codec });
+    }
     if (row.stream) return t('printerCameras.info.liveMjpeg');
-    if (row.watch) return t('printerCameras.info.liveH264');
+    if (row.watch) return codec;
 
     return t('printerCameras.info.none');
   };

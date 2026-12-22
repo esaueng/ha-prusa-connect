@@ -39,7 +39,7 @@
   } from '@prusa/connect-ui/primitives';
   import {
     type CameraFeed,
-    type CameraPictures,
+    CameraMonitor,
     CommandAnnouncer,
     CommandLog,
     type DropAction,
@@ -72,7 +72,6 @@
     SlotOutlet,
   } from '@prusa/connect-ui/slots';
 
-  import { watchCameras } from '../cameras';
   import { client } from '../client';
   import { browserIsolation } from '../isolation';
   import { jobsOfPrinterHref } from '../routes';
@@ -134,7 +133,9 @@
   );
   // The Firmware card on the Info tab reads it when the card mounts.
   const firmware = $derived(new DeviceFirmware(client, deviceId));
-  const cameras = $derived(new Cameras(client, deviceId));
+  const cameras = $derived(
+    new Cameras(client, deviceId, { floorMs: DEVICE_REFRESH_FLOOR_MS }),
+  );
   // The declared cameras, read by the Cameras tab for each camera's type and
   // controls. After a write the listing is read until it carries every camera
   // this printer declares, and the save does not wait for it: the tab draws a
@@ -299,8 +300,14 @@
   };
   const camerasTab = $derived(cameras.items.length > 0 || mayManageCameras);
 
-  // The store refreshes the still frame on its own clock.
-  $effect(() => watchCameras(cameras, DEVICE_REFRESH_FLOOR_MS));
+  // Nothing of a camera runs on once the page has left its printer.
+  $effect(() => {
+    const store = cameras;
+
+    return () => {
+      store.close();
+    };
+  });
   $effect(() => cameras.follow(fleet));
 
   // The fleet lists the printers that are here now, so a retired printer's
@@ -401,31 +408,19 @@
     };
   });
 
-  // Where a camera's pictures are read from. The addresses carry the
-  // store's tick.
-  const picturesOf = (camera: Camera): CameraPictures => ({
-    still: cameras.stillUrl(camera),
-    live: camera.stream ? cameras.streamUrl(camera.name) : undefined,
+  // One camera as every player on this page draws it, with the module's own
+  // live view when it registered one.
+  const feedOf = (camera: Camera): CameraFeed => ({
+    ...cameras.of(camera),
+    view: viewOf(camera),
   });
-
-  const watch = (
-    camera: string,
-    offer: string,
-    signal: AbortSignal,
-  ): Promise<string> => cameras.watch(camera, offer, signal);
 
   // The Now tab draws the first camera that serves, as the Cameras tab does.
-  const feed = $derived.by((): CameraFeed | undefined => {
-    const first = cameras.serving[0];
-    if (first === undefined) return undefined;
+  const feed = $derived(cameras.serving[0] && feedOf(cameras.serving[0]));
 
-    return {
-      camera: first,
-      pictures: picturesOf(first),
-      watch,
-      view: viewOf(first),
-    };
-  });
+  // The camera open in the large view, by name. Another printer starts shut.
+  let watched = $state<string | undefined>(undefined);
+  const watchable = $derived(cameras.items.map(feedOf));
 
   // Exactly two printers is the one shape with a peer.
   const intake = $derived(storage.writable[0]?.name);
@@ -874,6 +869,20 @@
   actions={headerActions}
 />
 
+<CameraMonitor
+  camera={watched}
+  feeds={watchable}
+  name={printerName}
+  printer={device && {
+    device,
+    telemetry,
+    commands: port,
+    thumbnailFor,
+  }}
+  onSwitch={(camera: string) => (watched = camera)}
+  onClose={() => (watched = undefined)}
+/>
+
 {#snippet status()}
   {#if device}
     <!-- A module's own sections come after the core's. -->
@@ -883,6 +892,9 @@
         {telemetry}
         commands={port}
         camera={feed}
+        onOpenCamera={() => {
+          watched = feed?.camera.name;
+        }}
         issues={ctx.deviceIssues}
         problemHref={printerHref(deviceId, 'history')}
         history={detail}
@@ -994,14 +1006,15 @@
     cameras={cameras.items}
     loaded={cameras.loaded}
     error={cameras.error}
-    {picturesOf}
+    {feedOf}
+    onOpenCamera={(camera: string) => {
+      watched = camera;
+    }}
     settings={cameraSettings}
     printers={cameraPrinters}
     pushUrlOf={(name: string) =>
       new URL(cameras.pushUrl(name), document.baseURI).href}
-    {watch}
     foot={cameraFoot}
-    {viewOf}
   />
 {/snippet}
 

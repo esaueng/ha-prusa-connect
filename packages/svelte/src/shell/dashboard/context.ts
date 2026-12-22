@@ -41,6 +41,11 @@ export interface DashboardNavigation {
    */
   checkLeave(check: LeaveCheck): () => void;
   /**
+   * Opens the large view of a camera, with its printer's print beside it. A
+   * card offers it only when the application gives it.
+   */
+  openCamera?(camera: string): void;
+  /**
    * Opens the page that adds a printer. The screen offers it while the
    * server has no printer, and not at all when the application leaves it out.
    */

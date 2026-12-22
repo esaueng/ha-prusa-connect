@@ -115,6 +115,10 @@ export const personStores = (
   safeMode?: () => boolean,
 ): PersonStores => {
   const fleet = new Fleet(client);
+  const cameras = new Cameras(client);
+  // The stores are the person's for as long as they are signed in, so this
+  // listener goes with the fleet.
+  cameras.follow(fleet);
   const modules = new Modules(client);
   const leftDatabases = new LeftDatabases(client);
   const storage = new Storage(client);
@@ -133,7 +137,7 @@ export const personStores = (
     running,
     sends: new Sends(storage, transfers, running),
     accounts: new Accounts(client),
-    cameras: new Cameras(client),
+    cameras,
     credentials: new Credentials(client),
     appPairing: new AppPairingReview(client),
     dashboards: new Dashboards(client),

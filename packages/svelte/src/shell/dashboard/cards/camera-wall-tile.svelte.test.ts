@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import type { Device, ReadonlyFleet } from '../../../domain';
@@ -54,7 +54,11 @@ describe('CameraWallTile', () => {
       .toBeVisible();
     const names = [
       ...document.querySelectorAll('[data-part="camera-wall"] li'),
-    ].map((item) => item.querySelector('.truncate')?.textContent.trim());
+    ].map((item) =>
+      item
+        .querySelector('[data-part="print-strip"] [title]')
+        ?.textContent.trim(),
+    );
     expect(names).toEqual(['CORE One bench', 'MK3S shelf', 'XL corner']);
     await expect.element(page.getByText('New pictures in 10 s')).toBeVisible();
   });
@@ -108,9 +112,7 @@ describe('CameraWallTile', () => {
     const mk3 = frameOf('MK3S shelf');
     // The pointer may rest where an earlier test pressed a camera's button,
     // and that button's tip would cover the title.
-    await page
-      .getByRole('button', { name: 'Open a larger view of MK3S shelf' })
-      .hover();
+    await page.getByText(/^New pictures in/).hover({ force: true });
 
     await page
       .getByRole('button', { name: 'Get new pictures from every camera now' })
@@ -120,25 +122,98 @@ describe('CameraWallTile', () => {
     await expect.poll(() => frameOf('MK3S shelf')).not.toBe(mk3);
   });
 
-  it('opens a camera larger, with its printer', async () => {
+  it('tells two cameras of one printer apart', async () => {
+    const cameras = heldCameras([printer('core', '')]);
+    const [first] = cameras.items;
     await render(TileStory, {
-      props: { context: contextOf(), tile: CameraWallTile, type: 'cameras' },
+      props: {
+        context: {
+          ...contextOf(),
+          cameras: new CameraFrames({
+            ...cameras,
+            items: [first!, { ...first!, name: 'side-cam' }],
+          }),
+        },
+        tile: CameraWallTile,
+        type: 'cameras',
+      },
+    });
+
+    await expect
+      .element(page.getByText('CORE One bench, core-cam'))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: 'Open a larger view of CORE One bench, side-cam',
+        }),
+      )
+      .toBeInTheDocument();
+  });
+
+  it('opens the large view of the camera that was pressed', async () => {
+    const context = contextOf();
+    const watched: string[] = [];
+    await render(TileStory, {
+      props: {
+        context: {
+          ...context,
+          navigation: {
+            ...context.navigation,
+            openCamera: (camera: string) => {
+              watched.push(camera);
+            },
+          },
+        },
+        tile: CameraWallTile,
+        type: 'cameras',
+      },
     });
 
     await page
       .getByRole('button', { name: 'Open a larger view of CORE One bench' })
       .click();
 
-    const dialog = page.getByRole('dialog', { name: 'CORE One bench' });
-    await expect.element(dialog).toBeVisible();
+    expect(watched).toEqual(['core-cam']);
+  });
+
+  it('writes the print of each printer on its picture', async () => {
+    const { context } = dashboardContextOver(fakeCore().client, [
+      {
+        ...printer('core', 'CORE One bench'),
+        state: { '/state': 'PRINTING' },
+        job: {
+          id: 'job-core',
+          device_job_id: '64',
+          display_name: 'bracket.bgcode',
+          path: 'usb/bracket.bgcode',
+          progress: 64,
+          running: true,
+          state: 'PRINTING',
+          time_remaining_ms: 2_520_000,
+        },
+      },
+    ]);
+    await render(TileStory, {
+      props: {
+        context: {
+          ...context,
+          cameras: new CameraFrames(heldCameras([printer('core', '')])),
+        },
+        tile: CameraWallTile,
+        type: 'cameras',
+      },
+    });
+
+    await expect.element(page.getByText('Printing')).toBeVisible();
+    await expect.element(page.getByText('64%')).toBeVisible();
+    await expect.element(page.getByText('42 min')).toBeVisible();
     await expect
-      .element(dialog.getByRole('img', { name: /CORE One bench/ }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole('link', { name: 'Open the printer' }))
-      .toBeVisible();
-    await expect
-      .element(dialog.getByRole('button', { name: 'New picture' }))
+      .element(
+        page.getByRole('progressbar', {
+          name: 'Print progress on CORE One bench',
+        }),
+      )
       .toBeVisible();
   });
 
@@ -152,10 +227,8 @@ describe('CameraWallTile', () => {
     });
 
     await expect
-      .element(
-        page.getByRole('button', { name: 'Open a larger view of MK3S shelf' }),
-      )
-      .toHaveTextContent('The camera sends no pictures.');
+      .element(page.getByText('This camera is not running.'))
+      .toBeVisible();
     expect(
       page
         .getByRole('button', { name: 'Get a new picture from MK3S shelf now' })
@@ -163,17 +236,17 @@ describe('CameraWallTile', () => {
     ).toHaveLength(0);
   });
 
-  it('covers the whole picture with the button that opens it', async () => {
+  it('opens from a press anywhere on the picture', async () => {
     await render(TileStory, {
       props: { context: contextOf(), tile: CameraWallTile, type: 'cameras' },
     });
-    const opener = page.getByRole('button', {
-      name: 'Open a larger view of CORE One bench',
-    });
-    await expect.element(opener).toBeVisible();
+    await expect
+      .element(page.getByRole('img', { name: /CORE One bench/ }))
+      .toBeVisible();
 
-    const picture = opener.element().parentElement!.getBoundingClientRect();
-    const button = opener.element().getBoundingClientRect();
+    const press = document.querySelector('[data-part="camera-press"]')!;
+    const button = press.getBoundingClientRect();
+    const picture = press.parentElement!.getBoundingClientRect();
     expect(button.height).toBeGreaterThan(picture.height - 2);
     expect(button.width).toBeGreaterThan(picture.width - 2);
   });
@@ -211,7 +284,8 @@ describe('CameraWallTile', () => {
       .toBeVisible();
   });
 
-  it('gives two cards pressed at one moment two different pictures', async () => {
+  // Both cards read one store, so a camera is asked once and both show it.
+  it('shows a new picture on every card of the camera', async () => {
     const context = contextOf();
     await render(TileStory, {
       props: { context, tile: CameraWallTile, type: 'cameras' },
@@ -219,50 +293,25 @@ describe('CameraWallTile', () => {
     await render(TileStory, {
       props: { context, tile: CameraWallTile, type: 'cameras' },
     });
-    const refresh = page.getByRole('button', {
-      name: 'Get a new picture from CORE One bench now',
-    });
     const frames = page.getByRole('img', {
       name: 'The newest picture from CORE One bench',
     });
     await expect.element(frames.nth(1)).toBeVisible();
     const before = frames.nth(0).element().getAttribute('src');
 
-    await refresh.nth(0).click();
-    await refresh.nth(1).click();
+    await page
+      .getByRole('button', {
+        name: 'Get a new picture from CORE One bench now',
+      })
+      .nth(0)
+      .click();
 
     await expect
       .poll(() => frames.nth(1).element().getAttribute('src'))
       .not.toBe(before);
-    expect(frames.nth(0).element().getAttribute('src')).not.toBe(
+    expect(frames.nth(0).element().getAttribute('src')).toBe(
       frames.nth(1).element().getAttribute('src'),
     );
-  });
-
-  it('draws the larger view inside the wall view, where it can be reached', async () => {
-    const kiosk = document.createElement('dialog');
-    kiosk.dataset.part = 'kiosk';
-    document.body.append(kiosk);
-    kiosk.showModal();
-
-    try {
-      await render(TileStory, {
-        target: kiosk,
-        props: { context: contextOf(), tile: CameraWallTile, type: 'cameras' },
-      });
-
-      await page
-        .getByRole('button', { name: 'Open a larger view of CORE One bench' })
-        .click();
-
-      const dialog = page.getByRole('dialog', { name: 'CORE One bench' });
-      await expect.element(dialog).toBeVisible();
-      expect(kiosk.contains(dialog.element())).toBe(true);
-      await dialog.getByRole('button', { name: 'New picture' }).click();
-    } finally {
-      kiosk.close();
-      kiosk.remove();
-    }
   });
 
   it('keeps the place of a key that reached a camera off screen', async () => {
@@ -284,10 +333,6 @@ describe('CameraWallTile', () => {
 
     expect(opener.isConnected).toBe(true);
     expect(document.activeElement).toBe(opener);
-    await userEvent.keyboard('{Enter}');
-    await expect
-      .element(page.getByRole('dialog', { name: 'XL corner' }))
-      .toBeVisible();
   });
 
   it('keeps a picture on screen when its printer changes state', async () => {

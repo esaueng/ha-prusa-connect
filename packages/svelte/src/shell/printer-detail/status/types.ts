@@ -1,7 +1,7 @@
 // What the Status panel is handed, and the reading it draws.
 import type { DeviceDetail, DeviceIssueEntry, Transfers } from '../../../data';
 import type { Device, UploadBlock } from '../../../domain';
-import type { CameraFeed } from '../../printer-cameras';
+import type { CameraFeed } from '../../camera-player';
 import type { SendsIndicatorRow } from '../../sends-indicator';
 import type { SaveToStorageProps } from '../save-to-storage';
 import type { PrinterHistorySource, PrintRow } from '../info/types';
@@ -29,6 +29,8 @@ export interface PrinterStatusPanelProps {
   now?: Date | undefined;
   /** The camera drawn beside a running print, with the live view it can play. */
   camera?: CameraFeed | undefined;
+  /** Opens the large view of that camera. */
+  onOpenCamera?: (() => void) | undefined;
   loading?: boolean | undefined;
   /** The files on their way to this printer. */
   transfers?: PrinterTransferSource | undefined;

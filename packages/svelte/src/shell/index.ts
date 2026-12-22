@@ -27,6 +27,7 @@ export {
   type JobsSource,
 } from './jobs';
 export {
+  type CameraFeed,
   CameraPlayer,
   type CameraPlayerProps,
   type CameraPlayerVariant,
@@ -178,8 +179,6 @@ export {
   PrinterAccessCard,
 } from './printer-access';
 export {
-  type CameraFeed,
-  type CameraPictures,
   type CameraPrinterChoice,
   type CameraSettingsSource,
   PrinterCamerasPanel,

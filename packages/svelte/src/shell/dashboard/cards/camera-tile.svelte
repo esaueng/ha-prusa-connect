@@ -1,13 +1,11 @@
 <!--
-  One camera as the printer's Cameras tab draws it: the newest still frame,
-  refreshed at the pace the camera declares and never faster than the floor
-  the library sets, and the live view a person can play over it.
+  One camera, through the one camera player: the newest still, and the live
+  view a person can play over it. It starts live where this browser last left
+  the camera live.
 
-  The picture is an `img` the browser loads with the page's own cookie, so
-  nothing here fetches an image. A camera that stopped serving says so rather
-  than keeping its last frame, which would read as a picture of now. A list
-  of cameras that could not be read shows why, and never says the camera is
-  gone, because nobody knows that.
+  A camera that is not running says so rather than showing its last picture,
+  which would read as a picture of now. A list of cameras that could not be
+  read shows why, and never says the camera is gone, because nobody knows that.
 -->
 <script lang="ts">
   import { EmptyState, Skeleton, TilePanel } from '../../../primitives';
@@ -19,12 +17,12 @@
   import { describeFault, t } from '../../../i18n';
   import { dashboardContext } from '../context';
   import { cameraSettings } from './config';
-  import CameraPicture from '../../printer-cameras/camera-picture.svelte';
+  import CameraPlayer from '../../camera-player/camera-player.svelte';
   import type { CardProps } from '../../../slots';
 
   let { config, title }: CardProps = $props();
 
-  const { cameras, printers } = dashboardContext();
+  const { cameras, printers, navigation } = dashboardContext();
 
   const settings = $derived(cameraSettings(config));
   const camera = $derived(
@@ -36,9 +34,6 @@
   const fallback = $derived(
     printer?.name ?? camera?.name ?? t('dashboard.camera.title'),
   );
-  const feed = $derived(
-    camera === undefined ? undefined : cameras.feed(camera),
-  );
   const fault = $derived(
     cameras.error === undefined ? undefined : describeFault(cameras.error),
   );
@@ -46,10 +41,6 @@
   onMount(() => {
     cameras.load();
   });
-
-  // The frames tick while this tile is on the page. The timer is outside
-  // the reactive graph, which is what an effect is for (svelte-data.md).
-  $effect(() => cameras.hold());
 </script>
 
 <TilePanel {title} {fallback}>
@@ -83,11 +74,15 @@
       heading={t('dashboard.camera.silent')}
       description={t('dashboard.camera.silentNote')}
     />
-  {:else if feed !== undefined}
-    <CameraPicture
-      {...feed}
+  {:else}
+    <CameraPlayer
+      feed={cameras.feed(camera)}
+      name={fallback}
       alt={t('dashboard.camera.frame', { name: fallback })}
-      class="min-h-0 w-full flex-1 rounded-sm"
+      fit="fill"
+      remember
+      onOpen={navigation.openCamera &&
+        (() => navigation.openCamera?.(camera.name))}
     />
   {/if}
 </TilePanel>

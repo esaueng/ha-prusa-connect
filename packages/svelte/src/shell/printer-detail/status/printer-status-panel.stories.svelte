@@ -1,11 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
-  import { userEvent, within } from 'storybook/test';
-
   import { capabilityFor, LIFECYCLE_VERBS, type Device } from '../../../domain';
   import { fakeDevice } from '../../../test/fakes';
-  import type { Camera } from '../../../data';
-  import type { CameraFeed } from '../../printer-cameras';
+  import { cameraFeed } from '../../camera-player/camera.fixtures';
   import type { PrinterHistorySource, PrintRow } from '../info/types';
   import type { TelemetrySource } from '../types';
   import PrinterStatusPanel from './printer-status-panel.svelte';
@@ -109,23 +106,8 @@
     '/dialog/buttons': ['Yes', 'No'],
   };
 
-  // Where the camera store's tick would put a still frame.
-  const SNAPSHOT = '/img/art/camera-grid.svg';
-  const BED_CAM: Camera = {
-    name: 'bed-cam',
-    type: 'push',
-    device_id: 'p0',
-    formats: ['jpeg', 'mjpeg'],
-    serving: true,
-    snapshot: true,
-    stream: true,
-    watch: false,
-  };
-  const FEED: CameraFeed = { camera: BED_CAM, pictures: { still: SNAPSHOT } };
-  const LIVE_FEED: CameraFeed = {
-    camera: BED_CAM,
-    pictures: { still: SNAPSHOT, live: SNAPSHOT },
-  };
+  /** A camera that sends stills and has a live view to play. */
+  const FEED = cameraFeed();
 
   /** One file part way to the printer, as the transfers store keeps it. */
   const transfers: PrinterTransferSource = {
@@ -229,38 +211,7 @@
     {commands}
     now={NOW}
     camera={FEED}
-  />
-</Story>
-
-<!-- A camera that streams: play starts the live view. -->
-<Story name="Live view" asChild>
-  <PrinterStatusPanel
-    device={printing('PRINTING')}
-    {telemetry}
-    {commands}
-    now={NOW}
-    camera={LIVE_FEED}
-  />
-</Story>
-
-<!-- Open camera stream enlarges the camera in a dialog, on its live view. -->
-<Story
-  name="Camera enlarged"
-  asChild
-  play={async ({ canvasElement }) => {
-    await userEvent.click(
-      within(canvasElement).getByRole('button', {
-        name: 'Open camera stream on MK4S #1042',
-      }),
-    );
-  }}
->
-  <PrinterStatusPanel
-    device={printing('PRINTING')}
-    {telemetry}
-    {commands}
-    now={NOW}
-    camera={LIVE_FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -274,6 +225,7 @@
       {commands}
       now={NOW}
       camera={FEED}
+      onOpenCamera={() => undefined}
     />
   </div>
 </Story>
@@ -286,6 +238,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -305,6 +258,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -316,6 +270,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -334,6 +289,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -354,6 +310,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -375,6 +332,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -396,6 +354,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -414,6 +373,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -432,6 +392,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
   />
 </Story>
 
@@ -444,16 +405,13 @@
   />
 </Story>
 
-<!-- A camera whose still does not load says it has no picture yet. -->
+<!-- A camera that sent nothing says so in the place of its picture. -->
 <Story name="Camera with no picture" asChild>
   <PrinterStatusPanel
     device={printing('PRINTING')}
     {telemetry}
     {commands}
-    camera={{
-      camera: BED_CAM,
-      pictures: { still: 'data:image/gif;base64,broken' },
-    }}
+    camera={cameraFeed({ still: { status: 'empty' } })}
   />
 </Story>
 
@@ -693,6 +651,7 @@
     {commands}
     now={NOW}
     camera={FEED}
+    onOpenCamera={() => undefined}
     {transfers}
     {history}
     historyHref={HISTORY_HREF}

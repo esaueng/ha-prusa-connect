@@ -104,8 +104,10 @@ the settings file.
 
 Click a printer's name on its card. The page opens with the printer's model,
 firmware, serial and id, its state and connection, and the newest camera
-frame. Live view switches the frame to a stream, and the corner button fills
-the screen with it.
+frame with its age. The play button switches the frame to the live view, and
+this browser plays it live again on the next visit. The button in the lower
+right corner opens a large live view with the print beside it, and the same
+view opens from every other camera picture in the app.
 
 ![The page of one printer: the camera frame, the print controls and the telemetry panel](../../assets/screens/device.png)
 

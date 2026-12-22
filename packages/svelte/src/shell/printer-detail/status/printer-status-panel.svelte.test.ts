@@ -1,36 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { capabilityFor, LIFECYCLE_VERBS, type Device } from '../../../domain';
 import { formatDate, formatDuration } from '../../../i18n';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
-import type { CameraFeed } from '../../printer-cameras';
+import { cameraFeed } from '../../camera-player/camera.fixtures';
 import type { PrinterHistorySource } from '../info/types';
 import type { TelemetrySource } from '../types';
 import PrinterStatusPanel from './printer-status-panel.svelte';
 
-const FEED: CameraFeed = {
-  camera: {
-    name: 'bed-cam',
-    type: 'push',
-    device_id: 'p0',
-    formats: ['jpeg', 'mjpeg'],
-    serving: true,
-    snapshot: true,
-    stream: true,
-    watch: false,
-  },
-  // A picture that loads, because a still is drawn only once it has.
-  pictures: {
-    still:
-      'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
-    // A stream that fails to load stops the live view, so this one loads.
-    live: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#live',
-  },
-};
 import type { PrinterStatusPanelProps } from './types';
+
+const FEED = cameraFeed();
 
 const NOW = new Date('2026-08-19T19:09:00Z');
 
@@ -123,6 +106,11 @@ const props = (
 });
 
 describe('PrinterStatusPanel', () => {
+  // A browser remembers a camera left on live.
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   // The finish time is counted from the prop.
   it('answers when the print finishes, from the moment it was handed', async () => {
     const { container } = await render(PrinterStatusPanel, {
@@ -382,7 +370,7 @@ describe('PrinterStatusPanel', () => {
     expect(container.textContent).not.toContain('Live');
 
     await page.getByRole('button', { name: 'Play bed-cam live' }).click();
-    await expect.element(page.getByText('Live')).toBeVisible();
+    await expect.element(page.getByTitle('Live')).toBeVisible();
 
     await page.getByRole('button', { name: 'Stop bed-cam' }).click();
     await expect
@@ -408,61 +396,19 @@ describe('PrinterStatusPanel', () => {
     expect(container.querySelector('img')).not.toBeNull();
   });
 
-  // The camera opens at the page's size, on its live view when it has one,
-  // and takes that view over from the column, so the camera streams once.
-  // One Escape closes it.
-  it('enlarges the camera in a dialog on its live view, and closes on Escape', async () => {
-    const { container } = await render(PrinterStatusPanel, {
-      props: props({ camera: FEED }),
-    });
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
-    await expect.element(page.getByText('Live')).toBeVisible();
-
-    const open = page.getByRole('button', {
-      name: 'Open camera stream on MK4S #1042',
-    });
-    (open.element() as HTMLElement).focus();
-    await userEvent.keyboard('{Enter}');
-
-    const dialog = page.getByRole('dialog', { name: 'Camera on MK4S #1042' });
-    await expect
-      .element(dialog.getByRole('button', { name: 'Close' }))
-      .toHaveFocus();
-    await expect
-      .element(dialog.getByRole('button', { name: 'Stop bed-cam' }))
-      .toBeVisible();
-    await expect
-      .poll(() => dialog.element().querySelector('img[src$="#live"]'))
-      .not.toBeNull();
-    expect(container.querySelector('img[src$="#live"]')).toBeNull();
-
-    await userEvent.keyboard('{Escape}');
-    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
-    await expect.element(open).toHaveFocus();
-    await expect
-      .element(page.getByRole('button', { name: 'Play bed-cam live' }))
-      .toBeVisible();
-  });
-
-  it('offers a camera with no live view as a snapshot', async () => {
+  // The page opens the one large view, so the panel only says which control
+  // was pressed.
+  it('opens the large view from the camera', async () => {
+    const onOpenCamera = vi.fn();
     await render(PrinterStatusPanel, {
-      props: props({
-        camera: {
-          camera: { ...FEED.camera, stream: false },
-          pictures: { still: FEED.pictures.still },
-        },
-      }),
+      props: props({ camera: FEED, onOpenCamera }),
     });
 
     await page
-      .getByRole('button', { name: 'Open snapshot from MK4S #1042' })
+      .getByRole('button', { name: 'Open a larger view of MK4S #1042' })
       .click();
-    const dialog = page.getByRole('dialog', { name: 'Camera on MK4S #1042' });
-    await expect
-      .poll(() => dialog.element().querySelector('img'))
-      .not.toBeNull();
-    expect(dialog.getByRole('button', { name: /bed-cam/ }).query()).toBe(null);
-    await expectNoViolations(dialog.element());
+
+    expect(onOpenCamera).toHaveBeenCalledOnce();
   });
 
   it('starts another camera on its still frame', async () => {
@@ -470,7 +416,7 @@ describe('PrinterStatusPanel', () => {
       props: props({ camera: FEED }),
     });
     await page.getByRole('button', { name: 'Play bed-cam live' }).click();
-    await expect.element(page.getByText('Live')).toBeVisible();
+    await expect.element(page.getByTitle('Live')).toBeVisible();
 
     await rerender({
       camera: { ...FEED, camera: { ...FEED.camera, name: 'side-cam' } },
@@ -479,7 +425,7 @@ describe('PrinterStatusPanel', () => {
     await expect
       .element(page.getByRole('button', { name: 'Play side-cam live' }))
       .toBeVisible();
-    expect(page.getByText('Live').query()).toBe(null);
+    expect(page.getByTitle('Live').query()).toBe(null);
   });
 
   // A file still going up to this server shows beside the drop target, not

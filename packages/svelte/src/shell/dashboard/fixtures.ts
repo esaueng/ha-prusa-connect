@@ -4,9 +4,12 @@
 // catalogue over a real slot registry with the core's cards in it. What is
 // fake is the core at the far end, which keeps its dashboards in a map and
 // answers the way the routes do (ADR-20261008-sww rules 1 to 11).
+import { SvelteMap } from 'svelte/reactivity';
+
 import type { Device, ReadonlyFleet } from '../../domain';
 import {
   type Camera,
+  type CameraPicture,
   type Dashboard,
   type DashboardDraftBody,
   DashboardEditor,
@@ -14,8 +17,10 @@ import {
   type DashboardsStoreClient,
   SharedTelemetry,
   type SharedTelemetryClient,
+  type StillSource,
 } from '../../data';
 import { SlotRegistry } from '../../slots';
+import { fixtureLive } from '../camera-player/camera.fixtures';
 import { CardCatalogue, type CardLoader } from './card-catalogue';
 import { CameraFrames, type CameraStore } from './cameras.svelte';
 import { registerCoreCards } from './cards';
@@ -186,22 +191,55 @@ const NO_CAMERAS: CameraStore = {
   loading: false,
   error: undefined,
   load: () => Promise.resolve(),
-  listen: () => () => undefined,
-  stillUrl: () => '',
-  stillAt: () => '',
-  streamUrl: () => '',
-  watch: () => Promise.resolve(''),
+  of: (camera) => ({ camera, still: drawnStill(camera.name, () => 0) }),
 };
 
 /**
- * A drawn picture of a camera, with the moment it was asked for written on
- * it, so a story shows each new frame and needs no camera.
+ * A drawn picture of a camera, with its number written on it, so a story
+ * shows each new frame and needs no camera.
  */
-export const drawnFrame = (camera: string, at: number): string =>
-  'data:image/svg+xml,' +
-  encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#1b1b1b"/><polygon points="40,160 280,160 250,112 70,112" fill="#2c2c2c"/><rect x="138" y="${String(130 - (at % 7) * 3)}" width="44" height="${String(30 + (at % 7) * 3)}" fill="#fa6831"/><text x="12" y="24" fill="#fff" font-family="sans-serif" font-size="14">${camera}</text><text x="12" y="170" fill="#bbb" font-family="monospace" font-size="11">${String(at)}</text></svg>`,
-  );
+const drawnFrame = (camera: string, take: number): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180"><rect width="320" height="180" fill="#1b1b1b"/><polygon points="40,160 280,160 250,112 70,112" fill="#2c2c2c"/><rect x="138" y="${String(130 - (take % 7) * 3)}" width="44" height="${String(30 + (take % 7) * 3)}" fill="#fa6831"/><text x="160" y="24" fill="#fff" font-family="sans-serif" font-size="14">${camera} ${String(take)}</text></svg>`;
+
+/** A still that draws its next frame for each reader that comes and each press. */
+const drawnStill = (camera: string, nextTake: () => number): StillSource => {
+  const drawn = new SvelteMap<'picture', CameraPicture>();
+  let holds = 0;
+  const draw = (): Promise<void> => {
+    const svg = drawnFrame(camera, nextTake());
+    drawn.set('picture', {
+      url: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+      blob: new Blob([svg], { type: 'image/svg+xml' }),
+      taken: Date.now(),
+    });
+
+    return Promise.resolve();
+  };
+
+  return {
+    get picture() {
+      return drawn.get('picture');
+    },
+    get status() {
+      return drawn.size > 0 ? 'shown' : 'waiting';
+    },
+    refreshing: false,
+    get held() {
+      return holds > 0;
+    },
+    lateAfterMs: 150_000,
+    hold: () => {
+      holds += 1;
+      if (drawn.size === 0) void draw();
+
+      return () => {
+        holds -= 1;
+      };
+    },
+    refresh: draw,
+    keep: () => Promise.resolve(),
+  };
+};
 
 /**
  * A camera store that holds one camera per printer and reads nothing. A
@@ -223,13 +261,22 @@ export const heldCameras = (
     stream: false,
     watch: streamOnly.includes(device.id),
   }));
+  let take = 0;
+  const stills = new Map(
+    items.map((camera) => [
+      camera.name,
+      drawnStill(camera.name, () => (take += 1)),
+    ]),
+  );
 
   return {
     ...NO_CAMERAS,
     items,
-    stillUrl: (camera) => drawnFrame(camera.name, 0),
-    stillAt: (camera, at) =>
-      camera.snapshot ? drawnFrame(camera.name, at) : undefined,
+    of: (camera) => ({
+      camera,
+      still: stills.get(camera.name) ?? drawnStill(camera.name, () => 0),
+      live: camera.watch ? fixtureLive({ phase: 'idle' }) : undefined,
+    }),
   };
 };
 
@@ -260,6 +307,8 @@ const NO_MODULES: CardLoader = {
 
 /** Where the screen sent the person, in order, for a test to read. */
 export interface Moves {
+  /** The cameras opened in the large view, by name. */
+  readonly watched: string[];
   readonly opened: { id: number; edit: boolean; replace: boolean }[];
   readonly kiosk: boolean[];
   home: number;
@@ -275,7 +324,13 @@ export const dashboardContextOver = (
   const registry = new SlotRegistry();
   registerCoreCards(registry);
   const cards = new CardCatalogue(registry, loader);
-  const moves: Moves = { opened: [], kiosk: [], home: 0, addPrinter: 0 };
+  const moves: Moves = {
+    watched: [],
+    opened: [],
+    kiosk: [],
+    home: 0,
+    addPrinter: 0,
+  };
 
   return {
     moves,
@@ -302,6 +357,9 @@ export const dashboardContextOver = (
           `https://printers.example/dashboards/${String(id)}${kiosk ? '?kiosk=1' : ''}`,
         home: () => {
           moves.home += 1;
+        },
+        openCamera: (camera) => {
+          moves.watched.push(camera);
         },
         checkLeave: () => () => undefined,
         addPrinter: () => {

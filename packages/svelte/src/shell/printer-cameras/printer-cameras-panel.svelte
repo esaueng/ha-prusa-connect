@@ -9,8 +9,6 @@
   server refuses a write to it.
 -->
 <script lang="ts">
-  import { SvelteSet } from 'svelte/reactivity';
-
   import {
     type Camera,
     cameraTypeOf,
@@ -32,9 +30,9 @@
     FaultAlert,
     Skeleton,
   } from '../../primitives';
+  import CameraPlayer from '../camera-player/camera-player.svelte';
   import CameraDetails from './camera-details.svelte';
   import CameraDialog from './camera-dialog.svelte';
-  import CameraPicture from './camera-picture.svelte';
   import { CAMERA_TYPE_KEYS, type PrinterCamerasPanelProps } from './types';
 
   let {
@@ -43,12 +41,11 @@
     cameras,
     loaded,
     error,
-    picturesOf,
+    feedOf,
+    onOpenCamera,
     settings,
     printers,
     pushUrlOf,
-    watch,
-    viewOf,
     foot,
   }: PrinterCamerasPanelProps = $props();
 
@@ -100,25 +97,6 @@
   const altOf = (camera: string): string =>
     t('printerDetailCameras.alt', { camera, printer: printerName });
 
-  // The cameras whose live view a person started. A stream costs the
-  // camera, the network and this server while it runs, so it runs only
-  // while somebody asked for it.
-  const playing = new SvelteSet<string>();
-  const play =
-    (name: string) =>
-    (on: boolean): void => {
-      if (on) playing.add(name);
-      else playing.delete(name);
-    };
-
-  // A camera that goes is forgotten, so one added again under its name
-  // starts on its still frame rather than playing.
-  $effect(() => {
-    for (const name of playing) {
-      if (!cameras.some((camera) => camera.name === name)) playing.delete(name);
-    }
-  });
-
   // A camera that takes the pictures it is sent: one of push's type, or a
   // generic one with no address of its own to fetch them from.
   const takesPushes = (camera: CameraDeclaration): boolean => {
@@ -164,7 +142,7 @@
     {/if}
   {/if}
 
-  {#if error !== undefined}
+  {#if error !== undefined && !loaded}
     <FaultAlert fault={describeFault(error)} />
   {:else if !loaded}
     <Card>
@@ -186,7 +164,6 @@
 
   {#each rows as camera (camera.name)}
     {@const declared = declarationOf(camera.name)}
-    {@const moduleView = viewOf?.(camera)}
     {@const writable = manage && declared !== undefined}
     {#snippet removeTrigger({ props }: { props: Record<string, unknown> })}
       <Button {...props} variant="ghost" size="sm" disabled={busy}>
@@ -206,8 +183,6 @@
             <Badge variant="secondary">
               {t('printerDetailCameras.notServing')}
             </Badge>
-          {:else if playing.has(camera.name)}
-            <Badge variant="outline">{t('printerDetailCameras.live')}</Badge>
           {/if}
         </CardTitle>
         {#if manage && declared !== undefined}
@@ -229,14 +204,17 @@
              other on a narrow one. -->
         <div class="flex flex-col gap-4 @3xl/card:flex-row">
           <div class="@3xl/card:w-3/5 @3xl/card:shrink-0">
-            <CameraPicture
-              {camera}
-              class="rounded-md"
-              pictures={picturesOf(camera)}
+            <CameraPlayer
+              feed={feedOf(camera)}
+              name={rows.length > 1
+                ? `${printerName}, ${camera.name}`
+                : printerName}
               alt={altOf(camera.name)}
-              {watch}
-              view={moduleView}
-              bind:playing={() => playing.has(camera.name), play(camera.name)}
+              remember
+              onOpen={onOpenCamera &&
+                (() => {
+                  onOpenCamera(camera.name);
+                })}
             />
           </div>
           <div class="flex min-w-0 flex-1 flex-col gap-4 text-sm">

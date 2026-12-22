@@ -1,7 +1,6 @@
 <script lang="ts">
   import FileCode2Icon from '@lucide/svelte/icons/file-code-2';
   import InfoIcon from '@lucide/svelte/icons/info';
-  import Maximize2Icon from '@lucide/svelte/icons/maximize-2';
   import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
@@ -19,19 +18,15 @@
     AlertDescription,
     AlertTitle,
     Badge,
-    Button,
     Card,
     CardContent,
     ClippedName,
-    Dialog,
-    DialogContent,
-    DialogTitle,
     EmptyState,
     FileThumbnail,
     Progress,
     Skeleton,
   } from '../../../primitives';
-  import CameraPicture from '../../printer-cameras/camera-picture.svelte';
+  import CameraPlayer from '../../camera-player/camera-player.svelte';
   import {
     jobFallbackOf,
     printerRowOf,
@@ -59,6 +54,7 @@
     problemHref,
     now,
     camera,
+    onOpenCamera,
     loading = false,
     transfers,
     uploads,
@@ -109,43 +105,6 @@
   const showsCamera = $derived(
     (split || variant === 'finished') && camera !== undefined,
   );
-
-  // Leaving the Now tab takes the camera away before the block that draws it
-  // is gone, and the bindings below still read it once more.
-  const cameraName = (): string | undefined => camera?.camera.name;
-
-  // The camera whose live view runs, so another camera starts on its still.
-  let playingName = $state<string | undefined>(undefined);
-  const playing = $derived(
-    camera !== undefined && playingName === camera.camera.name,
-  );
-
-  // Whether the camera has a live view to open, rather than only its still.
-  // A module's own view is left out: the picture offers it only once a still
-  // has loaded, which the panel cannot see.
-  const streams = $derived(
-    camera !== undefined &&
-      (camera.pictures.live !== undefined ||
-        (camera.camera.watch && camera.watch !== undefined)),
-  );
-  const openable = $derived(
-    camera !== undefined &&
-      camera.camera.serving &&
-      (camera.pictures.still !== undefined || streams),
-  );
-  // The camera open at the size of the page rather than the column, and the
-  // one whose live view runs there, so another camera neither opens nor plays.
-  let expandedName = $state<string | undefined>(undefined);
-  let expandedPlayingName = $state<string | undefined>(undefined);
-  let expandedPanel = $state<HTMLElement | null>(null);
-  // The enlarged picture opens on the live view when there is one, and takes
-  // it over from the column, so the camera is never streamed twice.
-  const expand = (): void => {
-    if (camera === undefined) return;
-    expandedPlayingName = streams ? camera.camera.name : undefined;
-    playingName = undefined;
-    expandedName = camera.camera.name;
-  };
 
   // Counted from when the time left arrived. A default taken when the panel
   // opened would count it from then, however long ago that was.
@@ -525,99 +484,16 @@
                   cameraAlone ? 'mx-auto w-full max-w-4xl' : SPLIT_LEADING,
                 ]}
               >
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class={BLOCK_LABEL}>
-                    {t('printerDetailStatus.camera.label')}
-                  </span>
-                  {#if openable}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      aria-label={t(
-                        streams
-                          ? 'printerDetailStatus.camera.expandStream'
-                          : 'printerDetailStatus.camera.expandSnapshot',
-                        { printer: device.name },
-                      )}
-                      onclick={expand}
-                    >
-                      <Maximize2Icon aria-hidden="true" />
-                      {t(
-                        streams
-                          ? 'printerDetailStatus.camera.openStream'
-                          : 'printerDetailStatus.camera.openSnapshot',
-                      )}
-                    </Button>
-                  {/if}
-                </div>
-                <CameraPicture
-                  {...camera}
+                <span class={BLOCK_LABEL}>
+                  {t('printerDetailStatus.camera.label')}
+                </span>
+                <CameraPlayer
+                  feed={camera}
+                  name={device.name}
                   alt={t('printerDetailStatus.camera.alt')}
-                  bind:playing={
-                    () => playing,
-                    (on: boolean) => {
-                      playingName = on ? cameraName() : undefined;
-                    }
-                  }
-                  class="rounded-sm"
-                >
-                  {#if playing}
-                    <Badge
-                      variant="secondary"
-                      class="absolute start-2 top-2 gap-1.5 uppercase"
-                    >
-                      <span
-                        class="size-1.5 rounded-full bg-destructive"
-                        aria-hidden="true"
-                      ></span>
-                      {t('printerDetailStatus.camera.live')}
-                    </Badge>
-                  {/if}
-                </CameraPicture>
-                <Dialog
-                  bind:open={
-                    () =>
-                      expandedName !== undefined &&
-                      expandedName === cameraName(),
-                    (on: boolean) => {
-                      expandedName = on ? cameraName() : undefined;
-                    }
-                  }
-                >
-                  <DialogContent
-                    size="xl"
-                    bind:ref={expandedPanel}
-                    onOpenAutoFocus={(event: Event) => {
-                      // Default focus lands on Stop, whose tooltip would take
-                      // the first Escape.
-                      event.preventDefault();
-                      expandedPanel
-                        ?.querySelector<HTMLElement>(
-                          '[data-slot="dialog-close"]',
-                        )
-                        ?.focus();
-                    }}
-                  >
-                    <DialogTitle>
-                      {t('printerDetailStatus.camera.title', {
-                        printer: device.name,
-                      })}
-                    </DialogTitle>
-                    <CameraPicture
-                      {...camera}
-                      alt={t('printerDetailStatus.camera.alt')}
-                      bind:playing={
-                        () =>
-                          expandedPlayingName !== undefined &&
-                          expandedPlayingName === cameraName(),
-                        (on: boolean) => {
-                          expandedPlayingName = on ? cameraName() : undefined;
-                        }
-                      }
-                      class="rounded-sm"
-                    />
-                  </DialogContent>
-                </Dialog>
+                  remember
+                  onOpen={onOpenCamera}
+                />
               </div>
             {/if}
             {#if cameraAlone}

@@ -1,17 +1,18 @@
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import type { Camera } from '../../data';
 import { expectNoViolations } from '../../test/axe';
+import { cameraFeed } from '../camera-player/camera.fixtures';
 import {
   CAMERAS,
   declaration,
   fakeSettings,
   listingOf,
   NOT_WRITABLE,
-  picturesOf,
+  feedOf,
   PRINTER,
   PRINTER_NAME,
   PRINTERS,
@@ -30,7 +31,7 @@ const draw = (
     cameras?: readonly Camera[];
     loaded?: boolean;
     withFoot?: boolean;
-    watch?: PrinterCamerasPanelProps['watch'];
+    onOpenCamera?: PrinterCamerasPanelProps['onOpenCamera'];
   } = {},
 ) =>
   render(PrinterCamerasPanel, {
@@ -39,12 +40,12 @@ const draw = (
       printerName: PRINTER_NAME,
       cameras: extra.cameras ?? listingOf(settings.items),
       loaded: extra.loaded ?? true,
-      picturesOf,
+      feedOf,
       settings,
       printers: PRINTERS,
       pushUrlOf,
       ...(extra.withFoot === true ? { foot } : {}),
-      ...(extra.watch === undefined ? {} : { watch: extra.watch }),
+      onOpenCamera: extra.onOpenCamera,
     },
   });
 
@@ -75,41 +76,81 @@ const shownOf = (name: string): string => {
 };
 
 describe('PrinterCamerasPanel', () => {
-  it('draws each camera from its still frame until a person plays its live view', async () => {
-    await draw();
-
-    const name = `The camera bed-cam on ${PRINTER_NAME}`;
-    await expect
-      .element(page.getByRole('img', { name }))
-      .toHaveAttribute('src', expect.stringContaining('#still-bed-cam'));
-
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
-    await expect
-      .element(page.getByRole('img', { name }))
-      .toHaveAttribute('src', expect.stringContaining('#live-bed-cam'));
-    await expect.element(page.getByText('Live')).toBeVisible();
-
-    await page.getByRole('button', { name: 'Stop bed-cam' }).click();
-    await expect
-      .element(page.getByRole('img', { name }))
-      .toHaveAttribute('src', expect.stringContaining('#still-bed-cam'));
+  // A browser remembers a camera left on live.
+  beforeEach(() => {
+    localStorage.clear();
   });
 
-  it('starts a camera added again under the name of one that played on its still frame', async () => {
-    const settings = fakeSettings();
-    const all = listingOf(settings.items);
-    const { rerender } = await draw(settings);
-
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
-    await rerender({
-      cameras: all.filter((camera) => camera.name !== 'bed-cam'),
-    });
-    await rerender({ cameras: all });
+  it('draws each camera, and plays its live view where a person asks', async () => {
+    await draw();
 
     await expect
-      .element(page.getByRole('button', { name: 'Play bed-cam live' }))
+      .element(
+        page.getByRole('img', {
+          name: `The camera bed-cam on ${PRINTER_NAME}`,
+        }),
+      )
       .toBeVisible();
-    expect(page.getByText('Live').query()).toBeNull();
+
+    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
+    await expect
+      .element(page.getByRole('button', { name: 'Stop bed-cam' }))
+      .toBeInTheDocument();
+    // One camera's live view starts no other's.
+    await expect
+      .element(page.getByRole('button', { name: 'Play shelf-cam live' }))
+      .toBeInTheDocument();
+  });
+
+  it('opens the large view of the camera whose picture is pressed', async () => {
+    const opened: string[] = [];
+    await draw(fakeSettings(), {
+      onOpenCamera: (camera: string) => opened.push(camera),
+    });
+
+    await page
+      .getByRole('button', {
+        name: `Open a larger view of ${PRINTER_NAME}, shelf-cam`,
+      })
+      .click();
+
+    expect(opened).toEqual(['shelf-cam']);
+  });
+
+  it('keeps the cameras it has when a later read fails', async () => {
+    await render(PrinterCamerasPanel, {
+      props: {
+        deviceId: PRINTER,
+        printerName: PRINTER_NAME,
+        cameras: listingOf(),
+        loaded: true,
+        error: NOT_WRITABLE,
+        feedOf,
+        settings: fakeSettings(),
+        printers: PRINTERS,
+        pushUrlOf,
+      },
+    });
+
+    await expect
+      .element(page.getByRole('heading', { name: 'bed-cam' }))
+      .toBeVisible();
+  });
+
+  it.each([
+    ['h264/annexb', 'H.264'],
+    ['h265/annexb', 'H.265'],
+  ])('names the codec of a camera that sends %s', async (format, codec) => {
+    const rows = listingOf([
+      declaration('shelf-cam', 'core/generic', {
+        stream_url: 'rtsp://192.168.1.41/live',
+      }),
+    ]).map((row) => ({ ...row, formats: ['jpeg', format] }));
+    await draw(fakeSettings([]), { cameras: rows });
+
+    await expect
+      .poll(() => shownOf('shelf-cam'))
+      .toMatch(new RegExp(`Stream\\s*${codec}`));
   });
 
   it('offers to play only a camera that has a live view', async () => {
@@ -120,35 +161,6 @@ describe('PrinterCamerasPanel', () => {
     ).toBe(null);
   });
 
-  it('stops a live view whose stream does not load, and says so', async () => {
-    const pictures = picturesOf;
-    await render(PrinterCamerasPanel, {
-      props: {
-        deviceId: PRINTER,
-        printerName: PRINTER_NAME,
-        cameras: listingOf([declaration('lone-cam', 'push', {})]),
-        loaded: true,
-        picturesOf: (row: Camera) => ({
-          ...pictures(row),
-          live: '/no-such-stream.mjpg',
-        }),
-        settings: fakeSettings([]),
-        printers: PRINTERS,
-        pushUrlOf,
-      },
-    });
-
-    await page.getByRole('button', { name: 'Play lone-cam live' }).click();
-    await expect
-      .element(
-        page.getByText('The camera did not start streaming.', { exact: false }),
-      )
-      .toBeVisible();
-    await expect
-      .element(page.getByRole('button', { name: 'Play lone-cam live' }))
-      .toBeVisible();
-  });
-
   it('says why the cameras could not be read, in place of a skeleton', async () => {
     await render(PrinterCamerasPanel, {
       props: {
@@ -157,7 +169,7 @@ describe('PrinterCamerasPanel', () => {
         cameras: [],
         loaded: false,
         error: NOT_WRITABLE,
-        picturesOf,
+        feedOf,
         settings: fakeSettings([]),
         printers: PRINTERS,
         pushUrlOf,
@@ -166,27 +178,6 @@ describe('PrinterCamerasPanel', () => {
 
     await expect.element(page.getByRole('alert')).toBeVisible();
     expect(page.getByLabelText('Loading cameras').query()).toBe(null);
-  });
-
-  it('says a camera offers no picture this page can show', async () => {
-    await render(PrinterCamerasPanel, {
-      props: {
-        deviceId: PRINTER,
-        printerName: PRINTER_NAME,
-        cameras: listingOf([declaration('lone-cam', 'mjpeg', {})]),
-        loaded: true,
-        picturesOf: () => ({}),
-        settings: fakeSettings([]),
-        printers: PRINTERS,
-        pushUrlOf,
-      },
-    });
-
-    await expect
-      .element(
-        page.getByText('This camera offers no picture this page can show.'),
-      )
-      .toBeVisible();
   });
 
   it('draws no picture for a camera that is not running', async () => {
@@ -198,31 +189,6 @@ describe('PrinterCamerasPanel', () => {
         .getByRole('img', { name: `The camera buddy3d on ${PRINTER_NAME}` })
         .query(),
     ).toBe(null);
-  });
-
-  it('draws the words in place of a picture that does not load', async () => {
-    await render(PrinterCamerasPanel, {
-      props: {
-        deviceId: PRINTER,
-        printerName: PRINTER_NAME,
-        cameras: listingOf([declaration('lone-cam', 'mjpeg', {})]),
-        loaded: true,
-        // A push camera with no frame yet answers 204, which an img reads as
-        // a failed load.
-        picturesOf: () => ({ still: '/no-such-picture.jpg' }),
-        settings: fakeSettings([]),
-        printers: PRINTERS,
-        pushUrlOf,
-      },
-    });
-
-    await expect
-      .poll(() =>
-        page
-          .getByRole('img', { name: `The camera lone-cam on ${PRINTER_NAME}` })
-          .query(),
-      )
-      .toBe(null);
   });
 
   it('names each camera its type', async () => {
@@ -273,66 +239,6 @@ describe('PrinterCamerasPanel', () => {
     expect(shownOf('fetched-cam')).not.toContain('Upload address');
   });
 
-  it('plays an H.264 camera over WebRTC, and says so when it does not start', async () => {
-    const offers: string[] = [];
-    await draw(fakeSettings(), {
-      watch: (_camera: string, offer: string) => {
-        offers.push(offer);
-
-        return Promise.reject(new Error('no route'));
-      },
-    });
-
-    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
-
-    await expect
-      .element(
-        page.getByText(
-          'The camera did not start streaming. Press play to try again.',
-        ),
-      )
-      .toBeVisible();
-    expect(offers).toHaveLength(1);
-    expect(offers[0]).toContain('m=video');
-    await expect
-      .element(page.getByRole('button', { name: 'Play shelf-cam live' }))
-      .toBeVisible();
-  });
-
-  it('names the codec when the browser cannot play the camera, rather than asking to try again', async () => {
-    await draw(fakeSettings(), {
-      watch: () =>
-        Promise.reject(
-          Object.assign(new Error('the offer cannot receive H.265'), {
-            code: 'core.validation/CAMERA_CODEC_NOT_PLAYABLE',
-            params: { resource: 'camera:shelf-cam', codec: 'H.265' },
-          }),
-        ),
-    });
-
-    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
-
-    await expect
-      .element(
-        page.getByText(
-          'This camera sends H.265 video, and this browser does not play it.',
-          { exact: false },
-        ),
-      )
-      .toBeVisible();
-    expect(
-      page.getByText('Press play to try again.', { exact: false }).query(),
-    ).toBe(null);
-  });
-
-  it('offers no play button for an H.264 camera when nothing can answer the offer', async () => {
-    await draw();
-
-    expect(
-      page.getByRole('button', { name: 'Play shelf-cam live' }).query(),
-    ).toBe(null);
-  });
-
   it("names a module's type by its title, and offers it when adding a camera", async () => {
     const settings = fakeSettings([
       declaration('bed-cam', 'com.github.aux.acme.cams/buddy3d', {}),
@@ -377,14 +283,10 @@ describe('PrinterCamerasPanel', () => {
           declaration('bed-cam', 'com.github.aux.acme.cams/buddy3d', {}),
         ]),
         loaded: true,
-        picturesOf,
+        feedOf: (camera: Camera) => ({ ...feedOf(camera), view }),
         settings: fakeSettings([]),
         printers: PRINTERS,
         pushUrlOf,
-        viewOf: (camera: Camera) =>
-          camera.type.startsWith('com.github.aux.acme.cams/')
-            ? view
-            : undefined,
       },
     });
 
@@ -393,34 +295,6 @@ describe('PrinterCamerasPanel', () => {
     await expect
       .element(page.getByText('module view of bed-cam'))
       .toBeVisible();
-  });
-
-  // A camera just added has sent nothing, so there is nothing to watch yet.
-  it("offers no module's live view before the camera sent a picture", async () => {
-    const view = createRawSnippet(() => ({ render: () => '<p>view</p>' }));
-    await render(PrinterCamerasPanel, {
-      props: {
-        deviceId: PRINTER,
-        printerName: PRINTER_NAME,
-        cameras: listingOf([
-          declaration('bed-cam', 'com.github.aux.acme.cams/buddy3d', {}),
-        ]),
-        loaded: true,
-        picturesOf: () => ({ still: '/no-such-picture.jpg' }),
-        settings: fakeSettings([]),
-        printers: PRINTERS,
-        pushUrlOf,
-        viewOf: () => view,
-      },
-    });
-
-    await expect
-      .element(page.getByText('This camera has sent no picture yet.'))
-      .toBeVisible();
-    expect(
-      page.getByRole('button', { name: 'Play bed-cam live' }).query(),
-    ).toBe(null);
-    expect(page.getByRole('img').query()).toBe(null);
   });
 
   it('draws a declared camera the server does not run, so it can be removed', async () => {
@@ -436,15 +310,26 @@ describe('PrinterCamerasPanel', () => {
     expect(card?.textContent).toContain('Remove');
   });
 
-  it('drops a still the camera no longer has', async () => {
+  // A camera that stops answering keeps its last picture, with its age, so a
+  // person sees where the print was.
+  it('keeps the last picture of a camera that stopped answering', async () => {
     const settings = fakeSettings();
     const { rerender } = await draw(settings);
     const name = `The camera bed-cam on ${PRINTER_NAME}`;
     await expect.element(page.getByRole('img', { name })).toBeVisible();
 
-    await rerender({ picturesOf: () => ({ still: '/no-such-picture.jpg' }) });
+    await rerender({
+      feedOf: (camera: Camera) =>
+        cameraFeed({
+          camera,
+          still: { status: 'silent', ageMs: 3 * 60_000 },
+        }),
+    });
 
-    await expect.poll(() => page.getByRole('img', { name }).query()).toBe(null);
+    await expect.element(page.getByRole('img', { name })).toBeVisible();
+    await expect
+      .poll(() => cardOf('bed-cam')?.textContent)
+      .toContain('Not answering, last picture 3m ago');
   });
 
   it('offers no control to a person who may not declare cameras', async () => {
