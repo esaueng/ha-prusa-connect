@@ -114,12 +114,38 @@ export const printerChoicesOf = (devices: readonly Device[]): PrinterChoice[] =>
         a.name.localeCompare(b.name),
     );
 
-/**
- * The states a print starts from. FINISHED and STOPPED leave the last print on
- * the bed, so the core's own print picker does not start one there, and
- * neither does this page.
- */
+/** The states a print starts from at once. */
 const FREE: ReadonlySet<PrinterState> = new Set(['IDLE', 'READY']);
+
+/**
+ * The states a print ended in with the printed part still on the bed. The
+ * printer starts the next print from them, so the page first has the person
+ * say that the bed is clear.
+ */
+const OCCUPIED: ReadonlySet<PrinterState> = new Set(['FINISHED', 'STOPPED']);
+
+export const bedOccupied = (printer: PrinterChoice | undefined): boolean =>
+  printer !== undefined && OCCUPIED.has(printer.state);
+
+/**
+ * The printer the plate opens for while the person has chosen none. A printer
+ * whose bed is unknown cannot show whether the parts fit, so one with a bed
+ * comes first, then one this person may print on, then one that says its
+ * nozzle, which its presets are matched by, and then one that is free now.
+ */
+export const defaultPrinterOf = (
+  printers: readonly PrinterChoice[],
+): PrinterChoice | undefined => {
+  const rank = (one: PrinterChoice): number =>
+    (one.bed ? 8 : 0) +
+    (one.mayPrint ? 4 : 0) +
+    (one.nozzle?.mm !== undefined ? 2 : 0) +
+    (FREE.has(one.state) ? 1 : 0);
+  return printers.reduce<PrinterChoice | undefined>(
+    (best, one) => (best && rank(best) >= rank(one) ? best : one),
+    undefined,
+  );
+};
 
 /** The states of a printer that is there and will be free later. */
 const LATER: ReadonlySet<PrinterState> = new Set([
@@ -127,14 +153,13 @@ const LATER: ReadonlySet<PrinterState> = new Set([
   'BUSY',
   'PAUSED',
   'MANIPULATING',
-  'FINISHED',
-  'STOPPED',
   'ATTENTION',
 ]);
 
 /** Why the Print button cannot run, as a key under `slicer.plate.blocked`. */
 export type PrintBlock =
   | 'empty'
+  | 'importing'
   | 'reading'
   | 'outside'
   | 'noProfile'
@@ -177,6 +202,8 @@ export interface PlateReadiness {
   readonly storage: boolean;
   /** Something is being saved, sliced or sent. */
   readonly busy: boolean;
+  /** A file is being read onto the plate. */
+  readonly importing: boolean;
   /**
    * The person's printer and settings are still being read. Until they are,
    * the printer and the settings drawn are the defaults, so nothing acts on
@@ -186,9 +213,10 @@ export interface PlateReadiness {
 }
 
 /**
- * What the Print button does. An idle printer prints the plate now. A printer
- * that is printing, or holds a finished print on its bed, takes it into its
- * queue. Neither runs while the plate cannot be sliced.
+ * What the Print button does. A free printer prints the plate now, and so
+ * does one that holds a finished or stopped print, once the person says its
+ * bed is clear. A printer at work takes the plate into its queue. Neither
+ * runs while the plate cannot be sliced.
  *
  * The queue check supplies a reason while the selected printer cannot queue.
  */
@@ -208,11 +236,13 @@ export const decidePrint = (
 /** Why the plate itself cannot be sliced, whatever the printer does. */
 export const plateBlockOf = (plate: PlateReadiness): PrintBlock | undefined => {
   if (plate.busy) return 'busy';
+  if (plate.importing) return 'importing';
   if (plate.parts === 0) return 'empty';
   if (plate.reading) return 'reading';
-  if (plate.outside > 0) return 'outside';
-  if (!plate.profile) return 'noProfile';
+  // The presets come from the slicer, so without one there is none to choose.
   if (!plate.slicer) return 'noSlicer';
+  if (!plate.profile) return 'noProfile';
+  if (plate.outside > 0) return 'outside';
   if (!plate.storage) return 'noStorage';
   return undefined;
 };
@@ -225,7 +255,7 @@ export const printerBlockOf = (
   if (!printer) return 'noPrinter';
   if (printer.state === 'OFFLINE') return 'offline';
   if (!printer.mayPrint) return 'notAllowed';
-  if (FREE.has(printer.state)) return undefined;
+  if (FREE.has(printer.state) || OCCUPIED.has(printer.state)) return undefined;
   if (LATER.has(printer.state)) return queueBlock;
   return 'state';
 };

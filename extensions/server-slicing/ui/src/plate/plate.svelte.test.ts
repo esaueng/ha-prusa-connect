@@ -508,7 +508,115 @@ describe('no room', () => {
   });
 });
 
+describe('the plate and the bed under it', () => {
+  const small: STLBed = {
+    min_x: 0,
+    min_y: 0,
+    max_x: 180,
+    max_y: 180,
+    height: 180,
+  };
+  const free = (plate: Plate, size: [number, number, number]): void => {
+    plate.add(
+      { parts: [{ geometry: box(...size) }], preservePlacement: false },
+      'box.stl',
+    );
+  };
+  const places = (plate: Plate): number[][] =>
+    plate.parts.map((part) => [part.x, part.y]);
+
+  it('puts a part added before the bed was known on the middle of the bed', () => {
+    let known = $state<STLBed>();
+    const plate = plateOf(() => known);
+    free(plate, [20, 20, 20]);
+    expect(plate.outside).toHaveLength(1);
+
+    known = bed;
+    plate.settle();
+    expect(places(plate)).toEqual([[125, 105]]);
+    expect(plate.outside).toEqual([]);
+    // The plate before the part is still one step of Undo away.
+    plate.undo();
+    expect(plate.parts).toEqual([]);
+    plate.redo();
+    expect(places(plate)).toEqual([[125, 105]]);
+  });
+
+  it('keeps the place a file gives its parts, whenever the bed is known', () => {
+    let known = $state<STLBed>();
+    const plate = plateOf(() => known);
+    placed(plate, [30, 40]);
+    known = bed;
+    plate.settle();
+    expect(places(plate)).toEqual([[30, 40]]);
+  });
+
+  it('moves the parts together when only the middle of the new bed holds them', () => {
+    let known = $state<STLBed>(bed);
+    const plate = plateOf(() => known);
+    plate.settle();
+    placed(plate, [100, 105]);
+    placed(plate, [190, 105]);
+    known = small;
+    expect(plate.outside).toHaveLength(1);
+    plate.settle();
+    expect(places(plate)).toEqual([
+      [65, 90],
+      [155, 90],
+    ]);
+    expect(plate.outside).toEqual([]);
+  });
+
+  it('leaves the parts where they are when they fit, or cannot fit', () => {
+    let known = $state<STLBed>(bed);
+    const plate = plateOf(() => known);
+    plate.settle();
+    placed(plate, [60, 60]);
+    known = small;
+    plate.settle();
+    expect(places(plate)).toEqual([[60, 60]]);
+
+    known = bed;
+    plate.settle();
+    placed(plate, [125, 105], [200, 20, 20]);
+    known = small;
+    plate.settle();
+    expect(places(plate)).toEqual([
+      [60, 60],
+      [125, 105],
+    ]);
+  });
+
+  it('puts parts a full bed has no room for beside it, apart from each other', () => {
+    const plate = plateOf(() => small);
+    for (let part = 0; part < 3; part += 1) free(plate, [150, 150, 10]);
+    expect(plate.outside).toHaveLength(2);
+    expect(plate.overlapping).toEqual([]);
+    const [, second, third] = plate.parts.map(footprintOf);
+    expect(second?.minX).toBeGreaterThanOrEqual(small.max_x);
+    expect(third?.minX).toBeGreaterThanOrEqual(second?.maxX ?? Infinity);
+  });
+});
+
 describe('the plate revision', () => {
+  it('gives a plate its own number again when Undo or Redo puts it back', () => {
+    const plate = plateOf();
+    const part = placed(plate, [50, 50]);
+    const first = plate.revision;
+    plate.place(part.id, { x: 80 });
+    const second = plate.revision;
+    expect(second).not.toBe(first);
+
+    plate.undo();
+    expect(plate.revision).toBe(first);
+    plate.redo();
+    expect(plate.revision).toBe(second);
+    plate.undo();
+    plate.place(part.id, { x: 90 });
+    // A new plate never takes the number of one that Redo could bring back.
+    expect([first, second]).not.toContain(plate.revision);
+  });
+
   it('moves on with every change, however small, and on nothing else', () => {
     const plate = plateOf();
     const part = placed(plate, [100, 100]);

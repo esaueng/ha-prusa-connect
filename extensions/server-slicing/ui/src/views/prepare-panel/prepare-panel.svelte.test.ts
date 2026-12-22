@@ -26,6 +26,7 @@ import {
   memory,
   modelFile,
   placedJob,
+  printer,
   slicedJob,
   testPrepare,
   xl,
@@ -77,6 +78,24 @@ const props = (api: PrepareApi, more: Record<string, unknown> = {}) => ({
 
 const status = () => page.getByTestId('plate-status');
 
+/** Slices without printing, from the menu beside Print. */
+const sliceOnly = async (): Promise<void> => {
+  await page
+    .getByRole('button', { name: 'More ways to finish the plate' })
+    .click();
+  await page.getByRole('menuitem', { name: 'Slice only' }).click();
+};
+
+const openSettings = async (): Promise<void> => {
+  await page.getByTestId('settings-toggle').click();
+  await expect.element(page.getByTestId('settings-drawer')).toBeVisible();
+};
+
+const pickPrint = async (name: string): Promise<void> => {
+  await page.getByRole('combobox', { name: 'Print preset' }).click();
+  await page.getByRole('option', { name }).click();
+};
+
 describe('the build-plate workspace', () => {
   it('slices the plate and prints it on the idle printer', async () => {
     const api = recording();
@@ -127,7 +146,6 @@ describe('the build-plate workspace', () => {
 
   it.each([
     ['queueChecking', 'Checking the Print queue.'],
-    ['queueInstall', 'Install the Print queue module.'],
     ['queueOffline', 'Start the Print queue module.'],
     ['queueApproval', 'Approve the queue permission for Slicing.'],
     ['queueDenied', 'You may not add prints to this queue.'],
@@ -160,6 +178,99 @@ describe('the build-plate workspace', () => {
       expect(api.enqueue).not.toHaveBeenCalled();
     },
   );
+
+  it('slices for a busy printer where no Print queue module is installed', async () => {
+    const remember = memory();
+    remember.write('plate.printer', 'charlie');
+    const api = recording({
+      checkQueue: () => Promise.resolve('queueInstall'),
+    });
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember }) });
+
+    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(status())
+      .toMatchTextContent('Slice now, and print once it is free.');
+    await expect
+      .element(page.getByRole('button', { name: 'Print', exact: true }))
+      .toBeDisabled();
+    await sliceOnly();
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    expect(api.print).not.toHaveBeenCalled();
+    expect(api.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('asks whether the bed is clear before it prints where a print has ended', async () => {
+    const ended = printer('ended', 'Ende', 'FINISHED');
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { devices: [ended] }) });
+
+    const print = page.getByRole('button', { name: 'Print', exact: true });
+    await expect.element(print).toBeEnabled();
+    await print.click();
+    const question = page.getByRole('alertdialog');
+    await expect
+      .element(question)
+      .toMatchTextContent('Is the bed of Ende clear?');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(api.save).not.toHaveBeenCalled();
+
+    await print.click();
+    await question
+      .getByRole('button', { name: 'The bed is clear, print' })
+      .click();
+    await expect.poll(() => api.print.mock.calls.length).toBe(1);
+    expect(api.print.mock.calls[0]?.[0]).toMatchObject({ deviceId: 'ended' });
+  });
+
+  it('opens for a printer with a known bed, on the middle of it, and stays with it', async () => {
+    const noBed = printer('klipper', 'A Klipper', 'IDLE', { model: 'Klipper' });
+    delete noBed.build_volume;
+    const api = recording();
+    await page.viewport(1440, 900);
+    const screen = await render(PreparePanel, {
+      props: props(api, { devices: [noBed, henry] }),
+    });
+    await expect
+      .element(status())
+      .toMatchTextContent('Henry · bed 250 × 220 mm');
+    await expect
+      .element(page.getByRole('spinbutton', { name: 'Position X (mm)' }))
+      .toHaveValue(125);
+    // Another printer comes free and this one starts to print.
+    await screen.rerender({
+      devices: [
+        { ...henry, state: { ...henry.state, '/state': 'PRINTING' } },
+        xl,
+      ],
+    });
+    await expect.element(status()).toMatchTextContent('Henry · bed');
+  });
+
+  it('takes the changes over a print preset off with it, and can put them back', async () => {
+    const remember = memory();
+    const api = recording();
+    await page.viewport(1440, 900);
+    await render(PreparePanel, { props: props(api, { remember }) });
+    await openSettings();
+    await page.getByRole('radio', { name: '0.10' }).click();
+    const changes = () =>
+      readChoices(remember.read(choicesKey('henry'))).changes;
+    await expect.poll(changes).toEqual({ layer_height: '0.1' });
+
+    await pickPrint('0.15mm QUALITY @COREONE');
+    await expect.poll(changes).toEqual({});
+    const note = page.getByTestId('dropped-changes');
+    await expect
+      .element(note)
+      .toMatchTextContent('1 changed setting went with the old preset.');
+    await note.getByRole('button', { name: 'Put back' }).click();
+    await expect.poll(changes).toEqual({ layer_height: '0.1' });
+    await expect.element(note).not.toBeInTheDocument();
+  });
 
   it('slices for a busy printer and refreshes its waiting count when the job is added', async () => {
     const remember = memory();

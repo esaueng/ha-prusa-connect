@@ -89,7 +89,9 @@
   import { type DrawerMode, MODES } from '../../settings/visible';
   import type { SettingSection } from '../../settings/types';
   import {
+    bedOccupied,
     decidePrint,
+    defaultPrinterOf,
     plateBlockOf,
     printerBlockOf,
     printerChoicesOf,
@@ -244,9 +246,20 @@
   const printerChoice = $derived(remember.read(PRINTER_KEY) ?? undefined);
 
   const printers = $derived(printerChoicesOf(devices));
-  const printer = $derived(
-    printers.find((one) => one.id === printerChoice) ?? printers[0],
-  );
+  /**
+   * The printer the page opened for while none was chosen. It stays the
+   * plate's printer while others start and finish, so the bed under the parts
+   * never changes on its own.
+   */
+  let opened: string | undefined;
+  const printer = $derived.by(() => {
+    const one =
+      printers.find((one) => one.id === printerChoice) ??
+      printers.find((one) => one.id === opened) ??
+      defaultPrinterOf(printers);
+    opened = one?.id;
+    return one;
+  });
   const presetStore = new PresetStore(untrack(() => api));
   const own = new UserPresets(
     untrack(() => api.ownPresets),
@@ -517,7 +530,8 @@
     slicer: hasSlicer,
     // The plate is sliced as a 3MF project, so the storage must take one.
     storage: destination?.takes.project === true,
-    busy: flow.busy || loading,
+    busy: flow.busy,
+    importing: loading,
     reading: remember.reading ?? false,
   });
   const decision = $derived(
@@ -630,8 +644,32 @@
       ? { id: printId, base: printBase, own: ownPrint }
       : { id: filamentId, base: filamentBase, own: ownFilament };
 
+  /** The changes a preset picked just now took off the plate. */
+  let dropped = $state.raw<{
+    printer: string | undefined;
+    changes: Values;
+  }>();
+
+  /**
+   * Picks a preset. The settings changed over the last preset of its kind go
+   * with that preset, or they would hide what the new one is for. The page
+   * says so and can put them back.
+   */
   const pickPreset = (section: SettingSection, id: string): void => {
-    keep({ ...choices, [section]: id });
+    if (id === chosenOf(section).id) return;
+    const gone = sectionOf(choices.changes, section);
+    dropped =
+      Object.keys(gone).length > 0
+        ? { printer: printer?.id, changes: gone }
+        : undefined;
+    keep({ ...choices, [section]: id, changes: withoutSection(section) });
+  };
+
+  /** Puts the changes the last picked preset took off back over it. */
+  const restoreDropped = (): void => {
+    if (!dropped) return;
+    keep({ ...choices, changes: { ...choices.changes, ...dropped.changes } });
+    dropped = undefined;
   };
 
   const saveAs = async (
@@ -979,7 +1017,7 @@
     if (files.length > 0) void load(files);
   };
 
-  const dropped = (event: DragEvent): void => {
+  const droppedFiles = (event: DragEvent): void => {
     event.preventDefault();
     const files = [...(event.dataTransfer?.files ?? [])];
     if (files.length > 0) void load(files);
@@ -1064,9 +1102,16 @@
     importing: loading,
   });
 
-  const print = async (): Promise<void> => {
+  /** The printer the person is asked about, whose last print has ended. */
+  let clearing = $state.raw<{ id: string; name: string }>();
+
+  const print = async (clear = false): Promise<void> => {
     notice = undefined;
     if (decision.block !== undefined || !printer) return;
+    if (!clear && bedOccupied(printer)) {
+      clearing = { id: printer.id, name: printer.name };
+      return;
+    }
     // Keep the chosen printer when live updates reorder the list.
     if (printerChoice !== printer.id) choose(printer.id);
     const sent =
@@ -1202,6 +1247,19 @@
 
   $effect(() => {
     if (bed) scene?.bed(bed);
+  });
+
+  // The bed is certain once the presets were read, or could not be: until
+  // then a preset may still make it smaller. The plate then fits its parts to
+  // the bed, and again when another printer brings another one.
+  const bedCertain = $derived(
+    presetStore.list !== undefined || presetStore.listFault !== undefined,
+  );
+  $effect(() => {
+    if (!bed || !bedCertain) return;
+    untrack(() => {
+      plate.settle();
+    });
   });
 
   $effect(() => {
@@ -1537,7 +1595,7 @@
       ondragover={(event) => {
         event.preventDefault();
       }}
-      ondrop={dropped}
+      ondrop={droppedFiles}
     >
       <canvas
         class="absolute inset-0 size-full touch-none"
@@ -1811,6 +1869,22 @@
               />
             {/snippet}
           </PresetPickers>
+          {#if dropped && dropped.printer === printer?.id}
+            <p
+              class="flex items-center justify-between gap-2 border-s-2 border-primary ps-3 text-sm"
+              role="status"
+              data-part="dropped-changes"
+            >
+              <span
+                >{t('slicer.presets.droppedChanges', {
+                  count: Object.keys(dropped.changes).length,
+                })}</span
+              >
+              <Button variant="secondary" size="sm" onclick={restoreDropped}
+                >{t('slicer.presets.restoreChanges')}</Button
+              >
+            </p>
+          {/if}
           {#if unavailable.length > 0}
             <Collapsible>
               <CollapsibleTrigger variant="row">
@@ -1860,6 +1934,7 @@
         {#snippet simple()}
           <SimpleSettings
             shown={shownSimple}
+            nozzleMM={printerDetails?.nozzle_mm}
             presetBrimMM={simpleOf(presetValues).brim_width_mm}
             {destinations}
             storage={destination}
@@ -1888,6 +1963,23 @@
     blockedId="{id}-blocked"
     summary={view === 'preview' ? stats : undefined}
     {t}
+  />
+
+  <ConfirmDialog
+    open={clearing !== undefined}
+    onOpenChange={(open: boolean) => {
+      if (!open) clearing = undefined;
+    }}
+    variant="confirm"
+    title={t('slicer.plate.clearBed.title', { printer: clearing?.name ?? '' })}
+    description={t('slicer.plate.clearBed.description')}
+    confirmLabel={t('slicer.plate.clearBed.confirm')}
+    onConfirm={() => {
+      // The answer is about the printer asked about, not one chosen since.
+      const asked = clearing;
+      clearing = undefined;
+      if (asked && asked.id === printer?.id) void print(true);
+    }}
   />
 
   {#snippet stats()}

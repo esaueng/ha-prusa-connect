@@ -7,7 +7,9 @@ import {
   xl,
 } from '../views/prepare-panel/prepare-fixtures';
 import {
+  bedOccupied,
   decidePrint,
+  defaultPrinterOf,
   type PlateReadiness,
   printerChoiceOf,
   printerChoicesOf,
@@ -21,6 +23,7 @@ const ready: PlateReadiness = {
   reading: false,
   storage: true,
   busy: false,
+  importing: false,
 };
 
 describe('a printer in the picker', () => {
@@ -62,6 +65,37 @@ describe('a printer in the picker', () => {
   });
 });
 
+describe('the printer the plate opens for', () => {
+  const noBed = (id: string, name: string, state: string) => {
+    const device = printer(id, name, state);
+    delete device.build_volume;
+    return device;
+  };
+
+  it('is one with a known bed, even while a printer without one is free', () => {
+    const choices = printerChoicesOf([noBed('klipper', 'A', 'IDLE'), charlie]);
+    expect(choices[0]?.id).toBe('klipper');
+    expect(defaultPrinterOf(choices)?.id).toBe('charlie');
+  });
+
+  it('is a free one among printers alike, and one the person may print on', () => {
+    expect(defaultPrinterOf(printerChoicesOf([charlie, henry]))?.id).toBe(
+      'henry',
+    );
+    expect(
+      defaultPrinterOf(printerChoicesOf([{ ...henry, verbs: [] }, charlie]))
+        ?.id,
+    ).toBe('charlie');
+  });
+
+  it('is the only printer there is, and none without printers', () => {
+    expect(
+      defaultPrinterOf(printerChoicesOf([noBed('k', 'K', 'OFFLINE')]))?.id,
+    ).toBe('k');
+    expect(defaultPrinterOf([])).toBeUndefined();
+  });
+});
+
 describe('what the Print button does', () => {
   it('prints on an idle or ready printer', () => {
     expect(decidePrint(printerChoiceOf(henry), ready, 'queueInstall')).toEqual({
@@ -77,8 +111,8 @@ describe('what the Print button does', () => {
     ).toEqual({ action: 'print', block: undefined });
   });
 
-  it('queues on a printer that prints or holds a finished print', () => {
-    for (const state of ['PRINTING', 'PAUSED', 'FINISHED', 'STOPPED', 'BUSY']) {
+  it('queues on a printer at work', () => {
+    for (const state of ['PRINTING', 'PAUSED', 'ATTENTION', 'BUSY']) {
       const busy = printerChoiceOf(printer('b', 'B', state));
       expect(decidePrint(busy, ready, undefined)).toEqual({
         action: 'queue',
@@ -90,6 +124,29 @@ describe('what the Print button does', () => {
         block: 'queueInstall',
       });
     }
+  });
+
+  it('prints on a printer whose last print ended, after the bed is said to be clear', () => {
+    for (const state of ['FINISHED', 'STOPPED']) {
+      const ended = printerChoiceOf(printer('e', 'E', state));
+      expect(decidePrint(ended, ready, 'queueInstall')).toEqual({
+        action: 'print',
+        block: undefined,
+      });
+      expect(bedOccupied(ended)).toBe(true);
+    }
+    expect(bedOccupied(printerChoiceOf(henry))).toBe(false);
+    expect(bedOccupied(printerChoiceOf(charlie))).toBe(false);
+  });
+
+  it('says a missing slicer before the presets it would bring', () => {
+    expect(
+      decidePrint(
+        printerChoiceOf(henry),
+        { ...ready, slicer: false, profile: false, outside: 1 },
+        undefined,
+      ).block,
+    ).toBe('noSlicer');
   });
 
   it('refuses a printer that is away, in error or not the person’s to use', () => {
