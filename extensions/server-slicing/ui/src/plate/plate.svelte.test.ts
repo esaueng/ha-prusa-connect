@@ -148,6 +148,55 @@ describe('the parts on the plate', () => {
     expect(plate.parts).toEqual([]);
     plate.dispose();
   });
+
+  it('starts anew as one step, which Undo takes back', () => {
+    const plate = plateOf();
+    const old = placed(plate, [60, 60]);
+    plate.addModifier(old.id, 'ParameterModifier', 'box');
+    const { triangles } = plate;
+    plate.add(
+      { parts: [{ geometry: box(20, 20, 20) }], preservePlacement: false },
+      'new.stl',
+      true,
+    );
+    expect(plate.parts.map((part) => part.name)).toEqual(['new.stl']);
+    // The bed is free, so the new part stands in its middle.
+    expect([plate.parts[0]?.x, plate.parts[0]?.y]).toEqual([125, 105]);
+    expect(plate.selected).toEqual([plate.parts[0]?.id]);
+    expect(plate.modifier).toBeUndefined();
+    plate.undo();
+    expect(plate.parts.map((part) => part.id)).toEqual([old.id]);
+    expect(plate.triangles).toBe(triangles);
+    plate.dispose();
+  });
+
+  it('keeps the plate, its Undo and its Redo when it refuses to start anew', () => {
+    const plate = plateOf();
+    const part = placed(plate, [60, 60]);
+    plate.place(part.id, { x: 70 });
+    plate.place(part.id, { x: 80 });
+    plate.undo();
+    const { parts, revision } = plate;
+    const huge = new BufferGeometry().setAttribute(
+      'position',
+      new Float32BufferAttribute(new Float32Array(2_500_001 * 9), 3),
+    );
+    expect(
+      plate.add(
+        { parts: [{ geometry: huge }], preservePlacement: false },
+        'x',
+        true,
+      ),
+    ).toBe('tooManyTriangles');
+    expect(plate.parts).toBe(parts);
+    expect(plate.revision).toBe(revision);
+    plate.redo();
+    expect(plate.parts[0]?.x).toBe(80);
+    plate.undo();
+    plate.undo();
+    expect(plate.parts[0]?.x).toBe(60);
+    plate.dispose();
+  });
 });
 
 describe('selecting', () => {

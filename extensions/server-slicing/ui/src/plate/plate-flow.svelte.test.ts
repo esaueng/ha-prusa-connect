@@ -972,6 +972,84 @@ describe('following a job while it slices', () => {
     expect(api.cancel.mock.calls[0]?.[1].aborted).toBe(false);
   });
 
+  /** Submits a job the server answers only when the test says so. */
+  const submitting = () => {
+    let queued: (job: Job) => void = () => undefined;
+    const api = recording({
+      submit: () =>
+        new Promise<Job>((resolve) => {
+          queued = resolve;
+        }),
+    });
+    return {
+      api,
+      queued: () => {
+        queued({ ...placedJob, revision: 1 });
+      },
+    };
+  };
+
+  it('cancels a job the server queued as the page closed', async () => {
+    const controller = new AbortController();
+    const { api, queued } = submitting();
+    const flow = new PlateFlow(api, controller.signal, 1);
+    const sliced = flow.slice(inputOf());
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+
+    controller.abort();
+    // The action ends at once, and the request goes on to learn the job.
+    await expect(sliced).resolves.toBeUndefined();
+    expect(api.submit.mock.calls[0]?.[1].aborted).toBe(false);
+    expect(api.cancel).not.toHaveBeenCalled();
+    queued();
+    await expect.poll(() => api.cancel.mock.calls.length).toBe(1);
+    expect(api.cancel.mock.calls[0]?.[0]).toBe(placedJob.id);
+    expect(api.job).not.toHaveBeenCalled();
+  });
+
+  it('cancels a job the server queued as the plate changed', async () => {
+    const { api, queued } = submitting();
+    let changed = false;
+    const input = inputOf();
+    const flow = new PlateFlow(api, new AbortController().signal, 1);
+    const printed = flow.print(input, henryPrinter, () => ({
+      ...unchangedFor(input)(),
+      ...(changed ? { printer: 'xl' } : {}),
+    }));
+    await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+
+    changed = true;
+    queued();
+    await expect(printed).resolves.toBe(false);
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.job).not.toHaveBeenCalled();
+    expect(api.print).not.toHaveBeenCalled();
+  });
+
+  it('lets a cancel reach the server when the page closes right after it', async () => {
+    const controller = new AbortController();
+    const server = steppedServer();
+    const api = recording({
+      job: server.job,
+      // As the client does, the request ends with its signal.
+      cancel: (_id, signal) =>
+        new Promise<Job>((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    });
+    const flow = new PlateFlow(api, controller.signal, 1);
+    const sliced = flow.slice(inputOf());
+
+    await server.answer(at(3, { stage: 'slicing', progress: 10 }));
+    void flow.cancel();
+    controller.abort();
+    await expect(sliced).resolves.toBeUndefined();
+    expect(api.cancel).toHaveBeenCalledTimes(1);
+    expect(api.cancel.mock.calls[0]?.[1].aborted).toBe(false);
+  });
+
   it('sends no cancel for a person who has signed out', async () => {
     const session = new AbortController();
     const server = steppedServer();
