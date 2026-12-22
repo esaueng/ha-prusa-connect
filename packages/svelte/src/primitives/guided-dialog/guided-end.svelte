@@ -19,7 +19,7 @@
   <span
     aria-hidden="true"
     class={[
-      'rounded-panel flex size-10 shrink-0 items-center justify-center',
+      'flex size-10 shrink-0 items-center justify-center rounded-sm',
       endTiles[status],
     ]}
   >

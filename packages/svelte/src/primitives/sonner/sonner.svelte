@@ -63,6 +63,8 @@
   that passes a value into the styles). `--border-radius` reads `--radius-sm`
   rather than `--radius`, which this theme does not declare.
 
+  The font is set here too: sonner names the system's own on the same element.
+
   There is no `--width` here. svelte-sonner writes that one itself with a
   `style:` directive, which no style attribute can beat, and its own
   `max-width: 600px` block already makes the toast fit a narrow screen.
@@ -74,7 +76,7 @@
   {pauseWhenPageIsHidden}
   containerAriaLabel={stackLabel}
   closeButtonAriaLabel={closeToastLabel}
-  style="--normal-bg: var(--popover); --normal-text: var(--popover-foreground); --normal-border: var(--border); --border-radius: var(--radius-sm)"
+  style="--normal-bg: var(--popover); --normal-text: var(--popover-foreground); --normal-border: var(--border); --border-radius: var(--radius-sm); font-family: var(--font-sans)"
   {...rest}
 >
   {#snippet successIcon()}

@@ -12,7 +12,7 @@
 <!-- The chrome with a stand-in for the pane. -->
 <Story name="Default" asChild>
   <SettingsScreen>
-    <section class="rounded-panel bg-card p-6 text-card-foreground">
+    <section class="rounded-md bg-card p-6 text-card-foreground">
       <h2 class="text-lead font-semibold">Account</h2>
     </section>
   </SettingsScreen>

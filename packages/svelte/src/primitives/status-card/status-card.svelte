@@ -51,7 +51,7 @@
         <span
           data-slot="status-dot"
           aria-hidden="true"
-          class={['rounded-badge size-2 shrink-0', dots[tone]]}
+          class={['size-2 shrink-0 rounded-xs', dots[tone]]}
         ></span>
       {/if}
       <svelte:element

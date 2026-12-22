@@ -78,7 +78,9 @@
         shows('printer') ? printer : undefined,
         shows('started') ? formatDateTime(row.started) : undefined,
         shows('duration') ? span(row) : undefined,
-        shows('progress') ? formatUnit(row.progress, '%') : undefined,
+        shows('progress')
+          ? formatUnit(row.progress, '%', { maximumFractionDigits: 0 })
+          : undefined,
       ]}
       {...shows('preview') ? { leading: preview } : {}}
       roomy={shows('preview')}

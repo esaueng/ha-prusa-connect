@@ -174,7 +174,7 @@
                   class="flex-1"
                 />
                 <span class="shrink-0 tabular-nums">
-                  {formatUnit(row.progress, '%')}
+                  {formatUnit(row.progress, '%', { maximumFractionDigits: 0 })}
                 </span>
               </div>
             </TableCell>
