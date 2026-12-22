@@ -257,6 +257,10 @@ type Job struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// ReplacedAt is when a later job wrote its G-code over the file of this
+	// one, whoever asked for it. The jobs are compared for each answer, so
+	// this is never kept.
+	ReplacedAt *time.Time `json:"replaced_at,omitempty"`
 
 	Error  *Problem `json:"error,omitempty"`
 	Result *Result  `json:"result,omitempty"`

@@ -45,7 +45,7 @@
   }: {
     view: Pick<
       ModelHistory,
-      'load' | 'fault' | 'jobs' | 'prints' | 'older' | 'cancel'
+      'load' | 'fault' | 'jobs' | 'prints' | 'more' | 'cancel'
     >;
     devices: readonly { id: string; name?: string }[];
     /** The page of one slicing job. */
@@ -92,7 +92,8 @@
           ),
         );
 
-  const printedOf = (job: Job): string =>
+  const printedOf = (job: Job): string | undefined =>
+    view.prints &&
     t('slicer.model.printed', {
       count: view.prints.filter((one) => one.job.id === job.id).length,
     });
@@ -129,45 +130,53 @@
       </CardContent>
     </Card>
   {:else if view.load === 'ready'}
-    <Card data-part="model-prints">
-      <CardContent class="flex flex-col gap-3">
-        {@render heading(t('slicer.model.prints'))}
-        {#if view.prints.length === 0}
-          <EmptyState
-            icon={HistoryIcon}
-            heading={t('slicer.model.noPrints')}
-            headingLevel="h3"
-            description={t('slicer.model.noPrintsHint')}
-          />
-        {:else}
-          <RowList>
-            {#each view.prints as one (one.print.id)}
-              {@const state = stateOf(one)}
-              {#snippet badge()}
-                <Badge variant={badges[PRINTER_STATE_TONE[state]]}>
-                  {t(PRINTER_STATE_LABEL_KEY[state])}
-                </Badge>
-              {/snippet}
-              <DataRow
-                href={`/jobs/${encodeURIComponent(one.print.id)}`}
-                primary={formatDateTime(one.print.started)}
-                wrapValues
-                data-print={one.print.id}
-                secondaryValues={[
-                  badge,
-                  printerOf(one),
-                  tookOf(one),
-                  one.job.result?.filament_type,
-                ]}
-              />
-            {/each}
-          </RowList>
-        {/if}
-        {#if view.older}
-          <p class="text-xs text-muted-foreground">{t('slicer.model.older')}</p>
-        {/if}
-      </CardContent>
-    </Card>
+    <!-- A read of the prints that failed says so above, and no card says that
+         there are none. -->
+    {#if view.prints ?? !view.fault}
+      <Card data-part="model-prints">
+        <CardContent class="flex flex-col gap-3">
+          {@render heading(t('slicer.model.prints'))}
+          {#if view.prints === undefined}
+            <Skeleton class="h-12 w-full" />
+          {:else if view.prints.length === 0}
+            <EmptyState
+              icon={HistoryIcon}
+              heading={t('slicer.model.noPrints')}
+              headingLevel="h3"
+              description={t('slicer.model.noPrintsHint')}
+            />
+          {:else}
+            <RowList>
+              {#each view.prints as one (one.print.id)}
+                {@const state = stateOf(one)}
+                {#snippet badge()}
+                  <Badge variant={badges[PRINTER_STATE_TONE[state]]}>
+                    {t(PRINTER_STATE_LABEL_KEY[state])}
+                  </Badge>
+                {/snippet}
+                <DataRow
+                  href={`/jobs/${encodeURIComponent(one.print.id)}`}
+                  primary={formatDateTime(one.print.started)}
+                  wrapValues
+                  data-print={one.print.id}
+                  secondaryValues={[
+                    badge,
+                    printerOf(one),
+                    tookOf(one),
+                    one.job.result?.filament_type,
+                  ]}
+                />
+              {/each}
+            </RowList>
+          {/if}
+          {#if view.more}
+            <p class="text-xs text-muted-foreground">
+              {t('slicer.model.more')}
+            </p>
+          {/if}
+        </CardContent>
+      </Card>
+    {/if}
     <Card>
       <CardContent class="flex flex-col gap-3">
         {@render heading(t('slicer.model.slices'))}

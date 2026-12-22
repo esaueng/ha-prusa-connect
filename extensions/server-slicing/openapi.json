@@ -4642,6 +4642,11 @@
             "description": "When it ended.",
             "format": "date-time"
           },
+          "replaced_at": {
+            "type": "string",
+            "description": "When a later job wrote its G-code over the file of this one. The file at the path of the result is that job's from then on. Absent while the file is this job's.",
+            "format": "date-time"
+          },
           "error": {
             "$ref": "#/components/schemas/JobError"
           },

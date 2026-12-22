@@ -23,7 +23,7 @@ export interface ModelPrint {
 /** How often the tab reads the jobs and the prints again. */
 export const HISTORY_REFRESH_MS = 10_000;
 
-/** How many pages of ended prints one read takes. */
+/** How many pages of prints one read takes, of those running and of the rest. */
 const PRINT_PAGES = 5;
 
 const PAGE = 200;
@@ -33,7 +33,8 @@ const lastPart = (path: string): string =>
 
 /**
  * The prints that ran the G-code of these jobs, newest first. A print belongs
- * to the newest job that had written its file when it started.
+ * to the job whose file was at its path when it started. A later job may have
+ * written over that file, one of another model too, and the server says when.
  */
 export const printsOf = (
   jobs: readonly Job[],
@@ -47,11 +48,12 @@ export const printsOf = (
       const started = Date.parse(print.started);
       const [job] = jobs
         .filter(
-          ({ result, finished_at: done }) =>
+          ({ result, finished_at: done, replaced_at: replaced }) =>
             result !== undefined &&
             done !== undefined &&
             names.includes(lastPart(result.path)) &&
-            Date.parse(done) <= started,
+            Date.parse(done) <= started &&
+            (replaced === undefined || Date.parse(replaced) > started),
         )
         .sort(
           (a, b) =>
@@ -67,9 +69,10 @@ export class ModelHistory {
   fault = $state<FaultText | undefined>(undefined);
   /** The jobs that sliced the model, newest first. */
   jobs = $state.raw<readonly Job[]>([]);
-  prints = $state.raw<readonly ModelPrint[]>([]);
-  /** Prints older than the ones read were left out. */
-  older = $state(false);
+  /** Undefined until the server said which prints there are. */
+  prints = $state.raw<readonly ModelPrint[] | undefined>(undefined);
+  /** More prints than one read takes were left out. */
+  more = $state(false);
 
   readonly #api: Pick<SlicerApi, 'listJobs' | 'cancelJob'>;
   readonly #core: Pick<ModuleHost['client'], 'listJobs'>;
@@ -130,55 +133,72 @@ export class ModelHistory {
         { query: { file: this.#file, limit: PAGE } },
         signal,
       );
-      const { prints, older } = await this.#printsSince(jobs, signal);
-      if (signal.aborted) return;
-      this.jobs = jobs;
-      this.prints = printsOf(jobs, prints);
-      this.older = older;
-      this.fault = undefined;
-      this.load = 'ready';
+      this.#hold(() => {
+        // The slices are drawn even when the prints cannot be read.
+        this.jobs = jobs;
+        this.load = 'ready';
+      });
+      const { prints, more } = await this.#printsSince(jobs, signal);
+      this.#hold(() => {
+        this.prints = printsOf(jobs, prints);
+        this.more = more;
+        this.fault = undefined;
+      });
     } catch (thrown) {
-      if (signal.aborted) return;
-      this.fault = describeFault(thrown);
-      // What was read before stays on the page, beside the fault.
-      if (this.load === 'loading') this.load = 'failed';
+      this.#hold(() => {
+        this.fault = describeFault(thrown);
+        // What was read before stays on the page, beside the fault.
+        if (this.load === 'loading') this.load = 'failed';
+      });
     }
+  }
+
+  /** An answer to a page that was closed meanwhile changes nothing. */
+  #hold(answer: () => void): void {
+    if (!this.#controller.signal.aborted) answer();
   }
 
   /** Every print since the oldest of these jobs wrote its file. */
   async #printsSince(
     jobs: readonly Job[],
     signal: AbortSignal,
-  ): Promise<{ prints: CorePrint[]; older: boolean }> {
+  ): Promise<{ prints: CorePrint[]; more: boolean }> {
     const done = jobs.flatMap(({ result, finished_at: at }) =>
       result && at ? [at] : [],
     );
-    if (done.length === 0) return { prints: [], older: false };
+    if (done.length === 0) return { prints: [], more: false };
     const from = done.reduce((a, b) => (Date.parse(a) < Date.parse(b) ? a : b));
 
-    const running = await this.#core.listJobs(
-      { query: { phase: 'running', limit: PAGE } },
-      signal,
+    const running = await this.#pages({ phase: 'running' }, signal);
+    const since = await this.#pages({ from }, signal);
+
+    // A print that ended between the two reads is in both.
+    const still = running.prints.filter(
+      (print) => !since.prints.some((one) => one.id === print.id),
     );
-    const ended: CorePrint[] = [];
+
+    return {
+      prints: [...still, ...since.prints],
+      more: running.more || since.more,
+    };
+  }
+
+  async #pages(
+    query: { phase?: 'running'; from?: string },
+    signal: AbortSignal,
+  ): Promise<{ prints: CorePrint[]; more: boolean }> {
+    const prints: CorePrint[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < PRINT_PAGES; page += 1) {
       const read = await this.#core.listJobs(
-        {
-          query: { from, limit: PAGE, ...(cursor ? { cursor } : {}) },
-        },
+        { query: { ...query, limit: PAGE, ...(cursor ? { cursor } : {}) } },
         signal,
       );
-      ended.push(...(read.items ?? []));
+      prints.push(...(read.items ?? []));
       cursor = read.cursor;
       if (!cursor) break;
     }
 
-    // A print that ended between the two reads is in both.
-    const still = (running.items ?? []).filter(
-      (print) => !ended.some((one) => one.id === print.id),
-    );
-
-    return { prints: [...still, ...ended], older: Boolean(cursor) };
+    return { prints, more: Boolean(cursor) };
   }
 }
