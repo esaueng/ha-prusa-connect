@@ -1,10 +1,10 @@
-// The cameras a printer declares, and the two URLs a browser loads a frame
-// from. A service names the SDK operation and its parameters and keeps no
-// state (svelte-data.md).
+// The cameras a printer declares, their still pictures and their live views. A
+// service names the SDK operation and its parameters and keeps no state
+// (svelte-data.md).
 //
-// A frame is an `<img>` or a `<video>` whose `src` the browser loads with the
-// page's own cookie, so the SDK builds the URL and the element loads it. No
-// `fetch` and no `EventSource` are involved (frontend-structure.md).
+// A picture is read through the SDK rather than by an `<img>`, because the
+// answer says what an element cannot: when the camera took the picture, and
+// whether a camera with none has sent nothing or does not answer.
 import type { PrusaConnect, Operation, OperationRequest } from '@prusa/connect';
 
 /** The cameras this caller may see, as `list-cameras` answers. */
@@ -21,13 +21,34 @@ export interface UrlBuilder {
   urlOf(operation: Operation, request: OperationRequest): string;
 }
 
+/**
+ * What sends an operation whose answer is not JSON. `PrusaConnect.transport`
+ * satisfies it.
+ */
+export interface RawCaller {
+  call(
+    operation: Operation,
+    request: OperationRequest,
+    signal?: AbortSignal,
+  ): Promise<Response>;
+}
+
 /** What the cameras store needs of the SDK, and no more. */
 export type CamerasClient = Pick<
   PrusaConnect,
   'listCameras' | 'watchCamera'
 > & {
-  readonly transport: UrlBuilder;
+  readonly transport: UrlBuilder & RawCaller;
 };
+
+/** One still picture as the server answered it. */
+export interface StillAnswer {
+  readonly blob: Blob;
+  /** When the camera took it, in milliseconds of this browser's clock. */
+  readonly taken: number;
+  /** What the server calls the picture's time. The same twice is one picture. */
+  readonly stamp: string;
+}
 
 // `get-camera-snapshot`, `stream-camera` and `put-camera-snapshot`, as the operation table declares
 // them. They are written out here because this package imports the SDK for
@@ -66,6 +87,45 @@ export const readCameras = (
     deviceId === undefined ? {} : { query: { device: deviceId } },
   );
 
+const NO_CONTENT = 204;
+
+const dateOf = (response: Response, header: string): number =>
+  Date.parse(response.headers.get(header) ?? '');
+
+/**
+ * When the camera took the picture an answer carries. Both dates are the
+ * server's, so how far they are apart holds however wrong this browser's clock
+ * is. An answer without them counts as taken now.
+ */
+const takenAt = (response: Response): number => {
+  const age = dateOf(response, 'Date') - dateOf(response, 'Last-Modified');
+
+  return Date.now() - (Number.isFinite(age) ? Math.max(0, age) : 0);
+};
+
+/**
+ * One still picture, or undefined for a camera that has sent none. `at` goes
+ * onto the query, so no cache on the way answers with an older one.
+ */
+export const readPicture = async (
+  client: CamerasClient,
+  camera: string,
+  at: number,
+  signal?: AbortSignal,
+): Promise<StillAnswer | undefined> => {
+  const response = await client.transport.call(
+    SNAPSHOT,
+    { path: { camera }, query: { tick: at } },
+    signal,
+  );
+  if (response.status === NO_CONTENT) return undefined;
+  const taken = takenAt(response);
+  const blob = await response.blob();
+  if (blob.size === 0) return undefined;
+
+  return { blob, taken, stamp: response.headers.get('Last-Modified') ?? '' };
+};
+
 /**
  * The address of one still frame. `tick` goes onto the query so that a new
  * value gives the browser a new URL, which is what makes it load a new frame
@@ -83,8 +143,8 @@ export const pushUrl = (client: CamerasClient, camera: string): string =>
   client.transport.urlOf(PUSH, { path: { camera } });
 
 /**
- * Answers a browser's SDP offer for one camera's H.264 live view, which the
- * server relays over WebRTC. The answer already carries every candidate.
+ * Answers a browser's SDP offer for one camera's H.264 or H.265 live view,
+ * which the server relays over WebRTC. The answer already carries every candidate.
  */
 export const watchCamera = (
   client: CamerasClient,
@@ -97,6 +157,14 @@ export const watchCamera = (
 /** The address of the live view. The browser reads it as a multipart stream. */
 export const streamUrl = (client: CamerasClient, camera: string): string =>
   client.transport.urlOf(STREAM, { path: { camera } });
+
+/** Opens one camera's MJPEG live view, whose body is a multipart stream. */
+export const openStream = (
+  client: CamerasClient,
+  camera: string,
+  signal?: AbortSignal,
+): Promise<Response> =>
+  client.transport.call(STREAM, { path: { camera } }, signal);
 
 // How long a camera says it waits between two frames.
 //
