@@ -590,7 +590,7 @@
               <RefreshCwIcon aria-hidden="true" />
             </Button>
             {#if !atRoot}
-              <!-- Same width as the one that hides a list preview. -->
+              <!-- Gone at the width where a list's previews have one size. -->
               <div
                 class={[
                   'flex items-center gap-3',

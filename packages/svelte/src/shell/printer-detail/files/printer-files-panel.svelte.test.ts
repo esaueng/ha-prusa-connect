@@ -47,6 +47,11 @@ const DRIVES = [
   entry({ folder: true, name: 'sd', path: 'sd', size: 0 }),
 ];
 
+/** A picture that loads. A row draws the icon for one that does not. */
+const PICTURE =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const LONG = 'Planetary_Gear_16T_reinforced_v4_FINAL.bgcode';
+
 // A source whose expanded folders behave like the store's: expanding one
 // lists what the fixture holds under it.
 const source = (over: Partial<PrinterFilesSource> = {}): PrinterFilesSource => {
@@ -231,9 +236,9 @@ describe('PrinterFilesPanel', () => {
     });
   });
 
-  // A list preview is hidden on a phone-width pane, so the slider that sizes
-  // it goes too.
-  it('hides the thumbnail slider where the list previews are hidden', async () => {
+  // A list preview has one size on a phone-width pane, so the slider that
+  // sizes it goes.
+  it('hides the thumbnail slider where the list previews have one size', async () => {
     await page.viewport(375, 900);
     const { container } = await render(PrinterFilesPanel, { props: props() });
     await expect.element(page.getByText('bracket.bgcode')).toBeVisible();
@@ -241,6 +246,170 @@ describe('PrinterFilesPanel', () => {
     const slider = container.querySelector('[data-slot="slider"]');
     expect(slider).not.toBeNull();
     expect(slider?.getClientRects()).toHaveLength(0);
+  });
+
+  // The picture tells one plate from the next, on a phone as well. It leaves
+  // the name little room, so the whole name stands beside it.
+  it('shows the picture and the whole name on a phone-width pane', async () => {
+    await page.viewport(375, 900);
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({
+          entries: [FOLDER, entry({ name: LONG, path: `usb/${LONG}` })],
+        }),
+        thumbnailFor: (path) => (path === `usb/${LONG}` ? PICTURE : undefined),
+      }),
+    });
+
+    const picture = page.getByRole('button', { name: `Preview of ${LONG}` });
+    await expect.element(picture).toBeVisible();
+
+    // The folder's icon has the same box, so the names line up.
+    const boxes = [
+      ...container.querySelectorAll('tbody [data-slot="file-thumbnail"]'),
+    ].map((each) => each.getBoundingClientRect());
+    const { left } = picture.element().getBoundingClientRect();
+    expect(boxes.map((box) => [box.left, box.width, box.height])).toEqual([
+      [left, 56, 56],
+      [left, 56, 56],
+    ]);
+
+    const names = container.querySelectorAll<HTMLElement>(
+      'tbody [data-slot="clipped-name"]',
+    );
+    expect(names).toHaveLength(2);
+    for (const name of names) {
+      expect(getComputedStyle(name).display).toBe('block');
+      expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    }
+
+    const scroller = page.getByRole('table').element().parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+
+    await picture.click();
+    await expect.element(picture).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  // A name that wraps can shrink to one letter, so a badge beside it would
+  // take the room.
+  it('puts a badge under the name on a phone-width pane', async () => {
+    await page.viewport(375, 900);
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({
+          entries: [entry({ name: 'fw.bbf', path: 'usb/fw.bbf' })],
+        }),
+      }),
+    });
+
+    const badge = page.getByText('Firmware');
+    await expect.element(badge).toBeVisible();
+    const name = container.querySelector('tbody [data-slot="clipped-name"]')!;
+    expect(badge.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      name.getBoundingClientRect().bottom,
+    );
+  });
+
+  // A folder is expanded on a wide pane alone, and stays so when a phone is
+  // turned upright. The badge is the widest thing beside a picture.
+  it('fits a file in nested folders on a phone-width pane', async () => {
+    const folderAt = (path: string): PrinterFileEntry =>
+      entry({ folder: true, name: path.split('/').at(-1)!, path, size: 0 });
+    const model = entry({ name: 'part.3mf', path: 'usb/a/b/c/part.3mf' });
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        // With a menu on each row, which a count of an open folder is beside.
+        device: deleter(),
+        files: source({
+          entries: [folderAt('usb/a')],
+          expanded: {
+            'usb/a': [folderAt('usb/a/b')],
+            'usb/a/b': [folderAt('usb/a/b/c')],
+            'usb/a/b/c': [model],
+          },
+        }),
+      }),
+    });
+    await expect.element(page.getByText('Model only')).toBeVisible();
+    const counts = page.getByText('1 item').elements();
+    expect(counts).toHaveLength(3);
+    const lefts = () =>
+      [...container.querySelectorAll('tbody [data-slot="file-thumbnail"]')].map(
+        (box) => box.getBoundingClientRect().left,
+      );
+    const [first, second, third, fourth] = lefts() as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    const step = second - first;
+    expect(step).toBeGreaterThan(10);
+    expect(third - second).toBeCloseTo(step, 0);
+    expect(fourth - third).toBeCloseTo(step, 0);
+
+    // The narrowest pane that still draws a picture. The letters stand apart,
+    // because the font of the app is wider than the one of a test.
+    container.style.letterSpacing = '0.08em';
+    await page.viewport(282, 900);
+    await vi.waitFor(() => {
+      expect(lefts()[1]! - lefts()[0]!).toBeLessThan(step);
+    });
+    expect(lefts()[1]).toBeGreaterThan(lefts()[0]!);
+    expect(lefts()[2]).toBeGreaterThan(lefts()[1]!);
+    // The steps end at the second folder, however deep a file lies.
+    expect(lefts()[3]).toBe(lefts()[2]);
+    // A count beside the menu would take the room of every name.
+    for (const count of counts) {
+      expect(count.getClientRects()).toHaveLength(0);
+    }
+    expect(
+      container
+        .querySelector('tbody [data-slot="file-thumbnail"]')!
+        .getBoundingClientRect().width,
+    ).toBe(56);
+
+    const scroller = page.getByRole('table').element().parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+  });
+
+  it('gives the narrowest pane to the name alone', async () => {
+    await page.viewport(280, 900);
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({
+          entries: [FOLDER, entry({ name: LONG, path: `usb/${LONG}` })],
+        }),
+        thumbnailFor: () => PICTURE,
+      }),
+    });
+
+    await expect.element(page.getByRole('table')).toBeVisible();
+    const pictures = container.querySelectorAll(
+      'tbody [data-slot="file-thumbnail"]',
+    );
+    expect(pictures).toHaveLength(2);
+    for (const picture of pictures) {
+      expect(picture.getClientRects()).toHaveLength(0);
+    }
+
+    const scroller = page.getByRole('table').element().parentElement!;
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+  });
+
+  it('keeps a name on one line where the pane has room', async () => {
+    const { container } = await render(PrinterFilesPanel, {
+      props: props({
+        files: source({
+          entries: [entry({ name: LONG, path: `usb/${LONG}` })],
+        }),
+      }),
+    });
+
+    await expect.element(page.getByRole('table')).toBeVisible();
+    const name = container.querySelector('tbody [data-slot="clipped-name"]')!;
+    expect(getComputedStyle(name).display).toBe('grid');
+    expect(name.getBoundingClientRect().height).toBeLessThan(30);
   });
 
   // The trail is rooted at the drive.
