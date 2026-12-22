@@ -358,9 +358,7 @@ describe('the prints of a file', () => {
 
     await expect.element(page.getByRole('alert')).toBeVisible();
     expect(
-      page
-        .getByRole('status', { name: 'Reading the prints of this file' })
-        .query(),
+      page.getByRole('status', { name: 'Reading the prints' }).query(),
     ).toBeNull();
     expect(page.getByText('Not printed yet').query()).toBeNull();
   });

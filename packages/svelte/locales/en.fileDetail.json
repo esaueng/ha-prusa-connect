@@ -21,7 +21,7 @@
   "fileDetail.fact.where": "Location",
   "fileDetail.missing.detail": "This server holds no file at this path.",
   "fileDetail.missing.heading": "No such file",
-  "fileDetail.prints.loading": "Reading the prints of this file",
+  "fileDetail.prints.loading": "Reading the prints",
   "fileDetail.prints.match": "These prints ran this file as this server sent it. A print of a copy carried over on a USB drive is not listed.",
   "fileDetail.prints.none.detail": "A print shows here once this server has sent the file to a printer and it has started.",
   "fileDetail.prints.none.heading": "Not printed yet",
