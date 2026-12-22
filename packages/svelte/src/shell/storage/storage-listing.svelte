@@ -386,6 +386,10 @@
                   glyphSrc={iconSrcFor(entry)}
                   size={entry.folder ? 'md' : 'wide'}
                   class={[
+                    // A picture is a button of its own. An icon is none, and
+                    // lets the press through to the row.
+                    ABOVE_ROW_LINK,
+                    'pointer-events-none enabled:pointer-events-auto',
                     PHONE_PREVIEW,
                     !entry.folder && [
                       'max-w-file-preview',
