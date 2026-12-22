@@ -26,6 +26,7 @@
     FaultAlert,
     Input,
     Label,
+    toast,
   } from '@prusa/connect-ui/primitives';
   import type { Device } from '@prusa/connect-ui/domain';
   import { parseFileRef } from '@prusa/connect-ui/slots';
@@ -43,6 +44,8 @@
     PaintStroke,
   } from '../../plate/paint-stroke';
   import { AutoSlice } from '../../plate/auto-slice.svelte';
+  import { goTo, printerHref } from '../../go';
+  import { holdTab } from '../../plate/hold-tab';
   import { PlateFlow, signatureOf } from '../../plate/plate-flow.svelte';
   import {
     plateScene,
@@ -90,6 +93,7 @@
   import { type DrawerMode, MODES } from '../../settings/visible';
   import type { SettingSection } from '../../settings/types';
   import {
+    actionFor,
     bedOccupied,
     decidePrint,
     defaultPrinterOf,
@@ -102,11 +106,13 @@
   import type { Remembered } from '../../remembered.svelte';
   import { ObjectList } from '../object-list';
   import { ObjectSettings } from '../object-settings';
+  import { OpenDialog } from '../open-dialog';
   import { PaintPanel } from '../paint-panel';
   import { PlateStatus } from '../plate-status';
   import { PlateToolbar, type ToolbarLink } from '../plate-toolbar';
   import { PlateTools } from '../plate-tools';
   import { PrintButton } from '../print-button';
+  import { PrintCard } from '../print-card';
   import { PresetActions } from '../preset-actions';
   import { NO_SLICER, PresetPickers } from '../preset-pickers';
   import { SettingsDrawer } from '../settings-drawer';
@@ -117,6 +123,7 @@
   import { SliceButton } from '../slice-button';
   import { SlicePreview } from '../slice-preview';
   import { SliceProgress } from '../slice-progress';
+  import { StoragePicker } from '../storage-picker';
   import { CutPanel } from '../cut-panel';
   import { MeasurePanel } from '../measure-panel';
   import { TransformPanel } from '../transform-panel';
@@ -163,10 +170,16 @@
 
   const id = $props.id();
   const controller = new AbortController();
+  /**
+   * Ends what the flow is doing. It outlives the page while a print asked for
+   * is on its way, and never the person's session.
+   */
+  const work = new AbortController();
   // The API and the store a workspace is mounted with stay its own.
+  const signedIn = untrack(() => api.signedIn);
   const flow = new PlateFlow(
     untrack(() => api),
-    controller.signal,
+    signedIn ? AbortSignal.any([work.signal, signedIn]) : work.signal,
   );
   // The Preview reads the G-code as it arrives where the API can stream it.
   const preview = new PreviewStore(
@@ -840,10 +853,10 @@
   const closed = (): boolean => controller.signal.aborted;
 
   /**
-   * Puts back the plate this browser kept, then opens the model in Storage
-   * the page was opened on. A page opened on a model starts from that model,
-   * unless the kept plate was opened on the same one: then the plate is
-   * put back as it was left, with the person's changes.
+   * Puts back the plate this browser kept, with the person's changes, then
+   * opens the model in Storage the page was opened on. The model is not read
+   * again when the kept plate was opened on it, and the person is asked first
+   * when the plate holds something else.
    */
   const openPlate = async (from: string | undefined): Promise<void> => {
     let kept;
@@ -862,17 +875,46 @@
       // A plate the person already changed refuses the kept one, and the
       // model is then not on it.
       sourceOpened = plate.reopen(kept.parts) && from !== undefined;
-    } else {
-      if (kept) freeParts(kept.parts);
-      if (from)
-        void load(
-          [api.read(from, controller.signal)],
-          [parseFileRef(from)?.path.split('/').at(-1) ?? ''],
-        ).then((added) => {
-          if (!closed()) sourceOpened = added > 0;
-        });
+    } else if (from !== undefined) {
+      // The kept plate comes back before the person is asked what the model
+      // is for, so nothing they made is lost by opening another one.
+      if (kept && kept.parts.length > 0 && plate.reopen(kept.parts))
+        opening = { ref: from, name: nameOf(from) };
+      else openSource(from);
     }
     reopened = readable;
+  };
+
+  const nameOf = (ref: string): string =>
+    parseFileRef(ref)?.path.split('/').at(-1) ?? '';
+
+  /** Models of Storage, named so that one that fails to read is named too. */
+  const loadStored = (refs: readonly string[]): Promise<number> =>
+    load(
+      refs.map((ref) => api.read(ref, controller.signal)),
+      refs.map(nameOf),
+    );
+
+  /** Reads the model the page was opened on onto the plate. */
+  const openSource = (from: string): void => {
+    void loadStored([from]).then((added) => {
+      if (!closed()) sourceOpened = added > 0;
+    });
+  };
+
+  /** The model the person is asked about: to add it, or to start anew. */
+  let opening = $state.raw<{ ref: string; name: string }>();
+
+  const answerOpening = (anew: boolean): void => {
+    const asked = opening;
+    opening = undefined;
+    if (!asked) return;
+    if (anew) {
+      // Taken off as one step, so Undo brings the last plate back.
+      plate.selectAll();
+      plate.remove();
+    }
+    openSource(asked.ref);
   };
 
   /**
@@ -1028,6 +1070,9 @@
     scene?.view(down);
   };
 
+  /** The dialog that adds models from Storage is open. */
+  let choosing = $state(false);
+
   const browse = (): void => {
     document.getElementById(`${id}-model`)?.click();
   };
@@ -1112,17 +1157,35 @@
       notice = { key: 'slicer.plate.notice.copied', params: { count: added } };
   };
 
+  /**
+   * The plate as it was when the page was left. A print asked for before
+   * goes on with it, since nobody can change that plate any more.
+   */
+  let left = $state.raw<SendSnapshot>();
+
   /** The plate and the printer as a send depends on them, read when asked. */
-  const now = (): SendSnapshot => ({
-    plate: JSON.stringify([signature, bed, printer?.bed]),
-    printer: printer?.id,
-    state: printer?.state,
-    action: decision.action,
-    sendable:
-      plate.printable &&
-      printerBlockOf(printer, flow.queueBlock(printer?.id)) === undefined,
-    importing: loading,
-  });
+  const now = (): SendSnapshot => {
+    const at = left
+      ? printerChoicesOf(devices).find((one) => one.id === left?.printer)
+      : printer;
+    const takes = printerBlockOf(at, flow.queueBlock(at?.id)) === undefined;
+    if (left)
+      return {
+        ...left,
+        printer: at?.id,
+        state: at?.state,
+        action: actionFor(at),
+        sendable: left.sendable && takes,
+      };
+    return {
+      plate: JSON.stringify([signature, bed, at?.bed]),
+      printer: at?.id,
+      state: at?.state,
+      action: decision.action,
+      sendable: plate.printable && takes,
+      importing: loading,
+    };
+  };
 
   /** The printer the person is asked about, whose last print has ended. */
   let clearing = $state.raw<{ id: string; name: string }>();
@@ -1136,11 +1199,89 @@
     }
     // Keep the chosen printer when live updates reorder the list.
     if (printerChoice !== printer.id) choose(printer.id);
-    const sent =
-      decision.action === 'queue'
-        ? await flow.enqueue(input(), printer, now)
-        : await flow.print(input(), printer, now);
-    if (sent) showPreview();
+    const { id: to, name } = printer;
+    const queued = decision.action === 'queue';
+    sent = undefined;
+    sendingTo = { id: to, name };
+    const sending = queued
+      ? flow.enqueue(input(), printer, now)
+      : flow.print(input(), printer, now);
+    holdTab(sending);
+    const ok = await sending;
+    if (left) {
+      report(ok, queued, { id: to, name });
+      return;
+    }
+    if (!ok) return;
+    sent = { id: to, name, queued };
+    showPreview();
+  };
+
+  /** Where the plate was sent, for the card that leads to the printer. */
+  let sent = $state.raw<{ id: string; name: string; queued: boolean }>();
+  /** The printer the plate is on its way to. */
+  let sendingTo: { id: string; name: string } | undefined;
+  /** The toast of a print that goes on after the page was left. */
+  let leaving: string | number | undefined;
+  /** The person took that print back. */
+  let withdrawn = false;
+
+  /**
+   * Says, on whatever page the person is now, that the print goes on, with a
+   * way to stop it for as long as nothing has reached the printer.
+   */
+  const sayLeaving = (): void => {
+    leaving = toast.loading(
+      t('slicer.sent.leaving', { printer: sendingTo?.name ?? '' }),
+      {
+        description: t('slicer.sent.leavingNote'),
+        action: {
+          label: t('slicer.sent.stop'),
+          onClick: (event) => {
+            // The toast stays until the print has stopped, or has started.
+            event.preventDefault();
+            void flow.withdraw(() => {
+              withdrawn = true;
+              work.abort();
+            });
+          },
+        },
+      },
+    );
+  };
+
+  /** Says what became of a print once its page was left. */
+  const report = (
+    ok: boolean,
+    queued: boolean,
+    to: { id: string; name: string },
+  ): void => {
+    if (leaving !== undefined) toast.dismiss(leaving);
+    // Whoever signs in next is told nothing about this person's print.
+    if (signedIn?.aborted) return;
+    if (ok) {
+      const done = queued
+        ? 'slicer.plate.notice.queued'
+        : 'slicer.plate.notice.printing';
+      toast.success(t(done, { printer: to.name }), {
+        action: {
+          label: t(queued ? 'slicer.sent.open' : 'slicer.sent.watch'),
+          onClick: () => {
+            goTo(printerHref(to.id));
+          },
+        },
+      });
+    } else {
+      const say = withdrawn ? toast.info : toast.error;
+      const why = flow.notice;
+      const description =
+        flowFault?.title ?? (why ? t(why.key, why.params) : undefined);
+      say(
+        t('slicer.sent.stopped', { printer: to.name }),
+        description === undefined ? {} : { description },
+      );
+    }
+    work.abort();
   };
 
   const sliceOnly = async (): Promise<void> => {
@@ -1460,6 +1601,12 @@
       window.removeEventListener('pagehide', flush);
       flush();
       controller.abort();
+      // A print asked for goes on with the plate as it is now. Anything else
+      // the flow does was for this page, and ends with it.
+      if (flow.sending) {
+        left = now();
+        sayLeaving();
+      } else work.abort();
       preview.dispose();
       importNotes = [];
       endLive();
@@ -1470,8 +1617,12 @@
   });
 
   const noticeText = $derived.by(() => {
-    const shown = flow.notice ?? notice;
-    return shown ? t(shown.key, shown.params) : undefined;
+    // The card says where the plate went, and more, until it is dismissed.
+    const said =
+      flow.notice?.key === 'slicer.plate.notice.printing' ||
+      flow.notice?.key === 'slicer.plate.notice.queued';
+    const shown = said ? notice : (flow.notice ?? notice);
+    return shown && t(shown.key, shown.params);
   });
   const blocked = $derived(
     decision.block && !(decision.block === 'busy' && flow.busy)
@@ -1492,6 +1643,9 @@
     {links}
     {t}
     onAdd={browse}
+    onAddStored={() => {
+      choosing = true;
+    }}
     onView={look}
     editing={view === 'prepare'}
     {narrow}
@@ -1672,9 +1826,20 @@
                 {/if}
               </div>
               {#if !loading && plate.parts.length === 0}
-                <Button class="pointer-events-auto" size="md" onclick={browse}
-                  >{t('slicer.plate.chooseFiles')}</Button
+                <div
+                  class="pointer-events-auto flex flex-wrap justify-center gap-2"
                 >
+                  <Button size="md" onclick={browse}
+                    >{t('slicer.plate.chooseFiles')}</Button
+                  >
+                  <Button
+                    size="md"
+                    variant="secondary"
+                    onclick={() => {
+                      choosing = true;
+                    }}>{t('slicer.plate.addFromStorage')}</Button
+                  >
+                </div>
               {/if}
             </div>
           </div>
@@ -1818,6 +1983,18 @@
                 >
               </p>
             {/each}
+            {#if sent}
+              {@const to = sent}
+              <PrintCard
+                printer={printers.find((one) => one.id === to.id)}
+                name={to.name}
+                queued={to.queued}
+                {t}
+                onClose={() => {
+                  sent = undefined;
+                }}
+              />
+            {/if}
             {#if noticeText}
               <p
                 class="border-s-2 border-primary bg-card px-3 py-1.5 text-sm text-foreground"
@@ -2037,6 +2214,37 @@
       </div>
     {/snippet}
   </PlateStatus>
+
+  {#if choosing}
+    <StoragePicker
+      {api}
+      {t}
+      onAdd={(refs: string[]) => {
+        choosing = false;
+        void loadStored(refs);
+      }}
+      onClose={() => {
+        choosing = false;
+      }}
+    />
+  {/if}
+
+  {#if opening}
+    <OpenDialog
+      name={opening.name}
+      parts={plate.parts.length}
+      {t}
+      onAdd={() => {
+        answerOpening(false);
+      }}
+      onNew={() => {
+        answerOpening(true);
+      }}
+      onClose={() => {
+        opening = undefined;
+      }}
+    />
+  {/if}
 
   <ConfirmDialog
     open={clearing !== undefined}

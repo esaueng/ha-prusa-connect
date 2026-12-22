@@ -176,3 +176,70 @@ describe('the storages a plate is saved to', () => {
     ]);
   });
 });
+
+describe('the models of a storage', () => {
+  const signal = new AbortController().signal;
+
+  it('come from the storages the person may browse', async () => {
+    const listStorages = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          { name: 'local', display_name: 'Local files', browse: true },
+          { name: 'drop', display_name: 'Drop box', browse: false },
+        ],
+      }),
+    );
+    const client = { listStorages } as unknown as ModuleHost['client'];
+    await expect(prepareOn(client, unused).sources(signal)).resolves.toEqual([
+      { name: 'local', label: 'Local files' },
+    ]);
+  });
+
+  it('are listed after the folders, the newest first, without other files', async () => {
+    const entry = (name: string, modified: string, folder = false) => ({
+      name,
+      path: `parts/${name}`,
+      folder,
+      size: folder ? 0 : 1024,
+      modified,
+    });
+    const listStorageFiles = vi.fn(() =>
+      Promise.resolve({
+        items: [
+          entry('old.stl', '2026-01-01T00:00:00Z'),
+          entry('plate.gcode', '2026-03-01T00:00:00Z'),
+          entry('wheels', '2026-01-01T00:00:00Z', true),
+          entry('new #1.3MF', '2026-02-01T00:00:00Z'),
+          entry('axles', '2026-04-01T00:00:00Z', true),
+          entry('housing.step', '2026-01-15T00:00:00Z'),
+        ],
+      }),
+    );
+    const client = {
+      url: 'https://connect.example',
+      listStorageFiles,
+    } as unknown as ModuleHost['client'];
+    const api = prepareOn(client, unused);
+    const found = await api.browse('local', 'parts', signal);
+    expect(found.map((one) => one.name)).toEqual([
+      'axles',
+      'wheels',
+      'new #1.3MF',
+      'housing.step',
+      'old.stl',
+    ]);
+    // Only a project has a picture of its own.
+    expect(found.map((one) => one.thumbnailUrl).filter(Boolean)).toEqual([
+      'https://connect.example/api/v1/storages/local/thumbnail?path=parts%2Fnew%20%231.3MF',
+    ]);
+    expect(listStorageFiles).toHaveBeenLastCalledWith(
+      { path: { storage: 'local' }, query: { path: 'parts' } },
+      signal,
+    );
+    await api.browse('local', '', signal);
+    expect(listStorageFiles).toHaveBeenLastCalledWith(
+      { path: { storage: 'local' }, query: {} },
+      signal,
+    );
+  });
+});

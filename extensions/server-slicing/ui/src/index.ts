@@ -3,6 +3,7 @@
 import { defineModule } from '@prusa/connect-ui/slots';
 
 import { apiOn } from './api';
+import { goTo } from './go';
 import { holdSession } from './session';
 import { SlicerRoute } from './views';
 import './styles.css';
@@ -12,12 +13,10 @@ export default defineModule((host) => {
 
   host.register.page('slicer', SlicerRoute);
 
-  // The Slice button on a project's page opens the slice dialog on this
-  // module's page. The router reads the address on popstate only.
+  // Open in slicer puts a model on the build plate. Slice without opening, on
+  // a project's page, opens the slice dialog instead.
   const openFile = (query: URLSearchParams): Promise<void> => {
-    const href = `${host.pageHref('slicer')}?${query}`;
-    window.history.pushState(null, '', href);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    goTo(`${host.pageHref('slicer')}?${query}`);
 
     return Promise.resolve();
   };

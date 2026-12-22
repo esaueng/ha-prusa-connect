@@ -293,7 +293,7 @@ describe('a STEP file on the build plate', () => {
     await page.getByRole('menuitem', { name: 'Save positioned STL' }).click();
     await expect.poll(() => save.mock.calls.length).toBe(1);
     const [, name, body] = save.mock.calls[0] ?? [];
-    expect(name).toMatch(/^block-and-peg-inch-placed-[0-9a-f]{32}\.stl$/u);
+    expect(name).toMatch(/^block-and-peg-inch-placed-[0-9a-f]{12}\.stl$/u);
     if (!body) throw new Error('No plate was saved');
     const written = new STLLoader().parse(await body.arrayBuffer());
     expect(size(written)).toEqual([41.275, 12.7, 12.7]);

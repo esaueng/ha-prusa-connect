@@ -13,7 +13,7 @@ import {
 } from '../../test/presets';
 import { threeMF, WEDGE_MODEL, zip } from '../../test/zip';
 import { makeSTL } from './model';
-import type { PrepareApi } from './prepare-api';
+import type { PrepareApi, StoredModel } from './prepare-api';
 import { ThreeMFArchive } from './three-mf-archive';
 
 /** A remembered store that keeps nothing between tests. */
@@ -159,6 +159,24 @@ export const slicedJob: Job = {
   },
 };
 
+/** A storage with a folder of parts and two models beside it. */
+export const storedModels = (path: string): StoredModel[] => {
+  const file = (name: string, day: number): StoredModel => ({
+    path: path === '' ? name : `${path}/${name}`,
+    name,
+    folder: false,
+    size: 48_200,
+    modified: `2026-11-${String(day)}T12:00:00Z`,
+    thumbnailUrl: undefined,
+  });
+  if (path !== '') return [file('hinge.stl', 20)];
+  return [
+    { ...file('Brackets', 21), folder: true, size: 0 },
+    file('clip.stl', 24),
+    file('housing.step', 22),
+  ];
+};
+
 export const testPrepare: PrepareApi = {
   destinations: () =>
     Promise.resolve([
@@ -168,6 +186,8 @@ export const testPrepare: PrepareApi = {
         takes: { project: true, stl: true },
       },
     ]),
+  sources: () => Promise.resolve([{ name: 'local', label: 'Local files' }]),
+  browse: (_storage, path) => Promise.resolve(storedModels(path)),
   read: () => Promise.resolve(modelFile()),
   save: (_storage, name) => Promise.resolve(name),
   submit: () => Promise.resolve(placedJob),

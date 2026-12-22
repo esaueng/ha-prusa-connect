@@ -129,16 +129,44 @@ describe('the plate kept between visits', () => {
     await expect.element(placeX()).toHaveValue(80);
   });
 
-  it('starts from the model when the page opens on another one', async () => {
+  /** Leaves a bracket on the plate, then opens the page on another model. */
+  const openAnother = async () => {
     const plates = shelf();
     const first = await open(plates, 'local:parts/bracket.stl');
     await expect.element(status()).toMatchTextContent('1 part');
     await kept(plates, 1);
     await first.unmount();
-
     await open(plates, 'local:parts/clip.stl');
-    await expect.element(status()).toMatchTextContent('1 part');
+    await expect
+      .element(page.getByRole('dialog', { name: 'Open clip.stl' }))
+      .toMatchTextContent('still holds 1 part');
+    // The plate is back before the answer.
+    expect(names()).toEqual(['bracket.stl']);
+    return plates;
+  };
+
+  it('asks before another model joins the kept plate, and adds it', async () => {
+    const plates = await openAnother();
+    await page.getByRole('button', { name: 'Add to the plate' }).click();
+    await expect.element(status()).toMatchTextContent('2 parts');
+    expect(names()).toEqual(['bracket.stl', 'clip.stl']);
+    await kept(plates, 2);
+  });
+
+  it('starts a new plate with the model, which Undo takes back', async () => {
+    await openAnother();
+    await page.getByRole('button', { name: 'Start a new plate' }).click();
     await expect.poll(names).toEqual(['clip.stl']);
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    await expect.poll(names).toEqual(['bracket.stl']);
+  });
+
+  it('leaves the kept plate alone when the question is closed', async () => {
+    await openAnother();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    expect(names()).toEqual(['bracket.stl']);
   });
 
   it('keeps an emptied plate empty', async () => {
