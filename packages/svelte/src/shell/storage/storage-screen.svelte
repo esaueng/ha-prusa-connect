@@ -40,8 +40,7 @@
   import { PrintDialog, type PrintableFile } from '../print-picker';
   import { browserStore } from '../printers/presentation';
   import {
-    describeInTurn,
-    isWorthAsking,
+    describePage,
     siblingPath,
     splitName,
     trailOf,
@@ -414,7 +413,7 @@
   $effect(() => {
     const target = storage.storage;
     const wanted = listing.page
-      .filter((entry) => !entry.folder && isWorthAsking(entry.name))
+      .filter((entry) => !entry.folder)
       .map((entry) => entry.path);
     if (wanted.length === 0) return;
 
@@ -422,7 +421,7 @@
     // The store reads its own record of described files before it asks. A
     // tracked read would restart the batch on every answer.
     untrack(() => {
-      void describeInTurn(storage, target, wanted, batch.signal).catch(
+      void describePage(storage, target, wanted, batch.signal).catch(
         () => undefined,
       );
     });

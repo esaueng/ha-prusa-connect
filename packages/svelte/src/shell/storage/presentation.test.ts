@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DESCRIBE_AT_ONCE,
   describeInTurn,
+  describePage,
   isWorthAsking,
+  MODELS_AT_ONCE,
   siblingPath,
   splitName,
   type DescribeSource,
@@ -49,6 +51,44 @@ describe('isWorthAsking', () => {
     for (const name of ['notes.txt', 'fw.bbf', 'bracket.gcode.bak', 'gcode']) {
       expect(isWorthAsking(name), name).toBe(false);
     }
+  });
+});
+
+describe('describePage', () => {
+  // A module may take many seconds over one model.
+  it('holds no print file up behind models that are slow to answer', async () => {
+    const asked: string[] = [];
+    let answer = (): void => undefined;
+    const slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const source: DescribeSource = {
+      describe: (_storage, path) => {
+        asked.push(path);
+
+        return path.endsWith('.stl') ? slow : Promise.resolve();
+      },
+    };
+    const models = Array.from({ length: 6 }, (_, at) => `m-${String(at)}.stl`);
+    const prints = Array.from({ length: 6 }, (_, at) => `p-${String(at)}.g`);
+
+    const done = describePage(
+      source,
+      'local',
+      [...models, 'notes.txt', ...prints],
+      new AbortController().signal,
+    );
+
+    await expect
+      .poll(() => asked.filter((path) => path.endsWith('.g')))
+      .toEqual(prints);
+    expect(asked.filter((path) => path.endsWith('.stl'))).toHaveLength(
+      MODELS_AT_ONCE,
+    );
+
+    answer();
+    await done;
+    expect([...asked].sort()).toEqual([...models, ...prints]);
   });
 });
 

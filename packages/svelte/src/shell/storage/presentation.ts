@@ -25,6 +25,15 @@ export const isWorthAsking = (name: string): boolean =>
  */
 export const DESCRIBE_AT_ONCE = 4;
 
+/**
+ * How many models are asked about at the same time, beside the print files.
+ *
+ * A module reads a model, which can take many seconds, and the server runs two
+ * such calls at once for one module (ADR-20261027-wvj rule 9). More would only
+ * wait there, on connections the rest of the page needs.
+ */
+export const MODELS_AT_ONCE = 2;
+
 /** What the fan-out needs of the storage store, and no more. */
 export interface DescribeSource {
   describe(storage: string, path: string, signal?: AbortSignal): Promise<void>;
@@ -46,6 +55,7 @@ export const describeInTurn = async (
   storage: string,
   paths: readonly string[],
   signal: AbortSignal,
+  atOnce = DESCRIBE_AT_ONCE,
 ): Promise<void> => {
   let next = 0;
 
@@ -64,9 +74,29 @@ export const describeInTurn = async (
     }
   };
 
-  const workers = Math.min(DESCRIBE_AT_ONCE, paths.length);
+  const workers = Math.min(atOnce, paths.length);
 
   await Promise.all(Array.from({ length: workers }, () => worker()));
+};
+
+/**
+ * Asks the server about the files of one page. The models wait in a line of
+ * their own, so a slow one holds up no print file.
+ */
+export const describePage = async (
+  source: DescribeSource,
+  storage: string,
+  paths: readonly string[],
+  signal: AbortSignal,
+): Promise<void> => {
+  const wanted = paths.filter(isWorthAsking);
+  const prints = wanted.filter(isPrintFile);
+  const models = wanted.filter((path) => !isPrintFile(path));
+
+  await Promise.all([
+    describeInTurn(source, storage, prints, signal),
+    describeInTurn(source, storage, models, signal, MODELS_AT_ONCE),
+  ]);
 };
 
 /**
