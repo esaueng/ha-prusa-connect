@@ -191,12 +191,13 @@
           ]}
         >
           <!-- Decoration: the file name sits beside it in the row, and again
-               as the preview's own caption. -->
+               as the preview's own caption. The whole picture is shown: a
+               square one cut to a wide box lost the top of the part. -->
           {#if src === thumbnailUrl}
             <img
               {src}
               alt=""
-              class="size-full object-cover"
+              class="size-full object-contain"
               onload={done}
               onerror={() => {
                 done();
