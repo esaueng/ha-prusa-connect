@@ -16,6 +16,7 @@
     productName,
     navItems,
     navGroups,
+    phoneTabs,
     settings,
     currentPath,
     homeHref,
@@ -178,6 +179,7 @@
       {productName}
       items={navItems}
       groups={navGroups}
+      tabs={phoneTabs}
       {settings}
       {currentPath}
       {connection}

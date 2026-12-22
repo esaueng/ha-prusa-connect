@@ -977,9 +977,10 @@ Sign in, and the app draws what the manifest declared:
 <!-- end generated -->
 
 A rail entry sits below the app's own destinations and a section below the
-core's own. A settings pane is a tab on the module's page, not drawn under the
-list of what is installed. The heading over each one is the `title` the
-manifest gave it.
+core's own. The slicer module of this repository is the one exception: its page
+stands after Storage, because it is a step of a print. A settings pane is a tab
+on the module's page, not drawn under the list of what is installed. The heading
+over each one is the `title` the manifest gave it.
 
 Settings, Extensions also lists every installed module that has a browser half,
 with its `summary` and a link to each page it declares. A module the app would

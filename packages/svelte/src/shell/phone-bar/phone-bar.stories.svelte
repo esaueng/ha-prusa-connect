@@ -57,6 +57,29 @@
 />
 
 <Story
+  name="With tabs"
+  args={{
+    productName: 'Prusa Connect',
+    items,
+    tabs: ['printers', 'jobs'],
+    currentPath: '/printers',
+    connection: 'online',
+    principal: 'user:alice',
+  }}
+/>
+
+<Story
+  name="With tabs, offline"
+  args={{
+    productName: 'Prusa Connect',
+    items,
+    tabs: ['printers', 'jobs'],
+    currentPath: '/jobs',
+    connection: 'offline',
+  }}
+/>
+
+<Story
   name="Offline"
   args={{
     productName: 'Prusa Connect',

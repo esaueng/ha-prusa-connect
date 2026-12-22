@@ -39,9 +39,9 @@ test('the rail reads Czech when the browser asks for it', () => {
 
   expect(routes().map((item) => item.label)).toEqual([
     'Nástěnky',
+    'Úložiště',
     'Tiskárny',
     'Úlohy',
-    'Úložiště',
     ...(FEATURES.tags ? ['Štítky'] : []),
   ]);
   expect(navGroups().map((group) => group.label)).toEqual(['Rozšíření']);
