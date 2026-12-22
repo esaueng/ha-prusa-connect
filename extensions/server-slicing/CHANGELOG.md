@@ -10,7 +10,7 @@ What changed in this module, newest first. The top heading is the version
 
 - The page of an STL, a 3MF or a STEP file in Storage has a tab **Slices and prints**. It lists each slice of the model with its printer, material and time, and each print that ran one of them, on any printer. A slice leads to its G-code and a print to its page.
 - A job records the models its plate was put together from, as `models` in the body of `POST /jobs` and in the job. `GET /jobs?file=<storage>:<path>` lists only the jobs sliced from one file. Jobs of an older version name no models, so a model sliced on the plate then shows no slices.
-- A job says when a later job wrote over its G-code, as `replaced_at`.
+- A job says when another job wrote over its G-code, as `replaced_at`.
 
 ### Changed
 

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/prusa3d/threemf/threemf"
@@ -551,7 +553,7 @@ func (m *Manager) deliver(ctx context.Context, job Job, ran runner.Result) (stor
 
 	defer func() { _ = file.Close() }() // read-only
 
-	written, err := m.deps.Files.Write(ctx, storageapi.WriteParams{
+	written, err := m.write(ctx, job.ID, storageapi.WriteParams{
 		Storage: job.Output.Storage, Path: target, Size: ran.Size,
 	}, file)
 
@@ -567,11 +569,114 @@ func (m *Manager) deliver(ctx context.Context, job Job, ran runner.Result) (stor
 			job.Output.Storage, err.Error())
 	}
 
-	if written.Path == "" {
-		written.Path = target
+	return written, nil
+}
+
+// write puts the G-code of a job into its file, and marks the job whose file
+// that was. Two jobs may write one file. They take turns, so the one that
+// wrote last is the one with no mark.
+func (m *Manager) write(
+	ctx context.Context, id string, params storageapi.WriteParams, body io.Reader,
+) (storageapi.Written, error) {
+	file := File{Storage: params.Storage, Path: params.Path}
+
+	mine, err := m.turn(ctx, file)
+	if err != nil {
+		return storageapi.Written{}, err
 	}
 
-	return written, nil
+	written, err := m.deps.Files.Write(ctx, params, body)
+	if err == nil {
+		if written.Path == "" {
+			written.Path = params.Path
+		}
+
+		m.markWritten(id, File{Storage: params.Storage, Path: written.Path})
+	}
+
+	m.mu.Lock()
+	delete(m.writing, file)
+	close(mine)
+	m.mu.Unlock()
+
+	return written, err //nolint:wrapcheck // the caller tells the refusals of a storage apart.
+}
+
+// markWritten records that the job with this id wrote the file, over the file of
+// every job that wrote it before.
+func (m *Manager) markWritten(id string, file File) {
+	now := m.deps.Now().UTC()
+	replaced := false
+
+	m.mu.Lock()
+
+	for _, other := range m.jobs {
+		if other.wrote == file && other.ReplacedAt == nil {
+			other.ReplacedAt = &now
+			replaced = true
+		}
+	}
+
+	if job, found := m.jobs[id]; found {
+		job.wrote = file
+	}
+
+	m.mu.Unlock()
+
+	// The file is another one now, whatever becomes of this job.
+	if replaced {
+		m.save()
+	}
+}
+
+// turn waits until no other job writes the file. The caller closes the channel
+// once it has written.
+func (m *Manager) turn(ctx context.Context, file File) (chan struct{}, error) {
+	for {
+		m.mu.Lock()
+
+		busy, held := m.writing[file]
+		if !held {
+			mine := make(chan struct{})
+			m.writing[file] = mine
+			m.mu.Unlock()
+
+			return mine, nil
+		}
+
+		m.mu.Unlock()
+
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for another job to write %s: %w", file.Path, ctx.Err())
+		}
+	}
+}
+
+// markReplaced marks the jobs of a version that did not. It wrote no mark, so
+// all but the last job that wrote a file are without one. A file a job of this
+// version wrote has one job without a mark, and nothing changes.
+func markReplaced(held []*Job) {
+	var open []*Job
+
+	for _, job := range held {
+		if job.wrote != (File{}) && job.FinishedAt != nil && job.ReplacedAt == nil {
+			open = append(open, job)
+		}
+	}
+
+	slices.SortStableFunc(open, func(a, b *Job) int { return a.FinishedAt.Compare(*b.FinishedAt) })
+
+	last := map[File]*Job{}
+
+	for _, job := range open {
+		if before := last[job.wrote]; before != nil {
+			before.ReplacedAt = job.FinishedAt
+		}
+
+		last[job.wrote] = job
+	}
 }
 
 // step records how far a running job is. A percent of -1 keeps the last one.

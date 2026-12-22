@@ -315,6 +315,31 @@ describe('ModelHistory', () => {
     expect(history.fault).toBeUndefined();
   });
 
+  it('matches the prints again when only the slices could be read', async () => {
+    const job = slice('j1', 'Sliced/ab-part.bgcode', '2026-10-01T10:00:00Z');
+    let replaced = false;
+    const { history } = servers(
+      () =>
+        listOf(
+          replaced ? { ...job, replaced_at: '2026-10-03T10:00:00Z' } : job,
+        )(),
+      (query) => {
+        if (replaced) throw new Error('gone');
+
+        return query.phase === 'running'
+          ? {}
+          : { items: [print('p1', '2026-10-05T12:00:00Z', 'ab-part.bgcode')] };
+      },
+    );
+    await history.refresh();
+    expect(history.prints).toHaveLength(1);
+
+    replaced = true;
+    await history.refresh();
+    expect(history.fault).toBeDefined();
+    expect(history.prints).toEqual([]);
+  });
+
   it('says that the first read failed, and recovers with the next', async () => {
     let fails = true;
     const { history } = servers(() =>
