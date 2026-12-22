@@ -981,6 +981,34 @@ func TestOutputNamesDifferInTheirFirstSixCharacters(t *testing.T) {
 	}
 }
 
+// The Slicing page ends the name of each plate it saves with random digits.
+// The output is told apart by its hash, so it is named after the model alone,
+// and any other name is kept as it was asked for.
+func TestAPlateOfThePageIsPrintedUnderTheNameOfItsModel(t *testing.T) {
+	t.Parallel()
+
+	for stem, want := range map[string]string{
+		"Sliced/bracket-0cb8de4ca5a9":        "bracket",
+		"Sliced/two-words-0cb8de4ca5a9":      "two-words",
+		"Sliced/0cb8de4ca5a9":                "0cb8de4ca5a9",
+		"models/bracket-0cb8de4ca5a9":        "bracket-0cb8de4ca5a9",
+		"Sliced/bracket-0cb8de4ca5a":         "bracket-0cb8de4ca5a",
+		"Sliced/bracket-placed-202612221030": "bracket-placed",
+	} {
+		got := jobs.OutputPath(jobs.Target{Storage: "local", Path: stem}, runner.Text)
+		if _, name, _ := strings.Cut(path.Base(got), "-"); name != want+".gcode" || path.Dir(got) != path.Dir(stem) {
+			t.Errorf("%s is written as %q, want the name %q after the hash", stem, got, want)
+		}
+	}
+
+	first := jobs.OutputPath(jobs.Target{Storage: "local", Path: "Sliced/bracket-0cb8de4ca5a9"}, runner.Text)
+	second := jobs.OutputPath(jobs.Target{Storage: "local", Path: "Sliced/bracket-1cb8de4ca5a9"}, runner.Text)
+
+	if first == second {
+		t.Fatalf("two plates of one model are both written as %q", first)
+	}
+}
+
 // A long stem is cut so the printer keeps the whole name, and the cut never
 // splits a character.
 func TestALongOutputNameFitsThePrinter(t *testing.T) {
