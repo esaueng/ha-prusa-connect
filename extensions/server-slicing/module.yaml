@@ -13,7 +13,7 @@ codeowner: Prusa Research
 # The kind the one instance is declared under. It offers the service runtime,
 # which a module with a process half needs.
 kind: sink
-version: 0.23.0
+version: 0.24.0
 license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
 # The major version of the protocol between this process and the host.
 contract_major: 1
@@ -150,14 +150,15 @@ ui:
       - path: slicer
         title: Slicing
         icon: layers
-    # A button on the page of a model. It opens the slice dialog with that file.
+    # Buttons on the page of a model. The first puts it on the build plate,
+    # the second opens the slice dialog with the project as it is.
     file_action:
-      - id: slice
-        title: Slice
-        icon: layers
-        primary: true
-        file_types: [".3mf", ".stl"]
       - id: prepare
         title: Open in slicer
         icon: layers
-        file_types: [".stl", ".step", ".stp"]
+        primary: true
+        file_types: [".stl", ".3mf", ".step", ".stp"]
+      - id: slice
+        title: Slice without opening
+        icon: layers
+        file_types: [".3mf"]

@@ -274,25 +274,43 @@ records these rules.
 ### Prepare a plate and print it
 
 **Slicing** opens on the build plate of a printer. **Open in slicer** on an
-STL or STEP file in Storage opens it there too. The row of tools above the plate has, in
-order:
+STL, 3MF or STEP file in Storage opens the file there too, and **Slice without
+opening** on a 3MF slices it as it is. The page is one path from a model to a
+print: the row above the plate adds models and chooses the printer, the tools
+stand at its start, the print settings at its end, and the bar under it slices
+and prints.
+
+The row above the plate has, in order:
+
+| control | does |
+|---|---|
+| **Prepare**, **Preview** | the plate, or the G-code it was sliced into |
+| **Objects** | opens the object list, and counts the objects |
+| **Add** | opens STL, 3MF and STEP files of this device, or chooses models in Storage. Files dropped on the plate are added too |
+| **Undo**, **Redo** and the view | takes the last change back or makes it again, and looks at the plate from an angle or from above |
+| printer | the printers you may see, with state, model, material and bed size. The plate takes the chosen printer's bed |
+| print settings | opens and closes the settings drawer, and names the layer height, the material and the infill |
+| ⋯ | the PrusaSlicer versions, the jobs and the API |
+
+The page opens for a printer whose bed it knows, a free one if there is one,
+and stays with it until you choose another.
+
+The tools at the start of the plate:
 
 | tool | does |
 |---|---|
-| **Add** | opens STL, 3MF and STEP files. Files dropped on the plate are added too |
 | **Move** | a part follows the pointer, and Shift-click adds it to the selection. Arrows over the selected part move it on one axis |
 | **Rotate** | the rings over the selected part turn it about X, Y or Z. A turn about X or Y puts it back on the bed |
 | **Scale** | the handles over the selected part scale it along one of its own axes, or the same on every axis from the middle |
 | **Lay flat** | the flat face under the pointer lights up. A click turns the part so that face lies on the bed |
-| **Measure** | picks a corner, an edge or a face, and gives the distance and angles between two picks |
 | **Cut** | a plane through the selected part, typed or dragged, level or tilted. **Cut** keeps the upper, the lower or both |
+| **Paint** | paints supports or the seam on a part |
+| **Measure** | picks a corner, an edge or a face, and gives the distance and angles between two picks |
 | **Arrange** | arranges by outline, turning parts in steps of 45° to fit if asked. Its menu also adds copies and splits a part |
-| Scale (%) | shown while parts are selected. Scales them by the same amount on every axis, from 1 to 1000 % |
-| **Undo**, **Redo** and the view | takes the last change back or makes it again, and looks at the plate from an angle or from above |
-| printer | the printers you may see, with state, model, material and bed size. The plate takes the chosen printer's bed |
-| print settings | opens the settings drawer, and names the layer height, the material and the infill |
-| **Print** | slices the plate and starts it on the printer |
-| ⋯ | the PrusaSlicer versions, the jobs and the API |
+
+The bar under the plate counts the parts, and says what stops the print and
+how far a slice is. **Slice** slices the plate and opens the Preview, and
+**Print** sends it to the printer.
 
 The keys R, Delete and Ctrl+Z (⌘Z on a Mac) turn the selection by 90°,
 remove it, and take the last change back. Ctrl+Shift+Z or Ctrl+Y (⌘⇧Z on a
@@ -303,16 +321,18 @@ The browser keeps the plate for the person signed in, in IndexedDB, a
 database each browser has for the pages it opens. A reload, or a visit to
 another page and back, puts the plate back as it was left: each part's
 place, rotation, scale, settings, modifiers and painting. Undo starts empty
-again. A page opened on a model from Storage starts from that model, unless
-the kept plate was opened on the same model. When the browser cannot keep
-the plate, the page says that a reload will empty it.
+again. A page opened on a model from Storage asks whether that model joins the
+kept plate or starts a new one, unless the kept plate was opened on the same
+model. When the browser cannot keep the plate, the page says that a reload
+will empty it.
 
 A drag of a handle snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while
-Shift is held. With Move, Rotate or Scale chosen and one part selected, a
-panel at the right of the plate takes a typed position and a turn in degrees.
-It also takes a scale in percent or in millimetres, on every axis or on one,
-and mirrors the part across X, Y or Z. Every change of the handles and the
-panel is one step of Undo.
+Shift is held. With one part selected, a panel beside the tools takes typed
+values of the tool in use. Move takes a position. Rotate takes a turn in
+degrees, or 90° at a press. Scale takes percent or millimetres, on every axis
+or on one, and mirrors the part across X, Y or Z. With several parts selected
+it scales them by the same amount. Every change of the handles and the panel
+is one step of Undo.
 
 A mirror keeps the part's support and seam painting where it was painted.
 A cut closes each cut face, so both parts stay solid, and lays the upper part
@@ -321,7 +341,8 @@ cut, and the plate says so. A triangle the plane cuts through loses its
 painting, and every other triangle keeps it. A split keeps the painting of
 every triangle.
 
-A new STL or STEP part goes to free space on the bed. Each object of a 3MF is a part of
+A new STL or STEP part goes to free space on the bed, or beside a bed that
+has none. Each object of a 3MF is a part of
 its own, in the position stored in the file. A part below the bed is lifted
 onto it, and a part that stands on another keeps its height. Arrange and
 **Add a copy** read each part as the rectangle around it, so an L-shaped part
@@ -333,9 +354,9 @@ counted in the status line as a warning.
 
 #### The settings drawer
 
-The settings drawer stands at the right of the plate. It is closed in the
-Simple mode until the print settings button opens it, and open in the other
-modes. The page keeps the mode and whether the drawer is open.
+The settings drawer stands at the end of the plate. It is open on a wide page,
+and closed on a narrow one, where it covers part of the plate. The page keeps
+the mode and whether the drawer is open.
 
 At its top are the three presets. For a printer of one tool, the printer
 preset is chosen from the model and the nozzle the printer reports, and a
@@ -355,7 +376,9 @@ The labels, tooltips, units and choices are PrusaSlicer's own. The search box
 finds a setting of either preset in any mode. A setting changed from the
 preset is marked **Changed**, and the button beside it gives the preset's
 value back. **Reset all** gives back every one. The page keeps the changes for
-each printer and sends them as `overrides` with the job.
+each printer and sends them as `overrides` with the job. The changes belong
+to the preset they were made over: another preset sets them aside, and one
+press puts them back.
 
 The menu beside the print or the filament preset saves the changes as a
 preset of the person's own. For a preset of the person's own it also saves
@@ -372,18 +395,27 @@ may change while the plate is sliced. If the printer changes state or any
 part of the plate changes or stops fitting, the plate stays on the page and
 shows a message. The same check runs before each request of the send, from
 the upload to the start of a print or a queue entry. A request it stops is
-not sent again. Closing the page stops a send that has yet to start.
+not sent again.
 
-A printer that is printing, or that still holds a
-finished print, shows **Add to queue** instead. Install and enable the Print
+A print goes on when you leave the page for another one of the app, and a
+notice there takes it back for as long as nothing has reached the printer. It
+runs in the browser, so a closing tab asks first, and signing out ends it. A
+slice without a print ends with the page. Once the print is sent, a card on
+the plate shows its progress and leads to the printer's page.
+
+A printer whose last print has ended may still hold it. **Print** asks whether
+the bed is clear before it starts.
+
+A printer that is printing shows **Add to queue** instead. Install and enable the Print
 queue module and approve the call from Server slicing to use this button.
 Your account needs permission to operate Print queue and the printer and to
 read the storage that holds the G-code. Slicing checks queue access again
 before adding the file. After the file is added, Slicing shows how many
 prints are waiting.
 
-The menu beside the button slices without printing, downloads the G-code,
-or saves the placed STL. A saved STL keeps its position when it is opened again.
+The menu beside the button downloads the G-code, saves the placed STL, or
+slices the plate by itself once it stops changing. A saved STL keeps its
+position when it is opened again.
 
 Slicing uses the selected presets. A 3MF project's print settings, colours,
 material assignments, support and seam painting, and plate definitions are
@@ -398,10 +430,9 @@ geometry-only 3MF.
 
 #### Objects, their settings and their modifiers
 
-The button at the start of the row of tools opens the object list beside the
-plate. It is open on a wide page and closed on a narrow one, where it covers
-part of the plate. Each object is one row, with its model part and its
-modifiers under it.
+**Objects** opens the object list beside the plate, and the page keeps whether
+it is open. Each object is one row, with its model part and its modifiers
+under it.
 
 - A row selects its object or modifier, as a press in the 3D view does.
   Shift adds an object to the selection.
@@ -441,8 +472,9 @@ object. Press it in the 3D view once its object is selected, then drag it, or
 type its centre and its size in millimetres. Delete removes the selected
 modifier, and Undo takes back every change in this section.
 
-The plate is sliced as one 3MF project, `<name>-plate-<hex>.3mf`, beside the
-G-code, so the storage must take `.3mf` files. **Save STL** lists the
+The plate is sliced as one 3MF project, `<name>-<hex>.3mf`, in the folder
+`Sliced` of the storage, with the G-code beside it, so the storage must take
+`.3mf` files. **Save STL** lists the
 storages that take `.stl` files. Each object of the plate is one object of the project, and the
 G-code labels each with `M486`, so a printer can cancel one object.
 
@@ -469,7 +501,7 @@ unit, such as inches, to millimetres. It then turns the surfaces into
 triangles. All the bodies of one file become one part, because Remus writes
 them as one mesh.
 
-**STEP mesh (mm)** appears in the tool row once a STEP file has been added. It
+**STEP mesh (mm)** appears above the plate once a STEP file has been added. It
 is the largest distance between a triangle and the exact surface: 0.01 mm
 unless you enter another value from 0.001 to 1 mm. It applies to STEP files
 added after it changes. A smaller tolerance gives more triangles. A file
@@ -495,9 +527,9 @@ where the files come from and how to update them.
 
 ### On a phone, by touch and by keyboard
 
-On a plate narrower than 40 rem, such as a phone's, the tool row keeps Add,
-Move, Rotate, Scale and Arrange. **More tools** holds Lay flat, Cut, Measure,
-Undo, Redo and the view. Painting needs a wider screen, and the menu says so.
+On a plate narrower than 40 rem, such as a phone's, the tools stand in a row
+under the first one, with Move, Rotate, Scale and Arrange. **More tools** holds
+Lay flat, Cut, Measure, Undo, Redo and the view. Painting needs a wider screen, and the menu says so.
 The settings drawer shows the Simple settings alone there, with a sentence
 that says the others need a wider screen.
 
@@ -505,7 +537,7 @@ One finger on the empty bed turns the view, and two fingers pan and zoom it.
 A tap selects a part, and one finger on a part drags it. The handles of the
 layer slider in the Preview are as tall as a finger needs.
 
-Every control of the tool row is reached with Tab and has a name a screen
+Every control of the page is reached with Tab and has a name a screen
 reader says. The settings drawer takes the focus when its button opens it,
 closes with Escape outside a field, and gives the focus back to that button.
 The progress bar of a slice jumps to each new reading when the browser asks
@@ -513,9 +545,10 @@ for reduced motion.
 
 ### Preview the sliced G-code
 
-**Prepare** and **Preview** at the start of the row of tools switch between
-the plate and the G-code it was sliced into. Preview opens once the plate has
-a finished slice, and **Slice only** and **Print** open it when they finish.
+**Prepare** and **Preview** at the start of the row above the plate switch
+between the plate and the G-code it was sliced into. Preview opens once the
+plate has a finished slice, and **Slice** and **Print** open it when they
+finish.
 If the plate or its settings change after the slice, Preview still shows the
 old G-code, marks it out of date and offers to slice again.
 
@@ -760,7 +793,9 @@ The G-code goes to the folder the request names, or beside the project. The
 file name starts with eight characters of a hash of the storage and the path
 asked for. A dash, the name asked for and the extension of what the slicer
 wrote follow: `.bgcode` or `.gcode`. Asked for `sliced/bracket`, a job writes a file such as
-`sliced/3f9a01c2-bracket.bgcode`, and `result.path` names it. The same request
+`sliced/3f9a01c2-bracket.bgcode`, and `result.path` names it. A plate the
+Slicing page saved as `Sliced/bracket-<12 hex digits>.3mf` leaves those digits
+out of the G-code's name, which a printer shows. The same request
 always gives the same name. A file of that name stops the job with
 `server-slicing/OUTPUT_EXISTS`, unless the request sets `overwrite`. The failed job
 then names that file under `error.existing`, with its `storage` and its

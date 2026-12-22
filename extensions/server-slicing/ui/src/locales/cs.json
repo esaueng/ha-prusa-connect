@@ -240,6 +240,7 @@
   "slicer.plate.blocked.queueChecking": "Ověřuje se tisková fronta.",
   "slicer.plate.blocked.queueDenied": "Do této fronty nesmíte přidávat tisky.",
   "slicer.plate.blocked.queueInstall": "Tiskárna je zaneprázdněná. Slicujte teď a tiskněte, až bude volná.",
+  "slicer.plate.blocked.queueInstallSliced": "Tiskárna je zaneprázdněná. Tiskněte, až bude volná.",
   "slicer.plate.blocked.queueOffline": "Spusťte modul Tisková fronta.",
   "slicer.plate.blocked.queuePrinterMissing": "Tisková fronta tuto tiskárnu nenašla.",
   "slicer.plate.blocked.queuePrinterUnknown": "Tisková fronta nemohla načíst údaje o tiskárně.",

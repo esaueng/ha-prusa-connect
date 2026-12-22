@@ -240,6 +240,7 @@
   "slicer.plate.blocked.queueChecking": "Checking the Print queue.",
   "slicer.plate.blocked.queueDenied": "You may not add prints to this queue.",
   "slicer.plate.blocked.queueInstall": "The printer is busy. Slice now, and print once it is free.",
+  "slicer.plate.blocked.queueInstallSliced": "The printer is busy. Print once it is free.",
   "slicer.plate.blocked.queueOffline": "Start the Print queue module.",
   "slicer.plate.blocked.queuePrinterMissing": "Print queue cannot find this printer.",
   "slicer.plate.blocked.queuePrinterUnknown": "Print queue could not read this printer.",

@@ -1624,11 +1624,15 @@
     const shown = said ? notice : (flow.notice ?? notice);
     return shown && t(shown.key, shown.params);
   });
-  const blocked = $derived(
-    decision.block && !(decision.block === 'busy' && flow.busy)
-      ? t(`slicer.plate.blocked.${decision.block}`)
-      : undefined,
-  );
+  const blocked = $derived.by(() => {
+    const { block } = decision;
+    if (!block || (block === 'busy' && flow.busy)) return undefined;
+    return t(
+      block === 'queueInstall' && sliced
+        ? 'slicer.plate.blocked.queueInstallSliced'
+        : `slicer.plate.blocked.${block}`,
+    );
+  });
 </script>
 
 <div
@@ -1685,7 +1689,13 @@
     {/snippet}
     {#snippet trailing()}
       {#if stepUsed}
-        <div class="flex items-center gap-2" data-part="step-tolerance">
+        <div
+          class={[
+            'flex items-center gap-2',
+            narrow && 'basis-full justify-end',
+          ]}
+          data-part="step-tolerance"
+        >
           <Label for="{id}-tolerance"
             ><span class="whitespace-nowrap"
               >{t('slicer.prepare.tolerance')}</span
@@ -1712,7 +1722,13 @@
           >
         </div>
       {/if}
-      <PrinterPicker {printers} chosen={printer?.id} {t} onChoose={choose} />
+      <PrinterPicker
+        {printers}
+        chosen={printer?.id}
+        {narrow}
+        {t}
+        onChoose={choose}
+      />
       {#key loadKey}
         <SettingsToggle
           open={drawerOpen}

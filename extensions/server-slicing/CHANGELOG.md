@@ -4,6 +4,30 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.24.0 - 2026-12-22
+
+### Added
+
+- Models of the storages are added from the build plate, several at once, with **Add** and **From Storage**.
+- **Slice** has a button of its own beside **Print**, and a card on the plate shows the progress of a print just started and leads to the printer's page.
+- A printer whose last print has ended takes the next one, once you say that its bed is clear.
+- Several selected parts are scaled together, and a turn by 90° is one press.
+
+### Changed
+
+- The Slicing page is laid out as one path to a print. The tools stand at the start of the plate, the print settings at its end, and a bar under it says what stops the print and holds Slice and Print.
+- **Open in slicer** is the first action of an STL, a 3MF and a STEP file in Storage. **Slice** on a 3MF is now named **Slice without opening**, and an STL no longer has it.
+- A model opened from Storage no longer replaces the plate kept from the last visit. The page asks whether it joins the plate or starts a new one.
+- A print goes on when its page is left for another page of the app. A notice there says so and can take it back until the file goes to the printer.
+- The files of a sliced plate go to a folder named `Sliced`, and its G-code is named after the model, without the digits that tell two plates apart.
+
+### Fixed
+
+- The page opened for a printer that reports no bed, so every part counted as outside. It opens for one with a known bed, and stays with it.
+- A part added before the bed was known stood in the bed's corner, and a part a full bed had no room for stood on another one.
+- Another preset kept the settings changed over the last one. They are set aside, and one press puts them back.
+- Undo back to a plate that was sliced finds its slice again.
+
 ## 0.23.0 - 2026-12-22
 
 ### Added

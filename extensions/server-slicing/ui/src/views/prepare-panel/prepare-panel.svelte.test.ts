@@ -187,6 +187,10 @@ describe('the build-plate workspace', () => {
       .toBeDisabled();
     await sliceOnly();
     await expect.poll(() => api.submit.mock.calls.length).toBe(1);
+    // It is sliced, so only the printer is waited for.
+    await expect
+      .element(status())
+      .toMatchTextContent('The printer is busy. Print once it is free.');
     expect(api.print).not.toHaveBeenCalled();
     expect(api.enqueue).not.toHaveBeenCalled();
   });
