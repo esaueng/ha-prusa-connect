@@ -187,4 +187,19 @@ describe('FileDropzone', () => {
     expect(container.textContent).toContain('Accepted: .gcode, .bgcode');
     await expectNoViolations(container);
   });
+
+  // A finger drags no file into a page.
+  it('leaves the invitation to drag out on a touch screen', async () => {
+    const { container } = await render(FileDropzone, {
+      props: { onFiles: vi.fn() },
+    });
+
+    const asked = [...container.querySelectorAll('p')].find((line) =>
+      line.textContent.includes('Drag files here'),
+    );
+    expect(asked?.className).toContain('pointer-coarse:hidden');
+    await expect
+      .element(page.getByRole('button', { name: 'Choose files' }))
+      .not.toHaveClass('pointer-coarse:hidden');
+  });
 });

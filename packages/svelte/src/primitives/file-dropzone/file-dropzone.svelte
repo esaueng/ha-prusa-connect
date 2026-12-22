@@ -7,6 +7,9 @@
 
   `accept` is a hint. The browser does not enforce it, and a drop skips it
   altogether, so every file is checked again here.
+
+  A finger drags no file into a page, so on a touch screen the zone leaves its
+  invitation out and is as small as its button. A drop is still taken there.
 -->
 <script lang="ts">
   import UploadIcon from '@lucide/svelte/icons/upload';
@@ -143,7 +146,7 @@
     // end.
     compact
       ? '@container/dropzone flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 py-2'
-      : 'flex flex-col items-center gap-4 p-6 text-center',
+      : 'flex flex-col items-center gap-4 p-6 text-center pointer-coarse:gap-2 pointer-coarse:p-4',
     'state-dragging-over:border-primary state-dragging-over:bg-accent',
     'state-rejected:border-destructive',
     'state-disabled:border-disabled-foreground',
@@ -152,11 +155,14 @@
 >
   <UploadIcon
     aria-hidden="true"
-    class={['text-muted-foreground', compact ? 'size-4 shrink-0' : 'size-8']}
+    class={[
+      'text-muted-foreground pointer-coarse:hidden',
+      compact ? 'size-4 shrink-0' : 'size-8',
+    ]}
   />
   <p
     class={[
-      'text-sm text-muted-foreground',
+      'text-sm text-muted-foreground pointer-coarse:hidden',
       compact && 'text-center @sm/dropzone:text-start',
     ]}
   >
