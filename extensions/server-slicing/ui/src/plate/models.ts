@@ -11,7 +11,8 @@ const MAX_MODELS = 64;
 
 /**
  * The most bytes they take in the request. The server refuses a body over
- * 16 KiB, and a plate is sliced whether or not every model fits in its list.
+ * 32 KiB, of which the settings of a job take less than half. A plate is
+ * sliced whether or not every model fits in the list.
  */
 const MAX_BYTES = 8 << 10;
 

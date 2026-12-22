@@ -11,7 +11,7 @@ const view = {
   fault: undefined,
   jobs: someJobs.jobs,
   prints: somePrints,
-  older: false,
+  more: false,
   cancel: () => Promise.resolve(),
 };
 
@@ -71,6 +71,17 @@ describe('ModelSlices', () => {
     expect(rowOf(container, 'job', 'a3').textContent).toContain('Not printed');
   });
 
+  it('says neither that a slice was printed nor that it was not, when no one knows', async () => {
+    const { container } = await draw({
+      prints: undefined,
+      fault: { code: undefined, title: 'No answer', detail: 'Try again.' },
+    });
+
+    expect(rowOf(container, 'job', 'a3').textContent).not.toContain('rinted');
+    expect(container.querySelector('[data-part="model-prints"]')).toBeNull();
+    await expect.element(page.getByText('No answer')).toBeVisible();
+  });
+
   it('says what to do for a model never sliced', async () => {
     const { container } = await draw({ jobs: noJobs.jobs, prints: [] });
 
@@ -80,15 +91,15 @@ describe('ModelSlices', () => {
     await expectNoViolations(container);
   });
 
-  it('says that older prints are left out, once some are', async () => {
+  it('says that not every print is listed, once some are left out', async () => {
     const first = await draw();
     await expect
-      .element(page.getByText(t('slicer.model.older')))
+      .element(page.getByText(t('slicer.model.more')))
       .not.toBeInTheDocument();
     await first.unmount();
 
-    await draw({ older: true });
-    await expect.element(page.getByText(t('slicer.model.older'))).toBeVisible();
+    await draw({ more: true });
+    await expect.element(page.getByText(t('slicer.model.more'))).toBeVisible();
   });
 
   it('stops a job that is running', async () => {

@@ -123,6 +123,25 @@ describe('printsOf', () => {
     ).toEqual([]);
   });
 
+  // The jobs of this model say nothing of the one that wrote over the file,
+  // which may have sliced another model.
+  it('leaves out a print of what a later job wrote to the same place', () => {
+    const job = {
+      ...slice('j1', 'Sliced/ab-part.bgcode', '2026-10-01T10:00:00Z'),
+      replaced_at: '2026-10-03T10:00:00Z',
+    };
+
+    expect(
+      printsOf(
+        [job],
+        [
+          print('p1', '2026-10-02T12:00:00Z', 'ab-part.bgcode'),
+          print('p2', '2026-10-04T12:00:00Z', 'ab-part.bgcode'),
+        ],
+      ).map((one) => one.print.id),
+    ).toEqual(['p1']);
+  });
+
   it('knows a file by its name on the screen when the drive shortened its path', () => {
     const job = slice('j1', 'Sliced/ab-Part.bgcode', '2026-10-03T10:00:00Z');
     const short = {
@@ -161,8 +180,8 @@ describe('ModelHistory', () => {
 
     expect(history.load).toBe('ready');
     expect(history.jobs.map((job) => job.id)).toEqual(['j2', 'j1']);
-    expect(history.prints.map((one) => one.print.id)).toEqual(['p2', 'p1']);
-    expect(history.older).toBe(false);
+    expect(history.prints?.map((one) => one.print.id)).toEqual(['p2', 'p1']);
+    expect(history.more).toBe(false);
     expect(asked.jobs).toEqual([{ file: FILE, limit: 200 }]);
     expect(asked.prints).toEqual([
       { phase: 'running', limit: 200 },
@@ -193,7 +212,7 @@ describe('ModelHistory', () => {
 
     await history.refresh();
 
-    expect(history.prints.map((one) => one.print.state)).toEqual(['FINISHED']);
+    expect(history.prints?.map((one) => one.print.state)).toEqual(['FINISHED']);
   });
 
   it('stops after five pages of prints and says that it did', async () => {
@@ -216,7 +235,7 @@ describe('ModelHistory', () => {
     await history.refresh();
 
     expect(history.prints).toHaveLength(5);
-    expect(history.older).toBe(true);
+    expect(history.more).toBe(true);
     expect(asked.prints.slice(1).map((query) => query.cursor)).toEqual([
       undefined,
       'c1',
@@ -224,6 +243,55 @@ describe('ModelHistory', () => {
       'c3',
       'c4',
     ]);
+  });
+
+  it('finds a running print past the first page of them', async () => {
+    const { history, asked } = servers(
+      listOf(slice('j1', 'Sliced/ab-part.bgcode', '2026-10-01T10:00:00Z')),
+      (query) => {
+        if (query.phase !== 'running') return {};
+
+        return query.cursor === undefined
+          ? { items: [], cursor: 'next' }
+          : {
+              items: [print('p1', '2026-10-05T12:00:00Z', 'ab-part.bgcode')],
+            };
+      },
+    );
+
+    await history.refresh();
+
+    expect(history.prints).toHaveLength(1);
+    expect(history.more).toBe(false);
+    expect(asked.prints[1]).toEqual({
+      phase: 'running',
+      limit: 200,
+      cursor: 'next',
+    });
+  });
+
+  it('lists the slices when the prints cannot be read, and says why', async () => {
+    let fails = true;
+    const { history } = servers(
+      listOf(slice('j1', 'Sliced/ab-part.bgcode', '2026-10-01T10:00:00Z')),
+      () => {
+        if (fails) throw new Error('gone');
+
+        return {};
+      },
+    );
+
+    await history.refresh();
+    expect(history.load).toBe('ready');
+    expect(history.jobs).toHaveLength(1);
+    // Not an empty list, which would say that nothing was printed.
+    expect(history.prints).toBeUndefined();
+    expect(history.fault).toBeDefined();
+
+    fails = false;
+    await history.refresh();
+    expect(history.prints).toEqual([]);
+    expect(history.fault).toBeUndefined();
   });
 
   it('keeps what it read beside the fault of a later read', async () => {

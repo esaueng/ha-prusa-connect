@@ -561,7 +561,29 @@ func (m *Manager) Get(id string) (Job, bool) {
 		return Job{}, false
 	}
 
-	return *job, true
+	return m.seen(job), true
+}
+
+// seen is a job as a caller reads it. The caller holds m.mu.
+func (m *Manager) seen(job *Job) Job {
+	out := *job
+
+	if job.Result == nil || job.FinishedAt == nil {
+		return out
+	}
+
+	for _, other := range m.jobs {
+		if other.Result == nil || other.FinishedAt == nil || !other.FinishedAt.After(*job.FinishedAt) ||
+			other.Result.Storage != job.Result.Storage || other.Result.Path != job.Result.Path {
+			continue
+		}
+
+		if out.ReplacedAt == nil || other.FinishedAt.Before(*out.ReplacedAt) {
+			out.ReplacedAt = other.FinishedAt
+		}
+	}
+
+	return out
 }
 
 // List answers the jobs of one person, or of everybody when all is set,
@@ -583,7 +605,7 @@ func (m *Manager) List(by string, all bool, filter Filter, limit int) ([]Job, in
 		total++
 
 		if limit <= 0 || len(out) < limit {
-			out = append(out, *job)
+			out = append(out, m.seen(job))
 		}
 	}
 

@@ -183,3 +183,23 @@ func TestEveryAnswerHoldsToTheFragment(t *testing.T) {
 		`{"source":{"storage":"shelf","path":"part.3mf"},"overwrite":true}`, http.StatusAccepted)
 	r.held(t, doc, alice, "/jobs/{id}", http.MethodGet, "/jobs/"+job.ID, "", http.StatusOK)
 }
+
+// The models a job names come on top of everything a job could say before
+// them, so naming them never makes a request too large.
+func TestARequestWithAllItsModelsIsTaken(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	r.host.Put("part.3mf", threeMF(t, "binary"))
+
+	named := strings.Repeat(`{"storage":"shelf","path":"`+strings.Repeat("a", 90)+`"},`, 63)
+	body := `{"source":{"storage":"shelf","path":"part.3mf"},"models":[` + named +
+		`{"storage":"shelf","path":"part.3mf"}]` + strings.Repeat(" ", 16<<10) + `}`
+
+	var job jobs.Job
+	if status := r.as(t, alice, http.MethodPost, "/jobs", []byte(body), &job); status != http.StatusAccepted {
+		t.Fatalf("the request of %d bytes answered %d", len(body), status)
+	}
+
+	r.waitJob(t, job.ID)
+}

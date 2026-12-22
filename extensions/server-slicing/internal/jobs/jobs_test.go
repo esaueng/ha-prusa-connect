@@ -1015,6 +1015,59 @@ func TestTheJobsOfAModelAreListed(t *testing.T) {
 	}
 }
 
+// A print is tied to a job by the file it ran. A job another person asked for
+// may have written that file since, and its owner is told when.
+func TestAJobSaysWhenItsFileWasReplaced(t *testing.T) {
+	t.Parallel()
+
+	w := setUp(t, jobs.Deps{})
+	w.shelf.put("arm.3mf", threeMF(t, "binary"))
+	w.shelf.put("leg.3mf", threeMF(t, "binary"))
+	w.shelf.set(bob, "read_storage", "write_storage")
+	w.manager.Start(t.Context())
+
+	slice := func(by, source, output string) jobs.Job {
+		t.Helper()
+
+		job, err := w.manager.Submit(t.Context(), jobs.Request{
+			By: by, Source: jobs.Source{Storage: "shelf", Path: source},
+			Output: jobs.Target{Storage: "shelf", Path: output}, Overwrite: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return w.wait(t, job.ID)
+	}
+
+	first := slice(alice, "arm.3mf", "sliced/part")
+	if first.State != jobs.Done || first.ReplacedAt != nil {
+		t.Fatalf("the first job ended as %+v", first)
+	}
+
+	other := slice(alice, "arm.3mf", "sliced/other")
+	second := slice(bob, "leg.3mf", "sliced/part")
+	slice(alice, "leg.3mf", "sliced/part")
+
+	if second.Result.Path != first.Result.Path {
+		t.Fatalf("the jobs wrote %q and %q", first.Result.Path, second.Result.Path)
+	}
+
+	listed, _ := w.manager.List(alice, false, jobs.Filter{File: jobs.File{Storage: "shelf", Path: "arm.3mf"}}, 0)
+	if len(listed) != 2 || listed[1].ID != first.ID || listed[1].ReplacedAt == nil ||
+		!listed[1].ReplacedAt.Equal(*second.FinishedAt) {
+		t.Errorf("the job whose file was replaced is listed as %+v", listed)
+	}
+
+	if listed[0].ID != other.ID || listed[0].ReplacedAt != nil {
+		t.Errorf("the job whose file stands is listed as %+v", listed[0])
+	}
+
+	if again, _ := w.manager.Get(first.ID); again.ReplacedAt == nil {
+		t.Error("the job itself does not say that its file was replaced")
+	}
+}
+
 // A bed the project has nothing on fails the job, before the slicer runs.
 func TestABedTheProjectDoesNotHaveFailsTheJob(t *testing.T) {
 	t.Parallel()

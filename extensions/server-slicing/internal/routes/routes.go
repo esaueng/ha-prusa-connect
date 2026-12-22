@@ -39,8 +39,9 @@ import (
 	"github.com/prusa3d/server-slicing/internal/userpresets"
 )
 
-// MaxBodyBytes is the largest JSON body a handler reads.
-const MaxBodyBytes = 16 << 10
+// MaxBodyBytes is the largest JSON body a handler reads. A job with all its
+// settings takes less than half, and the models it names have the rest.
+const MaxBodyBytes = 32 << 10
 
 // MaxUploadBytes is the largest project the upload route takes, which is what
 // the server passes through a module's mount. A larger project is uploaded
