@@ -260,6 +260,9 @@ const partTriangles = (part: Part): number =>
     triangleCount(part.geometry),
   );
 
+const trianglesOf = (parts: readonly Part[]): number =>
+  parts.reduce((total, part) => total + partTriangles(part), 0);
+
 /** True when two lists hold the same parts, standing in the same way. */
 const samePlate = (a: readonly Part[], b: readonly Part[]): boolean =>
   a.length === b.length &&
@@ -486,7 +489,7 @@ export class Plate {
   }
 
   get triangles(): number {
-    return this.#parts.reduce((total, part) => total + partTriangles(part), 0);
+    return trianglesOf(this.#parts);
   }
 
   /** The modifier selected, whose part is the selection. */
@@ -515,10 +518,17 @@ export class Plate {
   /**
    * Puts every part of an imported file on the plate and selects them. A part
    * that keeps its placement stands where the file put it; any other goes to
-   * the free spot nearest the centre. The plate takes the meshes.
+   * the free spot nearest the centre. The plate takes the meshes. With `anew`
+   * they take the place of every part there is, as one step of Undo. A plate
+   * that refuses them stays as it is, its Undo and Redo steps too.
    */
-  add(imported: ImportedMesh, name: string): AddRefusal | undefined {
+  add(
+    imported: ImportedMesh,
+    name: string,
+    anew = false,
+  ): AddRefusal | undefined {
     this.#mirrorDropped = 0;
+    const beside = anew ? [] : this.#parts;
     const incoming = imported.parts.reduce(
       (total, part) =>
         total +
@@ -529,7 +539,7 @@ export class Plate {
         ),
       0,
     );
-    if (this.triangles + incoming > MAX_PLATE_TRIANGLES) {
+    if (trianglesOf(beside) + incoming > MAX_PLATE_TRIANGLES) {
       for (const part of imported.parts) {
         part.geometry.dispose();
         for (const modifier of part.modifiers ?? [])
@@ -595,7 +605,7 @@ export class Plate {
     this.#record();
     const bed = this.#bedOf();
     const placed: Part[] = [];
-    const taken = this.#parts.map(footprintOf);
+    const taken = beside.map(footprintOf);
     for (const [index, geometry] of meshes.entries()) {
       const source = imported.parts[index];
       const own = modifiers[index] ?? [];
@@ -633,8 +643,9 @@ export class Plate {
         this.#adrift = [...this.#adrift, part.id];
     }
 
-    this.#setParts([...this.#parts, ...placed]);
+    this.#setParts([...beside, ...placed]);
     this.#selected = placed.map((part) => part.id);
+    if (anew) this.#modifier = undefined;
     return undefined;
   }
 

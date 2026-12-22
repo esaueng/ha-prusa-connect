@@ -96,8 +96,22 @@ export interface FlowNotice {
   readonly params: MessageParams;
 }
 
-/** How long the page tries to stop a job it no longer follows. */
+/** How long after it closed the page still tries to stop its job. */
 const ABANDON_MS = 10_000;
+
+/** Rejects once the signal is aborted, however long `step` still takes. */
+const until = <T>(step: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const stop = (): void => {
+      const reason: unknown = signal.reason;
+      reject(reason instanceof Error ? reason : new Error(String(reason)));
+    };
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    void step.then(resolve, reject).finally(() => {
+      signal.removeEventListener('abort', stop);
+    });
+  });
 
 const ENDED: ReadonlySet<Job['state']> = new Set([
   'done',
@@ -183,12 +197,30 @@ export class PlateFlow {
     | undefined;
   readonly #api: PrepareApi;
   readonly #signal: AbortSignal;
+  /**
+   * What a request about the job on the server is sent with. Such a request
+   * outlives the page for a moment, or the server would go on with a job
+   * nobody follows. It ends when the person signs out, since it would then
+   * go out as someone else.
+   */
+  readonly #jobSignal: AbortSignal;
   readonly #pollMs: number;
 
   constructor(api: PrepareApi, signal: AbortSignal, pollMs = JOB_POLL_MS) {
     this.#api = api;
     this.#signal = signal;
     this.#pollMs = pollMs;
+    const late = new AbortController();
+    const close = (): void => {
+      setTimeout(() => {
+        late.abort();
+      }, ABANDON_MS);
+    };
+    if (signal.aborted) close();
+    else signal.addEventListener('abort', close, { once: true });
+    this.#jobSignal = api.signedIn
+      ? AbortSignal.any([late.signal, api.signedIn])
+      : late.signal;
   }
 
   get step(): FlowStep {
@@ -246,7 +278,7 @@ export class PlateFlow {
     // person no longer wants this print.
     if (current.kind === 'send') this.#unwanted = current.job.id;
     try {
-      const job = await this.#api.cancel(current.job.id, this.#signal);
+      const job = await this.#api.cancel(current.job.id, this.#jobSignal);
       if (this.#fault === fault) this.#fault = undefined;
       if (this.#current?.job.id === job.id)
         this.#current = { ...this.#current, job };
@@ -613,13 +645,26 @@ export class PlateFlow {
     const path = await this.#projectPath(input, send);
     send.guard();
     this.#step = 'slicing';
-    let job = await this.#api.submit(
+    const submitted = this.#api.submit(
       { storage: input.storage, path, presets, overrides: input.overrides },
-      send.signal,
+      this.#jobSignal,
     );
-    send.guard();
-    this.#current = { signature, job, kind };
+    let job: Job;
     try {
+      job = await until(submitted, send.signal);
+    } catch (thrown) {
+      // The server may have queued the job before it could say so.
+      void submitted.then(
+        (late) => {
+          if (!ENDED.has(late.state)) this.#abandon(late.id);
+        },
+        () => undefined,
+      );
+      throw thrown;
+    }
+    try {
+      send.guard();
+      this.#current = { signature, job, kind };
       while (!ENDED.has(job.state)) {
         const since = job.revision ?? 0;
         const read = await this.#api.job(job.id, send.signal, {
@@ -657,18 +702,13 @@ export class PlateFlow {
 
   /**
    * Stops a job the page no longer follows, so it holds no worker for a plate
-   * that is gone. The request goes out while the page closes too. It does not
-   * once the person has signed out, when it would go out as someone else.
+   * that is gone.
    */
   #abandon(id: string): void {
-    const { signedIn } = this.#api;
-    if (this.#canceled === id || signedIn?.aborted) return;
+    if (this.#canceled === id || this.#jobSignal.aborted) return;
     this.#canceled = id;
-    const limit = AbortSignal.timeout(ABANDON_MS);
-    void this.#api
-      .cancel(id, signedIn ? AbortSignal.any([limit, signedIn]) : limit)
-      .catch(() => {
-        if (this.#canceled === id) this.#canceled = undefined;
-      });
+    void this.#api.cancel(id, this.#jobSignal).catch(() => {
+      if (this.#canceled === id) this.#canceled = undefined;
+    });
   }
 }

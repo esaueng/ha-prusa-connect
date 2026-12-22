@@ -955,14 +955,7 @@
           for (const part of imported.parts) part.geometry.dispose();
           return added;
         }
-        const replaces = anew && added === 0 && plate.parts.length > 0;
-        if (replaces) {
-          // Taken off as one step, so Undo brings the last plate back.
-          plate.selectAll();
-          plate.remove();
-        }
-        if (plate.add(imported, loaded.name)) {
-          if (replaces) plate.undo();
+        if (plate.add(imported, loaded.name, anew && added === 0)) {
           faults.push(
             t('slicer.plate.fileFault', {
               file: loaded.name,
