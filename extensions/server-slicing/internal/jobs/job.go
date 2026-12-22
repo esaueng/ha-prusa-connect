@@ -14,11 +14,14 @@ import (
 	"encoding/hex"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/prusa3d/threemf/threemf"
+
+	"github.com/prusa3d/prusa-connect/sdk/storageapi"
 
 	"github.com/prusa3d/server-slicing/internal/gcodemeta"
 	"github.com/prusa3d/server-slicing/internal/presets"
@@ -101,6 +104,38 @@ type File struct {
 	Path    string `json:"path"`
 }
 
+// MaxModels is how many models a job names. A build plate holds fewer.
+const MaxModels = 64
+
+// maxStorageName is the longest name of a storage a model names, in bytes. It
+// and the longest path bound what a job adds to the file the jobs are kept in.
+const maxStorageName = 256
+
+// modelsOf checks the models a request names and answers each of them once.
+func modelsOf(named []File) ([]File, error) {
+	if len(named) > MaxModels {
+		return nil, refuse(CodeInvalid, "a job names at most %d models", MaxModels)
+	}
+
+	var models []File
+
+	for _, model := range named {
+		if model.Storage == "" || model.Path == "" {
+			return nil, refuse(CodeInvalid, "a model has a storage and a path")
+		}
+
+		if len(model.Storage) > maxStorageName || len(model.Path) > storageapi.MaxPathBytes {
+			return nil, refuse(CodeInvalid, "the path of a model is longer than %d bytes", storageapi.MaxPathBytes)
+		}
+
+		if !slices.Contains(models, model) {
+			models = append(models, model)
+		}
+	}
+
+	return models, nil
+}
+
 // Source is the project a job slices: a file in a storage, or a file uploaded
 // with the request.
 type Source struct {
@@ -169,6 +204,23 @@ type Result struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
+// Filter narrows a listing. An empty field narrows nothing.
+type Filter struct {
+	State State
+	// File is a file a job was sliced from: its source, or one of its models.
+	File File
+}
+
+func (f Filter) takes(job *Job) bool {
+	if f.State != "" && job.State != f.State {
+		return false
+	}
+
+	return f.File == (File{}) ||
+		f.File == File{Storage: job.Source.Storage, Path: job.Source.Path} ||
+		slices.Contains(job.Models, f.File)
+}
+
 // Job is one slicing job.
 type Job struct {
 	ID    string `json:"id"`
@@ -182,8 +234,12 @@ type Job struct {
 	// revision it holds waits until the job moves past it.
 	Revision int64 `json:"revision"`
 	// By is who asked for the job.
-	By            string            `json:"by"`
-	Source        Source            `json:"source"`
+	By     string `json:"by"`
+	Source Source `json:"source"`
+	// Models are the files in a storage the project was put together from, as
+	// the client that asked for the job named them. The module does not read
+	// them, so one may be gone or changed since.
+	Models        []File            `json:"models,omitempty"`
 	Output        Target            `json:"output"`
 	Slicer        string            `json:"slicer,omitempty"`
 	Profile       string            `json:"profile,omitempty"`

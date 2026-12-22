@@ -347,6 +347,19 @@ func (s Service) listJobs(w http.ResponseWriter, r *http.Request, state State, b
 		return
 	}
 
+	var file jobs.File
+
+	if text := query.Get("file"); text != "" {
+		storage, name, found := strings.Cut(text, ":")
+		if !found || storage == "" || name == "" {
+			refuse(w, Invalid, "file takes a storage and a path, such as local:models/part.stl")
+
+			return
+		}
+
+		file = jobs.File{Storage: storage, Path: name}
+	}
+
 	all, err := s.administers(r.Context(), by)
 	if err != nil {
 		refuse(w, AccessUnknown, AccessUnknown.Title+". Try again in a moment.")
@@ -354,13 +367,15 @@ func (s Service) listJobs(w http.ResponseWriter, r *http.Request, state State, b
 		return
 	}
 
-	listed, total := state.Jobs.List(by, all, wanted, limit)
+	listed, total := state.Jobs.List(by, all, jobs.Filter{State: wanted, File: file}, limit)
 	answer(w, http.StatusOK, JobList{Jobs: listed, Total: total, All: all})
 }
 
 // SubmitBody is the body of POST /jobs.
 type SubmitBody struct {
-	Source        jobs.Source       `json:"source"`
+	Source jobs.Source `json:"source"`
+	// Models are the files in a storage the project was put together from.
+	Models        []jobs.File       `json:"models"`
 	Output        jobs.Target       `json:"output"`
 	Slicer        string            `json:"slicer"`
 	Profile       string            `json:"profile"`
@@ -389,9 +404,19 @@ func (s Service) submit(w http.ResponseWriter, r *http.Request, state State, by 
 	}
 
 	job, err := state.Jobs.Submit(r.Context(), jobs.Request{
-		By: by, Source: body.Source, Output: body.Output, Slicer: body.Slicer, Profile: body.Profile,
-		Selection: body.Selection, Format: body.Format, Overwrite: body.Overwrite, KeepPlacement: body.KeepPlacement,
-		Settings: body.Settings, Presets: body.Presets, Overrides: body.Overrides,
+		By:            by,
+		Source:        body.Source,
+		Models:        body.Models,
+		Output:        body.Output,
+		Slicer:        body.Slicer,
+		Profile:       body.Profile,
+		Selection:     body.Selection,
+		Format:        body.Format,
+		Overwrite:     body.Overwrite,
+		KeepPlacement: body.KeepPlacement,
+		Settings:      body.Settings,
+		Presets:       body.Presets,
+		Overrides:     body.Overrides,
 	})
 	taken(w, job, err)
 }

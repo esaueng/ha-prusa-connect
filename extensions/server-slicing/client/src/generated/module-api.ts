@@ -577,9 +577,18 @@ export interface components {
             /** @description The file inside it, without an extension. The module writes into its folder a name that starts with eight characters of a hash of the storage and this path, so a printer's FAT short names tell outputs apart. Then come a dash, this path's own name, and .bgcode or .gcode for what the slicer wrote. The result names the file. Empty is the project's own path. */
             path?: string;
         };
+        /** @description A file in a storage a project was put together from. */
+        Model: {
+            /** @description The storage the file is in. */
+            storage: string;
+            /** @description The file inside it. */
+            path: string;
+        };
         /** @description A project in a storage to slice. */
         SubmitBody: {
             source: components["schemas"]["Source"];
+            /** @description The files in a storage the project was put together from. The module records them and does not read them, so a page finds the jobs of a model by them. */
+            models?: components["schemas"]["Model"][];
             output?: components["schemas"]["Target"];
             /** @description The version to slice with. Empty is the default. */
             slicer?: string;
@@ -733,6 +742,8 @@ export interface components {
             /** @description Who asked for the job. */
             by: string;
             source: components["schemas"]["Source"];
+            /** @description The files in a storage the project was put together from, as the request named them. A file may be gone or changed since. */
+            models?: components["schemas"]["Model"][];
             output: components["schemas"]["Target"];
             /** @description The version asked for, or the one chosen once the job runs. */
             slicer?: string;
@@ -1001,6 +1012,8 @@ export interface operations {
                 state?: "queued" | "running" | "done" | "failed" | "canceled";
                 /** @description The most jobs to answer, from 1 to 200. */
                 limit?: number;
+                /** @description Only the jobs sliced from this file, as a storage and a path, such as local:models/part.stl. The file is the project of the job or one of its models. */
+                file?: string;
             };
             header?: never;
             path?: never;
