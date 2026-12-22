@@ -543,6 +543,19 @@ closes with Escape outside a field, and gives the focus back to that button.
 The progress bar of a slice jumps to each new reading when the browser asks
 for reduced motion.
 
+### Pictures of STL files
+
+An STL holds triangles and no picture. The server asks this module about each
+one (`file_analysis` in `module.yaml`), and the module draws the part from the
+front, a little to the right and from above. Storage shows the picture in the
+list and on the page of the file, with the size of the part and its number of
+triangles. The size takes the file to be in millimetres, as PrusaSlicer does.
+
+The module reads the file in pieces and keeps none of it, so a large file
+needs no more memory than a small one. A file over 256 MiB, or one that takes
+longer than 15 seconds, shows no picture. The server keeps each answer until
+the file changes.
+
 ### The slices and prints of a model
 
 The page of an STL, 3MF or STEP file in Storage has a tab **Slices and
