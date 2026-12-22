@@ -5,11 +5,9 @@ import type {
   CameraDraft,
   DataFault,
 } from '../../data';
-import type {
-  CameraPictures,
-  CameraPrinterChoice,
-  CameraSettingsSource,
-} from './types';
+import type { CameraFeed } from '../camera-player';
+import { cameraFeed } from '../camera-player/camera.fixtures';
+import type { CameraPrinterChoice, CameraSettingsSource } from './types';
 
 export const PRINTER = 'pmk4s0000000000000000001';
 
@@ -130,14 +128,10 @@ export const listingOf = (
     };
   });
 
-// A picture drawn in the page, so the story needs no camera.
-const PICTURE =
-  'data:image/svg+xml,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"><rect width="16" height="9" fill="#456"/><circle cx="8" cy="4.5" r="2" fill="#fa6"/></svg>',
-  );
-
-export const picturesOf = (row: Camera): CameraPictures => ({
-  still: row.snapshot ? `${PICTURE}#still-${row.name}` : undefined,
-  live: row.stream ? `${PICTURE}#live-${row.name}` : undefined,
-});
+/** What a player draws of a row: a picture, and a live view when it streams. */
+export const feedOf = (row: Camera): CameraFeed =>
+  cameraFeed({
+    camera: row,
+    still: row.snapshot ? {} : { status: 'waiting' },
+    live: row.stream || row.watch ? {} : null,
+  });

@@ -1,80 +1,93 @@
-// The cameras a printer declares, and the addresses a pane loads a frame from.
+// The cameras a printer declares, with the pictures and the live view of each.
+import { CameraLive } from './camera-live.svelte';
+import type { CameraSources } from './camera-sources';
+import { CameraStill } from './camera-still.svelte';
+import {
+  pictureUpstream,
+  type Upstream,
+  videoUpstream,
+} from './camera-upstream';
 import type { Camera, CamerasClient } from './services/cameras';
 import {
   declaredIntervalMs,
   pushUrl,
-  watchCamera,
   readCameras,
-  snapshotUrl,
-  streamUrl,
+  readPicture,
 } from './services/cameras';
 import { type DataFault, faultOf } from './fault';
-import { CAMERA_FRAME_EVENT, deviceIdOf, type Fleet } from './fleet.svelte';
+import {
+  CAMERA_FRAME_EVENT,
+  CAMERAS_CHANGED_EVENT,
+  deviceIdOf,
+  type Fleet,
+} from './fleet.svelte';
+import type { PageVisibility } from './page-visibility';
 import { systemTimers, type Timers } from './timers';
 
 /** How the store is built beyond its client. */
 export interface CamerasOptions {
   /**
-   * The wait between still frames, in milliseconds, for a camera that declares
-   * none of its own. The floor still applies to it.
+   * The wait between two still pictures, in milliseconds, for a camera that
+   * declares none of its own. The floor still applies to it.
    */
   readonly refreshMs?: number;
+  /** The fastest this page asks one camera, whatever the camera declares. */
+  readonly floorMs?: number;
   readonly timers?: Timers;
+  readonly visibility?: PageVisibility;
+  /** Resolves once a picture can be drawn. A test hands in its own. */
+  readonly decode?: (url: string) => Promise<void>;
+  /** Opens a camera's live view. A test hands in its own. */
+  readonly upstreamOf?: (camera: Camera) => Upstream | undefined;
 }
 
 const DEFAULT_REFRESH_MS = 2000;
 
 /**
- * The fastest a fleet screen asks, whatever a camera says it can do. Every
- * card on the screen loads a frame on the same tick, so a fleet of four
- * hundred is four hundred requests at once and the floor is what bounds them.
+ * The fastest a fleet screen asks each camera. A wall of cameras asks for a
+ * picture from every one on screen, and the floor is what bounds them.
  */
 export const FLEET_REFRESH_FLOOR_MS = 1000;
 
 /**
- * The fastest one device's page asks. It draws one camera and the person is
- * watching it, so it may run at twice the fleet's rate.
+ * The fastest one printer's page asks. It draws few cameras and the person is
+ * watching them, so it may run at twice the fleet's rate.
  */
 export const DEVICE_REFRESH_FLOOR_MS = 500;
 
 /**
- * How long a camera that announces its frames may stay silent before its
- * still goes back on the clock, the push driver's default hold time.
+ * How many pictures of cameras nobody looks at are kept, so going back to a
+ * page shows them at once. A fleet of four hundred would hold them all.
  */
-const FRAME_SILENCE_MS = 5 * 60_000;
+const IDLE_PICTURES = 24;
 
 /**
  * A shared store, so a class (svelte-5.md). The client comes in through the
  * constructor, which lets a test pass a fake.
  *
- * The store keeps no image. It keeps the addresses, and an `<img>` or a
- * `<video>` loads them with the page's own cookie. A still frame has no event
- * behind it, so the tick moves a counter and the counter goes onto the query,
- * which gives the browser a new address to load.
+ * Each camera has one still and one live view here, however many panes draw
+ * it. A still is read only while a pane holds it, at that camera's own pace.
  */
 export class Cameras {
   readonly #client: CamerasClient;
+  readonly #options: CamerasOptions;
   readonly #timers: Timers;
-  readonly #fallbackMs: number;
   readonly #deviceId: string | undefined;
 
-  #floorMs = $state(FLEET_REFRESH_FLOOR_MS);
   #items = $state.raw<readonly Camera[]>([]);
   #loading = $state(false);
   #loaded = $state(false);
   #error = $state<DataFault | undefined>(undefined);
-  #tick = $state(0);
-  // When each camera last announced a frame. A camera that announces its
-  // frames loads its still on each one rather than on the clock, until it
-  // falls silent.
-  #frames = $state.raw<Readonly<Record<string, number>>>({});
   #flight: Promise<void> | undefined;
   // Counts the resets. A read that started before a reset records nothing.
   #resets = 0;
-  #handle: number | undefined;
-  // How many panes listen. The tick stops when the last one lets go, so one
-  // pane leaving does not stop the frames of a pane still on screen.
-  #listeners = 0;
+
+  // One of each per camera, and a live view per kind of stream. What they hold is reactive, and which of
+  // them exist is never drawn.
+  /* eslint-disable svelte/prefer-svelte-reactivity */
+  readonly #stills = new Map<string, CameraStill>();
+  readonly #lives = new Map<string, CameraLive>();
+  /* eslint-enable svelte/prefer-svelte-reactivity */
 
   constructor(
     client: CamerasClient,
@@ -83,8 +96,8 @@ export class Cameras {
   ) {
     this.#client = client;
     this.#deviceId = deviceId;
+    this.#options = options;
     this.#timers = options.timers ?? systemTimers;
-    this.#fallbackMs = options.refreshMs ?? DEFAULT_REFRESH_MS;
   }
 
   /** The printer this store is about, or undefined for every camera. */
@@ -110,52 +123,6 @@ export class Cameras {
     return this.#error;
   }
 
-  /** How many times the still frame has been asked for again. */
-  get tick(): number {
-    return this.#tick;
-  }
-
-  /**
-   * The fastest wait the page on screen will ask at. A page sets it through
-   * `listen`, and a value that is not a positive number is refused: the state
-   * stays and nothing is scheduled at it.
-   */
-  get floorMs(): number {
-    return this.#floorMs;
-  }
-
-  set floorMs(next: number) {
-    if (!Number.isFinite(next) || next <= 0) return;
-    this.#floorMs = next;
-  }
-
-  /**
-   * The shortest wait any camera here declares, or undefined when none does.
-   * One tick serves every pane on the screen, so the fastest camera sets the
-   * pace and a slower one is asked more often than it has a new frame.
-   */
-  get declaredMs(): number | undefined {
-    let fastest: number | undefined;
-
-    for (const row of this.#items) {
-      const declared = declaredIntervalMs(row);
-      if (declared === undefined) continue;
-      if (fastest === undefined || declared < fastest) fastest = declared;
-    }
-
-    return fastest;
-  }
-
-  /**
-   * The wait between two still frames, in milliseconds: what the camera
-   * declares, never faster than the page's floor, and the fallback wait for a
-   * camera that declares nothing. A pane prints it, so a person reads the
-   * feed's own cadence rather than reading a slow page.
-   */
-  get refreshMs(): number {
-    return Math.max(this.#floorMs, this.declaredMs ?? this.#fallbackMs);
-  }
-
   /** The cameras that are producing frames now. */
   readonly serving: readonly Camera[] = $derived(
     this.#items.filter((row) => row.serving),
@@ -164,65 +131,40 @@ export class Cameras {
   /** The first camera, which is the one a device pane draws. */
   readonly first: Camera | undefined = $derived(this.#items[0]);
 
-  /**
-   * The address of one camera's still frame: new on each frame the camera
-   * announced, and on every tick for a camera that announces none.
-   */
-  snapshotUrl(camera: string): string {
-    const at = this.#frames[camera];
-    const tick = this.#tick;
-    const silent = at === undefined || Date.now() - at > FRAME_SILENCE_MS;
-
-    // Negative, so an announced frame's address never repeats a tick's, and
-    // the frame's time, so it never repeats one another store made.
-    return snapshotUrl(this.#client, camera, silent ? tick : -at);
+  /** One camera's pictures and live view, shared by every pane that draws it. */
+  of(camera: Camera): CameraSources {
+    return { camera, still: this.#stillOf(camera), live: this.#liveOf(camera) };
   }
 
-  /** Takes each frame a camera announces. The returned function stops it. */
+  /**
+   * Takes what the event stream says of cameras: a new picture of one, and a
+   * change of which there are. The returned function stops it.
+   */
   follow(fleet: Pick<Fleet, 'subscribe'>): () => void {
     return fleet.subscribe((event) => {
-      if (event.type !== CAMERA_FRAME_EVENT) return;
-      const camera = deviceIdOf(event);
-      if (camera === undefined) return;
-      this.#frames = { ...this.#frames, [camera]: Date.now() };
+      const subject = deviceIdOf(event);
+      switch (event.type) {
+        // The subject of a picture is its camera, and of a list its printer.
+        case CAMERA_FRAME_EVENT:
+          if (subject !== undefined) this.#stills.get(subject)?.heard();
+          break;
+        case CAMERAS_CHANGED_EVENT:
+          if (this.#deviceId === undefined || this.#deviceId === subject) {
+            this.#again();
+          }
+          break;
+        // A change may have gone by unheard.
+        case 'com.prusa.connect.stream.continuity.lost':
+          this.#again();
+          break;
+        default:
+      }
     });
-  }
-
-  /**
-   * The address of a camera's still frame, or undefined for a camera that
-   * keeps no still (H.264-only RTSP), which must never be asked for one.
-   */
-  stillUrl(camera: Camera): string | undefined {
-    return camera.snapshot ? this.snapshotUrl(camera.name) : undefined;
-  }
-
-  /**
-   * The address of a camera's still frame at a moment the caller chose, or
-   * undefined for a camera that keeps no still. A card that asks at its own
-   * pace, or a person who asks for a new frame now, passes the time of the
-   * request in milliseconds. That is far above any tick and never negative,
-   * so it never repeats an address the store's own tick or a camera's
-   * announced frame made, and the browser asks the server again.
-   */
-  stillAt(camera: Camera, at: number): string | undefined {
-    return camera.snapshot
-      ? snapshotUrl(this.#client, camera.name, at)
-      : undefined;
   }
 
   /** The address a push camera sends its pictures to. */
   pushUrl(camera: string): string {
     return pushUrl(this.#client, camera);
-  }
-
-  /** Answers an SDP offer for the camera's H.264 live view. */
-  watch(camera: string, offer: string, signal?: AbortSignal): Promise<string> {
-    return watchCamera(this.#client, camera, offer, signal);
-  }
-
-  /** The address of one camera's live view. */
-  streamUrl(camera: string): string {
-    return streamUrl(this.#client, camera);
   }
 
   /** A second call while one read is in flight is given that read. */
@@ -256,54 +198,12 @@ export class Cameras {
   }
 
   /**
-   * Asks for a new still frame every `refreshMs`. The returned function lets
-   * go, and the pane calls it when it closes (svelte-testing.md). It works
-   * once, and the tick stops when every pane that listens has let go.
-   *
-   * The page passes its own floor, because one store serves the fleet and a
-   * device's page and the two ask at different rates. A screen sets it as it
-   * opens and the next screen sets its own.
+   * Ends every live view and every read. The page that built the store calls
+   * it as it leaves.
    */
-  listen(floorMs?: number): () => void {
-    if (floorMs !== undefined) this.floorMs = floorMs;
-    this.#listeners += 1;
-    this.#schedule();
-
-    let released = false;
-
-    return () => {
-      if (released) return;
-      released = true;
-      this.#listeners -= 1;
-      if (this.#listeners === 0) this.stop();
-    };
-  }
-
-  /**
-   * Stops the tick whoever listens. A pane showing the live view calls it,
-   * and the next `listen` starts the tick again.
-   */
-  stop(): void {
-    if (this.#handle === undefined) return;
-
-    this.#timers.clear(this.#handle);
-    this.#handle = undefined;
-  }
-
-  /** Asks for a new still frame now. */
-  refresh(): void {
-    this.#tick += 1;
-  }
-
-  // The wait is read again on every pass, so a listing that arrives after the
-  // first tick changes the cadence from the next one. The lag is one wait.
-  #schedule(): void {
-    this.stop();
-    this.#handle = this.#timers.set(() => {
-      this.#handle = undefined;
-      this.refresh();
-      this.#schedule();
-    }, this.refreshMs);
+  close(): void {
+    for (const live of this.#lives.values()) live.end();
+    for (const still of this.#stills.values()) still.forget();
   }
 
   /**
@@ -314,11 +214,107 @@ export class Cameras {
   reset(): void {
     this.#resets += 1;
     this.#flight = undefined;
+    this.close();
+    this.#stills.clear();
+    this.#lives.clear();
     this.#items = [];
-    this.#frames = {};
     this.#loading = false;
     this.#loaded = false;
     this.#error = undefined;
+  }
+
+  // Reads the list again after a change. A read already on its way may have
+  // started before it.
+  #again(): void {
+    if (!this.#loaded && this.#flight === undefined) return;
+    const flight = this.#flight ?? Promise.resolve();
+    void flight.then(() => this.load());
+  }
+
+  #stillOf(camera: Camera): CameraStill {
+    const { name } = camera;
+    const held = this.#stills.get(name);
+    if (held !== undefined) return held;
+
+    const { timers, visibility, decode } = this.#options;
+    const still = new CameraStill(
+      (signal) => readPicture(this.#client, name, Date.now(), signal),
+      {
+        paceMs: () => this.#paceOf(name),
+        onIdle: () => {
+          this.#rested(name, still);
+        },
+        ...(timers === undefined ? {} : { timers }),
+        ...(visibility === undefined ? {} : { visibility }),
+        ...(decode === undefined ? {} : { decode }),
+      },
+    );
+    this.#stills.set(name, still);
+
+    return still;
+  }
+
+  // The camera that rested last goes to the end, and the pictures of those
+  // that rested longest are let go.
+  #rested(name: string, still: CameraStill): void {
+    if (this.#stills.get(name) !== still) return;
+    this.#stills.delete(name);
+    this.#stills.set(name, still);
+    const idle = [...this.#stills.values()].filter((row) => !row.held);
+    for (const row of idle.slice(0, -IDLE_PICTURES)) row.forget();
+  }
+
+  #liveOf(camera: Camera): CameraLive | undefined {
+    const { name } = camera;
+    if (!camera.stream && !camera.watch) return undefined;
+    // A camera that goes from one kind of stream to the other gets a view of
+    // its own for each, and the panes that hold the old one let it go.
+    const key = `${camera.stream ? 'pictures' : 'video'} ${name}`;
+    const held = this.#lives.get(key);
+    if (held !== undefined) return held;
+
+    const upstream = (this.#options.upstreamOf ?? this.#upstreamOf)(camera);
+    if (upstream === undefined) return undefined;
+
+    const { timers, visibility } = this.#options;
+    const live = new CameraLive(upstream, {
+      paceMs: () => this.#declaredOf(name),
+      onLast: (picture, taken) =>
+        this.#stills.get(name)?.keep(picture, taken) ?? Promise.resolve(),
+      ...(timers === undefined ? {} : { timers }),
+      ...(visibility === undefined ? {} : { visibility }),
+    });
+    this.#lives.set(key, live);
+
+    return live;
+  }
+
+  // A camera that offers both is read as pictures, which every browser draws.
+  readonly #upstreamOf = (camera: Camera): Upstream =>
+    camera.stream
+      ? pictureUpstream(this.#client, camera.name)
+      : videoUpstream(this.#client, camera.name);
+
+  #rowOf(name: string): Camera | undefined {
+    return this.#items.find((row) => row.name === name);
+  }
+
+  #declaredOf(name: string): number | undefined {
+    const row = this.#rowOf(name);
+
+    return row === undefined ? undefined : declaredIntervalMs(row);
+  }
+
+  // What the camera declares, never faster than the page's floor. A camera
+  // that is gone, or keeps no still, has no pace and is not asked.
+  #paceOf(name: string): number | undefined {
+    const row = this.#rowOf(name);
+    if (row?.snapshot !== true || !row.serving) return undefined;
+
+    return Math.max(
+      this.#options.floorMs ?? FLEET_REFRESH_FLOOR_MS,
+      declaredIntervalMs(row) ?? this.#options.refreshMs ?? DEFAULT_REFRESH_MS,
+    );
   }
 
   async #read(): Promise<void> {
@@ -328,11 +324,15 @@ export class Cameras {
       const page = await readCameras(this.#client, this.#deviceId);
       if (resets !== this.#resets) return;
       this.#items = page.items ?? [];
+      // A camera added again under a name starts with no picture.
+      for (const [name, still] of this.#stills) {
+        if (this.#rowOf(name) === undefined) still.forget();
+      }
       this.#loaded = true;
       this.#error = undefined;
     } catch (thrown) {
       if (resets !== this.#resets) return;
-      this.#items = [];
+      // The cameras read before are still the best answer there is.
       this.#error = faultOf(thrown);
     } finally {
       if (resets === this.#resets) this.#loading = false;

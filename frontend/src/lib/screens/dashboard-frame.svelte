@@ -12,6 +12,7 @@
   import type * as Dashboard from '@prusa/connect-ui/dashboard';
   import { onDestroy, onMount } from 'svelte';
 
+  import CameraMonitor from '../camera-monitor.svelte';
   import { client } from '../client';
   import { dashboardHref, PATHS } from '../routes';
   import type { AppContext } from '../screens';
@@ -52,6 +53,9 @@
   /** Counts the visits home, so a visit to the address on screen draws it anew. */
   let homeVisits = $state(0);
 
+  // The camera open in the large view, by name.
+  let opened = $state<string | undefined>(undefined);
+
   // svelte-ignore state_referenced_locally
   const context: Dashboard.DashboardContext = {
     dashboards: ctx.dashboards,
@@ -80,6 +84,9 @@
         ctx.go(PATHS.dashboards, { replace: true });
       },
       checkLeave: (check) => ctx.checkLeave(check),
+      openCamera: (camera) => {
+        opened = camera;
+      },
       addPrinter: () => {
         ctx.go(PATHS.printersAdd);
       },
@@ -111,3 +118,19 @@
 {#key `${String(id)}:${String(homeVisits)}`}
   <lib.DashboardScreen {context} {id} {kiosk} {edit} />
 {/key}
+
+{#if opened !== undefined}
+  <!-- The wall view is a native modal, and the page under it is inert, so the
+       large view is drawn inside it there. -->
+  <CameraMonitor
+    {ctx}
+    cameras={ctx.cameras}
+    camera={opened}
+    onSwitch={(camera: string) => (opened = camera)}
+    onClose={() => (opened = undefined)}
+    within={kiosk
+      ? (document.querySelector<HTMLElement>('[data-part="kiosk"]') ??
+        undefined)
+      : undefined}
+  />
+{/if}

@@ -180,6 +180,15 @@
   <TileStory context={fleet} tile={CameraTile} type="camera" />
 </Story>
 
+<Story name="Camera Still" asChild>
+  <TileStory
+    context={watched}
+    tile={CameraTile}
+    type="camera"
+    config={{ camera: 'core-cam' }}
+  />
+</Story>
+
 <Story name="Camera Wall" asChild>
   <TileStory context={watched} tile={CameraWallTile} type="cameras" />
 </Story>

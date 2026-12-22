@@ -1,6 +1,7 @@
 import type { Snippet } from 'svelte';
 
 import type { Camera, CameraSettings, DataFault } from '../../data';
+import type { CameraFeed } from '../camera-player';
 
 /**
  * The catalogue key that names each core camera type: the one the app
@@ -35,30 +36,6 @@ export interface CameraPrinterChoice {
   readonly label: string;
 }
 
-/** The addresses one camera is drawn from. */
-export interface CameraPictures {
-  /** The still frame, with the tick that makes the browser load a new one. */
-  still?: string | undefined;
-  /** The MJPEG live view, for a camera that declares one. */
-  live?: string | undefined;
-}
-
-/** Answers a browser's SDP offer for a camera's H.264 live view with the server's answer. */
-export type CameraWatch = (
-  camera: string,
-  offer: string,
-  signal: AbortSignal,
-) => Promise<string>;
-
-/** One camera as its picture draws it, with the live view it can play. */
-export interface CameraFeed {
-  readonly camera: Camera;
-  readonly pictures: CameraPictures;
-  readonly watch?: CameraWatch | undefined;
-  /** A module's own live view, for a camera of a type a module offers. */
-  readonly view?: Snippet<[Camera]> | undefined;
-}
-
 export interface PrinterCamerasPanelProps {
   /** The printer on screen. A new camera watches it. */
   deviceId: string;
@@ -69,8 +46,10 @@ export interface PrinterCamerasPanelProps {
   loaded: boolean;
   /** Why the listing did not answer, drawn in place of the cameras. */
   error?: DataFault | undefined;
-  /** Where each camera's picture is read from. */
-  picturesOf: (camera: Camera) => CameraPictures;
+  /** Each camera's pictures and live view. */
+  feedOf: (camera: Camera) => CameraFeed;
+  /** Opens the large view of a camera. */
+  onOpenCamera?: ((camera: string) => void) | undefined;
   /**
    * The declared cameras. The tab offers to add, change and remove cameras
    * only when the store says the person may.
@@ -80,16 +59,6 @@ export interface PrinterCamerasPanelProps {
   printers: readonly CameraPrinterChoice[];
   /** The full address a push camera sends its pictures to. */
   pushUrlOf: (camera: string) => string;
-  /**
-   * Answers a browser's SDP offer for a camera's H.264 live view. Without it
-   * a camera that streams H.264 offers no play button.
-   */
-  watch?: CameraWatch | undefined;
-  /**
-   * The module's live view of a camera, drawn in place of the core's, for a
-   * camera of a type whose module registered one (ADR-20261106-km2).
-   */
-  viewOf?: ((camera: Camera) => Snippet<[Camera]> | undefined) | undefined;
   /** Drawn beside each camera's picture: the sections modules add for it. */
   foot?: Snippet<[string]> | undefined;
 }

@@ -575,7 +575,14 @@
         {:else if listingState.view.value === 'frames'}
           <div class={FRAME_GRID}>
             {#each listingState.page as row (row.id)}
-              <PrinterFrame {row} camera={cameras?.feedFor(row.id)} />
+              {@const feed = cameras?.feedFor(row.id)}
+              <PrinterFrame
+                {row}
+                camera={feed}
+                onOpenCamera={feed &&
+                  cameras?.open &&
+                  (() => cameras.open?.(row.id, feed.camera.name))}
+              />
             {/each}
           </div>
         {:else}

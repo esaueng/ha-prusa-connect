@@ -39,6 +39,8 @@
     stateBadgeVariant,
   } from '../../printers/presentation';
   import { t } from '../../../i18n';
+  import type { CameraFeed } from '../../camera-player';
+  import CameraPlayer from '../../camera-player/camera-player.svelte';
   import { dashboardContext } from '../context';
   import type { Picture, PrinterField } from './config';
   import JobBar from './job-bar.svelte';
@@ -47,14 +49,14 @@
     view,
     fields,
     picture = 'art',
-    frame,
+    camera,
     dense = false,
   }: {
     view: PrinterView;
     fields: readonly PrinterField[];
     picture?: Picture;
-    /** The newest still frame of the printer's camera, when it has one. */
-    frame?: string | undefined;
+    /** The printer's camera, when the tile shows one. */
+    camera?: CameraFeed | undefined;
     /** Drawn inside a tile of many printers, where every line counts. */
     dense?: boolean;
   } = $props();
@@ -126,17 +128,19 @@
     offline && 'text-muted-foreground',
   ]}
 >
-  {#if picture === 'camera' && frame !== undefined && !dense}
-    <img
-      src={frame}
-      alt={t('dashboard.printer.frame', { name: view.name })}
-      class="aspect-video w-full shrink-0 rounded-sm bg-muted object-cover"
-      loading="lazy"
-    />
+  {#if picture === 'camera' && camera !== undefined && !dense}
+    <div class="shrink-0">
+      <CameraPlayer
+        feed={camera}
+        variant="passive"
+        name={view.name}
+        alt={t('dashboard.printer.frame', { name: view.name })}
+      />
+    </div>
   {/if}
 
   <div class="flex min-w-0 items-start gap-3">
-    {#if picture !== 'none' && (picture === 'art' || frame === undefined)}
+    {#if picture !== 'none' && (picture === 'art' || camera === undefined)}
       <PrinterIcon
         model={view.artwork}
         reported={view.model}

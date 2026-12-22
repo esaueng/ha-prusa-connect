@@ -1,15 +1,7 @@
 {
   "printerDetailCameras.alt": "The camera {camera} on {printer}",
-  "printerDetailCameras.codecNotPlayable": "This camera sends {codec} video, and this browser does not play it. Open the page in a browser that does, such as Chrome or Safari, or set the camera to send H.264.",
   "printerDetailCameras.empty.heading": "No cameras",
   "printerDetailCameras.empty.note": "This printer has no camera yet.",
-  "printerDetailCameras.live": "Live",
-  "printerDetailCameras.liveFailed": "The camera did not start streaming. Press play to try again.",
   "printerDetailCameras.loading": "Loading cameras",
-  "printerDetailCameras.noPicture": "This camera has sent no picture yet.",
-  "printerDetailCameras.none": "This camera offers no picture this page can show.",
-  "printerDetailCameras.notRunningNote": "This camera is not running.",
-  "printerDetailCameras.notServing": "Not running",
-  "printerDetailCameras.play": "Play {camera} live",
-  "printerDetailCameras.stop": "Stop {camera}"
+  "printerDetailCameras.notServing": "Not running"
 }

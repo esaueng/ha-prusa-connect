@@ -68,6 +68,25 @@ describe('the printers page', () => {
       .poll(() => page.getByRole('button', { name: /^Play / }).elements())
       .toHaveLength(1);
   });
+
+  // The large view belongs to the page, so it reads the printer behind the
+  // picture and links to it.
+  it('opens the camera with its printer from the picture', async () => {
+    await openFrames();
+
+    await page
+      .getByRole('button', { name: 'Open a larger view of Alpha' })
+      .click();
+
+    const dialog = page.getByRole('dialog', { name: 'Alpha' });
+    await expect.element(dialog).toBeVisible();
+    await expect
+      .element(dialog.getByRole('link', { name: 'Open the printer' }))
+      .toHaveAttribute('href', '/printers/a');
+
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
 });
 
 describe('the printers nearby on the printers page', () => {

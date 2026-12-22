@@ -2,11 +2,14 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
   import { userEvent, within } from 'storybook/test';
 
+  import type { Camera } from '../../data';
+  import type { CameraFeed } from '../camera-player';
+  import { fixtureLive } from '../camera-player/camera.fixtures';
   import {
     fakeSettings,
     listingOf,
     NOT_WRITABLE,
-    picturesOf,
+    feedOf,
     PRINTER,
     PRINTER_NAME,
     PRINTERS,
@@ -16,13 +19,17 @@
 
   // The server's answer to a browser whose offer names no codec the camera
   // sends: an H.265 camera watched in Firefox.
-  const codecNotPlayable = (): Promise<string> =>
-    Promise.reject(
-      Object.assign(new Error('the offer cannot receive H.265'), {
+  const unplayable = (row: Camera): CameraFeed => ({
+    ...feedOf(row),
+    live: fixtureLive({
+      phase: 'failed',
+      fault: {
         code: 'core.validation/CAMERA_CODEC_NOT_PLAYABLE',
+        status: 406,
         params: { resource: 'camera:shelf-cam', codec: 'H.265' },
-      }),
-    );
+      },
+    }),
+  });
 
   const { Story } = defineMeta({
     title: 'Screens/Printer Detail/Cameras',
@@ -45,7 +52,7 @@
     printerName={PRINTER_NAME}
     cameras={listingOf()}
     loaded
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings()}
     printers={PRINTERS}
     {pushUrlOf}
@@ -59,7 +66,7 @@
     printerName={PRINTER_NAME}
     cameras={listingOf()}
     loaded
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings(undefined, { allowed: false })}
     printers={PRINTERS}
     {pushUrlOf}
@@ -72,7 +79,7 @@
     printerName={PRINTER_NAME}
     cameras={[]}
     loaded
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings([])}
     printers={PRINTERS}
     {pushUrlOf}
@@ -85,7 +92,7 @@
     printerName={PRINTER_NAME}
     cameras={[]}
     loaded={false}
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings([], { loaded: false })}
     printers={PRINTERS}
     {pushUrlOf}
@@ -98,7 +105,7 @@
     printerName={PRINTER_NAME}
     cameras={listingOf()}
     loaded
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings(undefined, { pending: 'save' })}
     printers={PRINTERS}
     {pushUrlOf}
@@ -111,7 +118,7 @@
     printerName={PRINTER_NAME}
     cameras={listingOf()}
     loaded
-    {picturesOf}
+    {feedOf}
     settings={fakeSettings(undefined, {
       error: NOT_WRITABLE,
       failed: 'remove',
@@ -140,10 +147,9 @@
     printerName={PRINTER_NAME}
     cameras={listingOf()}
     loaded
-    {picturesOf}
+    feedOf={unplayable}
     settings={fakeSettings()}
     printers={PRINTERS}
     {pushUrlOf}
-    watch={codecNotPlayable}
   />
 </Story>

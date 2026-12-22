@@ -3,11 +3,7 @@
   this product's cameras and this product's destinations.
 -->
 <script lang="ts">
-  import {
-    DeviceAdministration,
-    DeviceCommands,
-    FLEET_REFRESH_FLOOR_MS,
-  } from '@prusa/connect-ui/data';
+  import { DeviceAdministration, DeviceCommands } from '@prusa/connect-ui/data';
   import { FEATURES, homeOn } from '@prusa/connect-ui/domain';
   import {
     type CameraFeed,
@@ -18,7 +14,7 @@
   import { SlotOutlet } from '@prusa/connect-ui/slots';
   import { onMount } from 'svelte';
 
-  import { watchCameras } from '../cameras';
+  import CameraMonitor from '../camera-monitor.svelte';
   import { client } from '../client';
   import { PATHS, printersTaggedHref, tagsOf } from '../routes';
   import type { AppContext } from '../screens';
@@ -46,8 +42,7 @@
   // The chosen tags are the address's, so a copied link opens the same list.
   const chosen = $derived(tagsOf(ctx.search));
 
-  // Every camera this person may see, in one request. A tile asks the store
-  // for the address of a frame and the browser loads it.
+  // Every camera this person may see, in one request.
   const cameras = $derived(ctx.cameras);
 
   // The whole fleet, for how many printers there are. The frame builds the
@@ -80,28 +75,21 @@
     return nearby.listen();
   });
 
-  // The tick stops while this tab is hidden. Reading `tick` through
-  // `snapshotUrl` is what makes the address change with it.
-  $effect(() => watchCameras(cameras, FLEET_REFRESH_FLOOR_MS));
-  $effect(() => cameras.follow(fleet));
-
   // One camera per printer: the first the server lists for it. A printer with
   // none answers undefined, and the tile draws its own artwork.
   const snapshots = {
     feedFor: (deviceId: string): CameraFeed | undefined => {
       const found = cameras.serving.find((row) => row.device_id === deviceId);
-      if (found === undefined) return undefined;
 
-      return {
-        camera: found,
-        pictures: {
-          still: cameras.stillUrl(found),
-          live: found.stream ? cameras.streamUrl(found.name) : undefined,
-        },
-        watch: (camera, offer, signal) => cameras.watch(camera, offer, signal),
-      };
+      return found && cameras.of(found);
+    },
+    open: (_deviceId: string, camera: string) => {
+      opened = camera;
     },
   };
+
+  // The camera open in the large view, by name.
+  let opened = $state<string | undefined>(undefined);
 
   // A retired printer leaves the page once the server has taken it, so the
   // page is read again then.
@@ -159,3 +147,13 @@
   {cardLine}
   nearby={nearbyPanel}
 />
+
+{#if opened !== undefined}
+  <CameraMonitor
+    {ctx}
+    {cameras}
+    camera={opened}
+    onSwitch={(camera: string) => (opened = camera)}
+    onClose={() => (opened = undefined)}
+  />
+{/if}

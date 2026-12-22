@@ -7,7 +7,7 @@ import type {
   PrinterState,
 } from '../../domain';
 import type { ListingStore, PrinterModel } from '../../primitives';
-import type { CameraFeed } from '../printer-cameras/types';
+import type { CameraFeed } from '../camera-player';
 
 /** A column of the listing. A reader puts any of them away. */
 export type PrinterFieldId =
@@ -92,6 +92,8 @@ export interface PrinterFrameProps {
   row: PrinterRow;
   /** This printer's camera with its live view, or `undefined` for a printer with no camera. */
   camera?: CameraFeed | undefined;
+  /** Opens the large view of that camera. */
+  onOpenCamera?: (() => void) | undefined;
 }
 
 /**
@@ -115,9 +117,7 @@ export type FleetListingSource = Pick<
 >;
 
 /**
- * Where the camera of one printer comes from. The host answers the addresses
- * of its frames, and the elements on the page load them with the browser's
- * own cookie; nothing here fetches an image.
+ * Where the camera of one printer comes from.
  *
  * A printer with no camera answers `undefined`, and the tile then draws its
  * own artwork, which is the design's answer for absence rather than a blank
@@ -125,6 +125,8 @@ export type FleetListingSource = Pick<
  */
 export interface CameraSource {
   feedFor(deviceId: string): CameraFeed | undefined;
+  /** Opens the large view of one printer's camera. */
+  open?(deviceId: string, camera: string): void;
 }
 
 /**

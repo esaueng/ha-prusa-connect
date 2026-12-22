@@ -126,18 +126,6 @@ export const readPicture = async (
   return { blob, taken, stamp: response.headers.get('Last-Modified') ?? '' };
 };
 
-/**
- * The address of one still frame. `tick` goes onto the query so that a new
- * value gives the browser a new URL, which is what makes it load a new frame
- * instead of the one in its cache.
- */
-export const snapshotUrl = (
-  client: CamerasClient,
-  camera: string,
-  tick: number,
-): string =>
-  client.transport.urlOf(SNAPSHOT, { path: { camera }, query: { tick } });
-
 /** The address a push camera sends its JPEG to, with a PUT and a credential. */
 export const pushUrl = (client: CamerasClient, camera: string): string =>
   client.transport.urlOf(PUSH, { path: { camera } });
@@ -153,10 +141,6 @@ export const watchCamera = (
   signal?: AbortSignal,
 ): Promise<string> =>
   client.watchCamera({ path: { camera }, body: offer }, signal);
-
-/** The address of the live view. The browser reads it as a multipart stream. */
-export const streamUrl = (client: CamerasClient, camera: string): string =>
-  client.transport.urlOf(STREAM, { path: { camera } });
 
 /** Opens one camera's MJPEG live view, whose body is a multipart stream. */
 export const openStream = (

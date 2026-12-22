@@ -1,38 +1,24 @@
-// The cameras a tile shows a still frame of, read once for the page.
+// The cameras a card shows, read once for the page.
 //
-// The library's camera store reads every camera the person may see and moves
-// a counter on a timer, which gives each frame a new address. One store
-// serves every tile here, and its timer runs only while a tile that shows a
-// frame is mounted. A class, because every such tile shares it (svelte-5.md).
+// The library's camera store reads every camera the person may see. A player
+// asks for a camera's pictures while it is on screen, so nothing here keeps a
+// clock. A class, because every such card shares it (svelte-5.md).
 //
-// A tile reads the list with `load` from `onMount`, and holds the timer with
-// `hold` from an effect, so no effect fetches (svelte-data.md).
-import { untrack } from 'svelte';
-
+// A card reads the list with `load` from `onMount`, so no effect fetches
+// (svelte-data.md).
 import type { Camera, Cameras } from '../../data';
 import { t } from '../../i18n';
-import type { CameraFeed } from '../printer-cameras/types';
+import type { CameraFeed } from '../camera-player';
 import type { FleetViews, Option } from './fleet-views.svelte';
 
 /** What the hub needs of the library's store. A test hands in a fake. */
 export type CameraStore = Pick<
   Cameras,
-  | 'items'
-  | 'loaded'
-  | 'loading'
-  | 'error'
-  | 'load'
-  | 'listen'
-  | 'stillUrl'
-  | 'stillAt'
-  | 'streamUrl'
-  | 'watch'
+  'items' | 'loaded' | 'loading' | 'error' | 'load' | 'of'
 >;
 
 export class CameraFrames {
   readonly #store: CameraStore;
-  #holders = 0;
-  #stop: (() => void) | undefined;
 
   constructor(store: CameraStore) {
     this.#store = store;
@@ -61,69 +47,14 @@ export class CameraFrames {
     return this.#store.items.find((camera) => camera.name === name);
   }
 
-  /** The address of the newest still frame of one camera, when it keeps stills. */
-  frame(camera: Camera): string | undefined {
-    return this.#store.stillUrl(camera);
-  }
-
-  /** One camera as its picture draws it, with the live view it can play. */
+  /** One camera as a player draws it. */
   feed(camera: Camera): CameraFeed {
-    return {
-      camera,
-      pictures: {
-        still: this.#store.stillUrl(camera),
-        live: camera.stream ? this.#store.streamUrl(camera.name) : undefined,
-      },
-      watch: (name, offer, signal) => this.#store.watch(name, offer, signal),
-    };
-  }
-
-  /**
-   * One camera's still frame at a moment the card chose, with no live view.
-   * A card that keeps its own pace draws this, and opens `feedAt` for the
-   * larger view.
-   */
-  stillAt(camera: Camera, at: number): CameraFeed {
-    return { camera, pictures: { still: this.#store.stillAt(camera, at) } };
-  }
-
-  /** One camera at a moment the card chose, with the live view it can play. */
-  feedAt(camera: Camera, at: number): CameraFeed {
-    const feed = this.feed(camera);
-
-    return {
-      ...feed,
-      pictures: { ...feed.pictures, still: this.#store.stillAt(camera, at) },
-    };
+    return this.#store.of(camera);
   }
 
   /** Reads the cameras, unless they were read or are being read. */
   load(): void {
     if (!this.#store.loaded && !this.#store.loading) void this.#store.load();
-  }
-
-  /** Starts the frames for one more tile, and answers the call that lets it go. */
-  hold(): () => void {
-    // Taken outside any reader's reactive graph, so an effect that holds the
-    // frames never reruns because the list of cameras arrived.
-    return untrack(() => this.#hold());
-  }
-
-  #hold(): () => void {
-    this.#holders += 1;
-    this.#stop ??= this.#store.listen();
-
-    let held = true;
-
-    return () => {
-      if (!held) return;
-      held = false;
-      this.#holders -= 1;
-      if (this.#holders === 0) {
-        this.#stop?.();
-        this.#stop = undefined;
-      }
-    };
   }
 
   /** Every camera, named by the printer it watches when it watches one, for a form. */

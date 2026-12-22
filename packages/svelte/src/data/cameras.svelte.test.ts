@@ -1,13 +1,24 @@
 import type { StreamEvent } from '@prusa/connect';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type Cameras,
   createCameras,
   DEVICE_REFRESH_FLOOR_MS,
   FLEET_REFRESH_FLOOR_MS,
 } from './cameras.svelte';
-import type { Camera, CamerasClient } from './services/cameras';
-import { fakeClock, StubApiError, stubUrlBuilder } from './stubs';
+import {
+  type Camera,
+  type CamerasClient,
+  declaredIntervalMs,
+} from './services/cameras';
+import {
+  fakeClock,
+  fakeUpstream,
+  hubEvent,
+  StubApiError,
+  stubUrlBuilder,
+} from './stubs';
 
 const cameraOf = (name: string, deviceId: string, serving = true): Camera => ({
   device_id: deviceId,
@@ -140,166 +151,6 @@ describe('Cameras', () => {
     expect(clock.pending).toBe(0);
   });
 
-  it('builds the snapshot and the stream address through the SDK', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1');
-
-    expect(store.snapshotUrl('front')).toBe(
-      'https://printer.example/api/v1/cameras/front/snapshot?tick=0',
-    );
-    expect(store.streamUrl('front')).toBe(
-      'https://printer.example/api/v1/cameras/front/stream',
-    );
-  });
-
-  it('offers no still address for a camera that keeps no still', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1');
-    const still = cameraOf('front', 'printer-1');
-
-    expect(store.stillUrl(still)).toBe(store.snapshotUrl('front'));
-    expect(store.stillUrl({ ...still, snapshot: false })).toBeUndefined();
-  });
-
-  // A card that keeps its own pace, or a person who asks for a frame now,
-  // names the moment, and each moment is a new address.
-  it('gives a still address for a moment the caller chose', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1');
-    const still = cameraOf('front', 'printer-1');
-
-    const first = store.stillAt(still, 1_790_000_000_000);
-    const again = store.stillAt(still, 1_790_000_015_000);
-
-    expect(first).toContain('/api/v1/cameras/front/snapshot');
-    expect(first).toContain('1790000000000');
-    expect(again).not.toBe(first);
-    expect(first).not.toBe(store.snapshotUrl('front'));
-    expect(store.stillAt({ ...still, snapshot: false }, 1)).toBeUndefined();
-  });
-
-  // A camera that announces its frames loads its still on each one and not on
-  // the clock; a camera that announces none still follows the clock.
-  it('loads a still when its camera announces a frame', () => {
-    const clock = fakeClock();
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1', { timers: clock });
-    let listener: ((event: StreamEvent) => void) | undefined;
-    const stop = store.follow({
-      subscribe: (next) => {
-        listener = next;
-
-        return () => {
-          listener = undefined;
-        };
-      },
-    });
-    const frame = (camera: string): StreamEvent =>
-      // The cast stands in for the narrowed union the SDK yields for one type.
-      ({
-        type: 'com.prusa.connect.camera.frame.received',
-        id: '1',
-        payload: {},
-        envelope: { subject: `device:${camera}` },
-      }) as StreamEvent;
-
-    const before = store.snapshotUrl('front');
-    listener?.(frame('front'));
-    const announced = store.snapshotUrl('front');
-    expect(announced).not.toBe(before);
-
-    const ticking = store.snapshotUrl('side');
-    const listening = store.listen();
-    clock.advance(2000);
-    expect(store.snapshotUrl('front')).toBe(announced);
-    expect(store.snapshotUrl('side')).not.toBe(ticking);
-
-    // A camera silent past the hold time goes back on the clock, so a picture
-    // it no longer has is asked for again.
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60_000);
-    clock.advance(2000);
-    expect(store.snapshotUrl('front')).not.toBe(announced);
-    now.mockRestore();
-
-    listening();
-    stop();
-    expect(listener).toBeUndefined();
-  });
-
-  it('gives the browser a new address on every tick', () => {
-    const clock = fakeClock();
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1', {
-      timers: clock,
-      refreshMs: 2000,
-    });
-    const before = store.snapshotUrl('front');
-    const stop = store.listen();
-
-    clock.advance(2000);
-    expect(store.tick).toBe(1);
-    expect(store.snapshotUrl('front')).not.toBe(before);
-
-    clock.advance(2000);
-    expect(store.tick).toBe(2);
-
-    stop();
-    expect(clock.pending).toBe(0);
-  });
-
-  it('keeps ticking until the last pane that listens lets go', () => {
-    const clock = fakeClock();
-    const { client } = stubClient([]);
-    const store = createCameras(client, undefined, {
-      timers: clock,
-      refreshMs: 2000,
-    });
-    const card = store.listen();
-    const screen = store.listen();
-
-    card();
-    card();
-    clock.advance(2000);
-    expect(store.tick).toBe(1);
-    expect(clock.pending).toBe(1);
-
-    screen();
-    expect(clock.pending).toBe(0);
-    clock.advance(2000);
-    expect(store.tick).toBe(1);
-  });
-
-  it('stops the tick on a hard stop, whoever listens, until the next listen', () => {
-    const clock = fakeClock();
-    const { client } = stubClient([]);
-    const store = createCameras(client, undefined, {
-      timers: clock,
-      refreshMs: 2000,
-    });
-    const card = store.listen();
-
-    store.stop();
-    expect(clock.pending).toBe(0);
-
-    const pane = store.listen();
-    clock.advance(2000);
-    expect(store.tick).toBe(1);
-
-    pane();
-    expect(clock.pending).toBe(1);
-    card();
-    expect(clock.pending).toBe(0);
-  });
-
-  it('asks for a new frame when a person asks', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1');
-
-    store.refresh();
-
-    expect(store.tick).toBe(1);
-  });
-
   it('reports a refusal by its code and never as a sentence', async () => {
     const { client } = stubClient(
       [],
@@ -314,139 +165,17 @@ describe('Cameras', () => {
     expect(store.items).toEqual([]);
   });
 
-  it('waits the fallback when no camera declares an interval', async () => {
+  it('keeps the cameras it read when a later read fails', async () => {
     const { client } = stubClient([cameraOf('front', 'printer-1')]);
-    const store = createCameras(client, 'printer-1', { refreshMs: 3000 });
+    const store = createCameras(client);
+    await store.load();
+    client.listCameras = () =>
+      Promise.reject(new StubApiError('core.internal/UNAVAILABLE', 503));
 
     await store.load();
 
-    expect(store.declaredMs).toBeUndefined();
-    expect(store.refreshMs).toBe(3000);
-  });
-
-  it('follows the interval a camera declares', async () => {
-    const { client } = stubClient([
-      declaring(cameraOf('front', 'printer-1'), 4000),
-    ]);
-    const store = createCameras(client, 'printer-1', { refreshMs: 2000 });
-    store.floorMs = DEVICE_REFRESH_FLOOR_MS;
-
-    await store.load();
-
-    // Slower than the fallback and slower than the floor, so it is the camera
-    // that decides: asking four times a second for a frame that arrives every
-    // four seconds is three wasted requests.
-    expect(store.declaredMs).toBe(4000);
-    expect(store.refreshMs).toBe(4000);
-  });
-
-  it('reads a Go duration on the driver settings key', async () => {
-    const { client } = stubClient([
-      declaringSettings(cameraOf('front', 'printer-1'), '2s500ms'),
-    ]);
-    const store = createCameras(client, 'printer-1');
-
-    await store.load();
-
-    expect(store.declaredMs).toBe(2500);
-  });
-
-  it('reads a number of milliseconds on the driver settings key', async () => {
-    const { client } = stubClient([
-      declaringSettings(cameraOf('front', 'printer-1'), 2500),
-    ]);
-    const store = createCameras(client, 'printer-1');
-
-    await store.load();
-
-    expect(store.declaredMs).toBe(2500);
-  });
-
-  it('takes the published member over the driver settings key', async () => {
-    const row = declaringSettings(
-      declaring(cameraOf('front', 'printer-1'), 4000),
-      '30s',
-    );
-    const { client } = stubClient([row]);
-    const store = createCameras(client, 'printer-1', { refreshMs: 2000 });
-    store.floorMs = DEVICE_REFRESH_FLOOR_MS;
-
-    await store.load();
-
-    // The core publishes min_interval_ms and it is the camera's own cadence.
-    // The settings key is read only when the listing carries no such member.
-    expect(store.declaredMs).toBe(4000);
-  });
-
-  it('never asks faster than the floor the page set', async () => {
-    const { client } = stubClient([
-      declaring(cameraOf('front', 'printer-1'), 200),
-    ]);
-    const store = createCameras(client, 'printer-1');
-
-    await store.load();
-
-    // The camera can do five frames a second and neither page will ask for
-    // them: a fleet of four hundred cards is four hundred requests a tick.
-    expect(store.declaredMs).toBe(200);
-    expect(store.refreshMs).toBe(FLEET_REFRESH_FLOOR_MS);
-
-    store.floorMs = DEVICE_REFRESH_FLOOR_MS;
-    expect(store.refreshMs).toBe(DEVICE_REFRESH_FLOOR_MS);
-  });
-
-  it('takes the fastest camera when several declare', async () => {
-    const { client } = stubClient([
-      declaring(cameraOf('front', 'printer-1'), 5000),
-      declaring(cameraOf('back', 'printer-1'), 1500),
-      cameraOf('quiet', 'printer-1'),
-    ]);
-    const store = createCameras(client, 'printer-1');
-
-    await store.load();
-
-    // One tick serves every pane on the screen, so the fastest camera sets it.
-    expect(store.declaredMs).toBe(1500);
-    expect(store.refreshMs).toBe(1500);
-  });
-
-  it('keeps the floor when a page asks for one that is not a wait', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1');
-
-    store.floorMs = 0;
-    store.floorMs = -1;
-    store.floorMs = Number.NaN;
-
-    expect(store.floorMs).toBe(FLEET_REFRESH_FLOOR_MS);
-  });
-
-  it('holds the floor against a fallback that is faster than it', () => {
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1', { refreshMs: 50 });
-
-    expect(store.refreshMs).toBe(FLEET_REFRESH_FLOOR_MS);
-  });
-
-  it('ticks at the floor a page named, not at the fallback', () => {
-    const clock = fakeClock();
-    const { client } = stubClient([]);
-    const store = createCameras(client, 'printer-1', {
-      timers: clock,
-      refreshMs: 4000,
-    });
-    const stop = store.listen(DEVICE_REFRESH_FLOOR_MS);
-
-    // The floor is a floor and never a rate: a fallback of four seconds is
-    // slower than it, so four seconds is the wait.
-    clock.advance(500);
-    expect(store.tick).toBe(0);
-    clock.advance(3500);
-    expect(store.tick).toBe(1);
-    expect(store.floorMs).toBe(DEVICE_REFRESH_FLOOR_MS);
-
-    stop();
-    expect(clock.pending).toBe(0);
+    expect(store.items.map((row) => row.name)).toEqual(['front']);
+    expect(store.error?.status).toBe(503);
   });
 
   it('reads every camera when no printer was named', async () => {
@@ -499,5 +228,255 @@ describe('Cameras reset', () => {
 
     expect(store.items).toEqual([]);
     expect(store.loaded).toBe(false);
+  });
+});
+
+describe('declaredIntervalMs', () => {
+  const camera = cameraOf('front', 'printer-1');
+
+  it.each([
+    ['nothing', camera, undefined],
+    ['the published member', declaring(camera, 4000), 4000],
+    ['a Go duration', declaringSettings(camera, '2s500ms'), 2500],
+    ['a number under the settings key', declaringSettings(camera, 2500), 2500],
+    [
+      'the published member over the settings key',
+      declaringSettings(declaring(camera, 4000), '30s'),
+      4000,
+    ],
+  ])('reads %s', (_name, row, expected) => {
+    expect(declaredIntervalMs(row)).toBe(expected);
+  });
+});
+
+/** A listener set, as the fleet hands its events on. */
+const hub = (): {
+  subscribe: (listener: (event: StreamEvent) => void) => () => void;
+  send: (event: StreamEvent) => void;
+  readonly size: number;
+} => {
+  const listeners = new Set<(event: StreamEvent) => void>();
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    send: (event) => {
+      for (const listener of listeners) listener(event);
+    },
+    get size() {
+      return listeners.size;
+    },
+  };
+};
+
+// A real `Response` reads its body in turns of the browser's own, which a
+// fake clock does not wait for.
+const answered = {
+  status: 200,
+  headers: new Headers(),
+  blob: () => Promise.resolve(new Blob(['a picture'])),
+} as Response;
+
+// One pane per camera, and every read the server was asked for.
+describe('Cameras pictures', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const watched = async (
+    rows: readonly Camera[],
+    options: Parameters<typeof createCameras>[2] = {},
+  ): Promise<{
+    store: Cameras;
+    reads: Record<string, number>;
+    calls: Calls;
+    rows: Camera[];
+  }> => {
+    const reads: Record<string, number> = {};
+    const held = [...rows];
+    const { client, calls } = stubClient(held);
+    const store = createCameras(
+      {
+        ...client,
+        transport: stubUrlBuilder(undefined, (_operation, request) => {
+          const name = String(request.path?.camera);
+          reads[name] = (reads[name] ?? 0) + 1;
+
+          return Promise.resolve(answered);
+        }),
+      },
+      undefined,
+      { decode: () => Promise.resolve(), ...options },
+    );
+    await store.load();
+
+    return { store, reads, calls, rows: held };
+  };
+
+  it('reads each camera at its own pace', async () => {
+    const { store, reads } = await watched([
+      declaring(cameraOf('fast', 'printer-1'), 1000),
+      declaring(cameraOf('slow', 'printer-1'), 10_000),
+      cameraOf('quiet', 'printer-1'),
+    ]);
+    for (const camera of store.items) store.of(camera).still.hold();
+
+    await vi.advanceTimersByTimeAsync(20_500);
+
+    expect(reads).toEqual({ fast: 21, slow: 3, quiet: 11 });
+  });
+
+  it('never asks faster than the floor of the page', async () => {
+    const camera = declaring(cameraOf('front', 'printer-1'), 200);
+    const fleet = await watched([camera]);
+    fleet.store.of(camera).still.hold();
+    const page = await watched([camera], { floorMs: DEVICE_REFRESH_FLOOR_MS });
+    page.store.of(camera).still.hold();
+
+    await vi.advanceTimersByTimeAsync(FLEET_REFRESH_FLOOR_MS * 4 + 100);
+
+    expect(fleet.reads.front).toBe(5);
+    expect(page.reads.front).toBe(9);
+  });
+
+  it('gives every pane of a camera the same still and live view', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const { store, reads } = await watched([camera], {
+      upstreamOf: () => fakeUpstream(),
+    });
+    const first = store.of(camera);
+    const second = store.of({ ...camera });
+
+    expect(second.still).toBe(first.still);
+    expect(second.live).toBe(first.live);
+
+    first.still.hold();
+    second.still.hold();
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(reads.front).toBe(2);
+  });
+
+  it('has no live view for a camera that streams nothing', async () => {
+    const camera = { ...cameraOf('front', 'printer-1'), stream: false };
+    const { store } = await watched([camera]);
+
+    expect(store.of(camera).live).toBeUndefined();
+    expect(store.of({ ...camera, watch: true }).live?.kind).toBe('video');
+  });
+
+  it('never asks a camera that keeps no still', async () => {
+    const camera = { ...cameraOf('front', 'printer-1'), snapshot: false };
+    const { store, reads } = await watched([camera]);
+    store.of(camera).still.hold();
+    await store.of(camera).still.refresh();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(reads).toEqual({});
+  });
+
+  it('reads a camera again when it announces a picture', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const { store, reads } = await watched([camera]);
+    const events = hub();
+    const stop = store.follow(events);
+    store.of(camera).still.hold();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads.front).toBe(1);
+
+    const frame = hubEvent(
+      'com.prusa.connect.camera.frame.received',
+      {},
+      'device:front',
+    );
+    events.send(frame);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads.front).toBe(2);
+
+    // Between two announcements it is not asked on the clock.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reads.front).toBe(2);
+
+    // An event that was lost costs half a minute and not the picture.
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(reads.front).toBe(3);
+
+    // A camera silent for longer than its pictures are held goes back to
+    // the clock.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const before = reads.front ?? 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((reads.front ?? 0) - before).toBe(5);
+
+    stop();
+    expect(events.size).toBe(0);
+  });
+
+  it('reads the list again when the cameras of a printer changed', async () => {
+    const { store, calls, rows } = await watched([
+      cameraOf('front', 'printer-1'),
+    ]);
+    const events = hub();
+    store.follow(events);
+    rows.push(cameraOf('side', 'printer-1'));
+
+    events.send(
+      hubEvent(
+        'com.prusa.connect.device.cameras.changed',
+        {},
+        'device:printer-1',
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls.list).toBe(2);
+    expect(store.items.map((row) => row.name)).toEqual(['front', 'side']);
+  });
+
+  it('leaves the cameras of another printer to its own page', async () => {
+    const { client, calls } = stubClient([cameraOf('front', 'printer-1')]);
+    const store = createCameras(client, 'printer-1');
+    await store.load();
+    const events = hub();
+    store.follow(events);
+
+    events.send(
+      hubEvent(
+        'com.prusa.connect.device.cameras.changed',
+        {},
+        'device:printer-2',
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls.list).toBe(1);
+  });
+
+  it('ends every view and read when its page leaves', async () => {
+    const camera = cameraOf('front', 'printer-1');
+    const upstream = fakeUpstream();
+    const { store, reads } = await watched([camera], {
+      upstreamOf: () => upstream,
+    });
+    const { still, live } = store.of(camera);
+    still.hold();
+    live?.hold();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(upstream.running).toBe(1);
+
+    store.close();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(upstream.running).toBe(0);
+    expect(reads.front).toBe(1);
+    expect(still.picture).toBeUndefined();
   });
 });

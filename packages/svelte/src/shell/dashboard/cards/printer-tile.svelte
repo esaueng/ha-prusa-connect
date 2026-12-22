@@ -6,6 +6,7 @@
   import { PrinterGlyphIcon, TilePanel } from '../../../primitives';
   import { onMount } from 'svelte';
 
+  import type { CameraFeed } from '../../camera-player';
   import type { PrinterView } from '../printers';
   import { t } from '../../../i18n';
   import { dashboardContext } from '../context';
@@ -23,25 +24,17 @@
   // does not let the frames go and take them again.
   const wantsFrame = $derived(settings.picture === 'camera');
 
-  /** The newest still frame of a printer's camera, when it has one. */
-  const frameOf = (id: string): string | undefined => {
-    if (!wantsFrame) return undefined;
-    const camera = cameras.of(id);
+  /** The printer's camera, when the tile shows one and it is running. */
+  const feedOf = (id: string): CameraFeed | undefined => {
+    const camera = wantsFrame ? cameras.of(id) : undefined;
 
-    return camera === undefined ? undefined : cameras.frame(camera);
+    return camera?.serving === true ? cameras.feed(camera) : undefined;
   };
 
   // The list of cameras is read once, as the tile mounts. A tile switched to
   // a camera later finds it read by the settings form it was switched in.
   onMount(() => {
     if (wantsFrame) cameras.load();
-  });
-
-  // The frames tick only while a tile shows one.
-  $effect(() => {
-    if (!wantsFrame) return;
-
-    return cameras.hold();
   });
 </script>
 
@@ -56,7 +49,7 @@
         {view}
         fields={settings.fields}
         picture={settings.picture}
-        frame={frameOf(view.id)}
+        camera={feedOf(view.id)}
       />
     {/snippet}
   </OnePrinter>

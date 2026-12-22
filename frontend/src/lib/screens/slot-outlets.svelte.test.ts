@@ -454,18 +454,13 @@ describe('every slot has an outlet on its screen', () => {
                 },
               ],
             }),
+            // A module's view is offered once the camera sent a picture.
+            'GET /api/v1/cameras/bed-cam/snapshot': () =>
+              new Response(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>',
+                { headers: { 'content-type': 'image/svg+xml' } },
+              ),
           }).fetch,
-        );
-        // A module's view is offered once the camera's still has loaded, and
-        // no server answers the still here, so every picture loads at once.
-        vi.stubGlobal(
-          'Image',
-          class {
-            onload: (() => void) | null = null;
-            set src(_: string) {
-              queueMicrotask(() => this.onload?.());
-            }
-          },
         );
         await drawPrinterDetail(registry, 'cameras');
         if (slot === 'camera-view') {
