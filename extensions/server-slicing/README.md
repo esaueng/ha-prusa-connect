@@ -276,9 +276,9 @@ records these rules.
 **Slicing** opens on the build plate of a printer. **Open in slicer** on an
 STL, 3MF or STEP file in Storage opens the file there too, and **Slice without
 opening** on a 3MF slices it as it is. The page is one path from a model to a
-print: the row above the plate adds models and chooses the printer, the tools
-stand at its start, the print settings at its end, and the bar under it slices
-and prints.
+print. The row above the plate adds models and chooses the printer. The tools
+stand at the start of the plate and the print settings at its end. The bar
+under it slices and prints.
 
 The row above the plate has, in order:
 
@@ -322,8 +322,8 @@ database each browser has for the pages it opens. A reload, or a visit to
 another page and back, puts the plate back as it was left: each part's
 place, rotation, scale, settings, modifiers and painting. Undo starts empty
 again. A page opened on a model from Storage asks whether that model joins the
-kept plate or starts a new one, unless the kept plate was opened on the same
-model. When the browser cannot keep the plate, the page says that a reload
+kept plate or starts a new one. It does not ask when the kept plate was opened
+on the same model. When the browser cannot keep the plate, the page says that a reload
 will empty it.
 
 A drag of a handle snaps to 1 mm, 15° or 5 %, and to 0.1 mm, 1° or 1 % while
@@ -397,8 +397,8 @@ shows a message. The same check runs before each request of the send, from
 the upload to the start of a print or a queue entry. A request it stops is
 not sent again.
 
-A print goes on when you leave the page for another one of the app, and a
-notice there takes it back for as long as nothing has reached the printer. It
+A print goes on when you leave the page for another one of the app. A notice
+there takes it back for as long as nothing has reached the printer. It
 runs in the browser, so a closing tab asks first, and signing out ends it. A
 slice without a print ends with the page. Once the print is sent, a card on
 the plate shows its progress and leads to the printer's page.
