@@ -126,6 +126,8 @@ The parity rule is HTTP/2's, and it is there so that neither side asks the other
 
 A stream is opened by the first frame that names it. There is no frame that opens one. A stream is finished when both sides have sent `end` on it, or at once when either side sends `reset`.
 
+A side sends nothing on a stream after its own `reset`. The other side can have sent a frame before it read the `end` or the `reset`. A reader therefore ignores a `data`, `end`, `reset` or `credit` frame that names a finished stream, and the connection goes on.
+
 ## The sizes, and what a reader refuses
 
 | name | value | what it bounds |
