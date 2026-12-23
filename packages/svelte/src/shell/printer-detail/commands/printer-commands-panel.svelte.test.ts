@@ -6,6 +6,7 @@ import type { CommandEntry } from '../../../data';
 import type { StateTransition } from '../../../domain';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
+import { expectTablesFit, shown } from '../../../test/table-fit';
 import PrinterControlsPanel from '../controls/printer-controls-panel.svelte';
 import PrinterCommandsPanel from './printer-commands-panel.svelte';
 import type { CommandsSource } from './types';
@@ -704,6 +705,78 @@ describe('PrinterCommandsPanel', () => {
 
     await expect.element(page.getByText(hint)).toBeVisible();
   });
+
+  it('fits the log of what was sent in every window', async () => {
+    const { container } = await render(PrinterCommandsPanel, {
+      props: {
+        commands: fakeCommands({
+          log: [
+            entry({ code: 'accepted' }),
+            entry({
+              id: 2,
+              sent: 'M117 a line that is long enough to need more than one line',
+              ok: false,
+              answer: undefined,
+              code: 'core.printer/CAPABILITY_NOT_SUPPORTED',
+            }),
+          ],
+        }),
+        device: printer(),
+        transitions: TRANSITIONS,
+      },
+    });
+
+    await expectTablesFit(container);
+  });
+
+  it.each([390, 620])(
+    'leaves a fault code room beside a long line in a window of %i',
+    async (width) => {
+      await page.viewport(width, 900);
+      await render(PrinterCommandsPanel, {
+        props: {
+          commands: fakeCommands({
+            log: [
+              entry({
+                sent: `M117 ${'a long line '.repeat(25)}`,
+                ok: false,
+                answer: undefined,
+                code: 'core.printer/CAPABILITY_NOT_SUPPORTED',
+              }),
+            ],
+          }),
+          device: printer(),
+          transitions: TRANSITIONS,
+        },
+      });
+
+      const [code] = shown(/CAPABILITY_NOT_SUPPORTED/);
+      expect(code!.getBoundingClientRect().width).toBeGreaterThan(100);
+    },
+  );
+
+  it.each([390, 1200])(
+    'says all of a sent line once in a window of %i',
+    async (width) => {
+      await page.viewport(width, 900);
+      await render(PrinterCommandsPanel, {
+        props: {
+          commands: fakeCommands({
+            log: [entry({ sent: 'M115', answer: 'fine', code: 'accepted' })],
+          }),
+          device: printer(),
+          transitions: TRANSITIONS,
+        },
+      });
+
+      for (const text of ['M115', 'fine', 'accepted', /2026/])
+        expect(shown(text), String(text)).toHaveLength(1);
+      // Its letters are on one line.
+      const range = document.createRange();
+      range.selectNodeContents(shown('accepted')[0]!);
+      expect(range.getClientRects()).toHaveLength(1);
+    },
+  );
 
   it('has nothing axe objects to', async () => {
     const { container } = await render(PrinterCommandsPanel, {

@@ -90,6 +90,13 @@
       : t('printerDetailInfo.tools.no');
   };
 
+  const diameterText = (tool: Tool): string =>
+    tool.features?.nozzle_diameter === undefined
+      ? t('printerDetailInfo.tools.unknown')
+      : formatUnit(tool.features.nozzle_diameter, 'mm', {
+          maximumFractionDigits: 2,
+        });
+
   // A null material package instance is a reading: the tool has nothing
   // loaded. An absent one is a printer that did not say. A head with a feeder
   // holds no material; its slots do.
@@ -218,87 +225,137 @@
     {:else}
       <KeyValueList rows={summary} />
       {#if rows.length > 0}
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('printerDetailInfo.tools.tool')}</TableHead>
-              <TableHead>{t('printerDetailInfo.tools.nozzle')}</TableHead>
-              <TableHead>{t('printerDetailInfo.tools.highFlow')}</TableHead>
-              <TableHead>{t('printerDetailInfo.tools.hardened')}</TableHead>
-              <TableHead>{t('printerDetailInfo.tools.material')}</TableHead>
-              <TableHead>{t('printerDetailInfo.tools.temperature')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each rows as row (row.id)}
-              <TableRow data-tool={row.id}>
-                <TableHead
-                  scope="row"
-                  class={row.slot
-                    ? 'ps-6 font-normal text-muted-foreground'
-                    : 'text-foreground'}
+        <!-- The facts of the nozzle are under the name of the tool where the
+             pane has no room for them. A row is not one of a table in the
+             narrowest: the temperature has a line of its own, and so has the
+             material where it does not fit beside the name. The temperature is
+             drawn once, because its editor can be open when a phone is turned. -->
+        <div class="@container/tools">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('printerDetailInfo.tools.tool')}</TableHead>
+                <TableHead class="@max-xl/tools:hidden"
+                  >{t('printerDetailInfo.tools.nozzle')}</TableHead
                 >
-                  {row.slot
-                    ? slotLabel(row.id.slice(row.id.lastIndexOf('.') + 1))
-                    : toolLabel(row.id)}
-                </TableHead>
-                {#if row.tool === null}
-                  <TableCell colspan={5} class="text-muted-foreground">
-                    {t('printerDetailInfo.tools.off')}
-                  </TableCell>
-                {:else if row.slot}
-                  <TableCell colspan={3}></TableCell>
-                  <TableCell>{@render materialCell(row.id, row.tool)}</TableCell
-                  >
-                  <TableCell></TableCell>
-                {:else}
-                  <TableCell>
-                    {row.tool.features?.nozzle_diameter === undefined
-                      ? t('printerDetailInfo.tools.unknown')
-                      : formatUnit(row.tool.features.nozzle_diameter, 'mm', {
-                          maximumFractionDigits: 2,
-                        })}
-                  </TableCell>
-                  <TableCell
-                    >{flag(row.tool.features?.nozzle_high_flow)}</TableCell
-                  >
-                  <TableCell
-                    >{flag(row.tool.features?.nozzle_hardened)}</TableCell
-                  >
-                  <TableCell>{@render materialCell(row.id, row.tool)}</TableCell
-                  >
-                  <TableCell>
-                    <span class="inline-flex items-center gap-1">
-                      {row.tool.nozzle_temp === undefined
-                        ? t('printerDetailInfo.tools.unknown')
-                        : formatUnit(row.tool.nozzle_temp, '°C', {
-                            maximumFractionDigits: 0,
-                          })}
-                      {#if settable && (settable.perTool || rows.filter((entry) => !entry.slot).length === 1)}
-                        {@const reading = settable.readings.find(
-                          (head) => head.index === Number(row.id),
-                        )}
-                        <NozzleEditor
-                          resolve={settable.resolve}
-                          busy={settable.busy}
-                          onCommand={settable.onCommand}
-                          perTool={settable.perTool}
-                          temperature={reading?.temperature}
-                          target={reading?.target}
-                          tool={Number(row.id)}
-                        />
-                      {/if}
-                    </span>
-                  </TableCell>
-                {/if}
+                <TableHead class="@max-xl/tools:hidden"
+                  >{t('printerDetailInfo.tools.highFlow')}</TableHead
+                >
+                <TableHead class="@max-xl/tools:hidden"
+                  >{t('printerDetailInfo.tools.hardened')}</TableHead
+                >
+                <TableHead class="@max-xs/tools:hidden"
+                  >{t('printerDetailInfo.tools.material')}</TableHead
+                >
+                <TableHead class="@max-xs/tools:hidden"
+                  >{t('printerDetailInfo.tools.temperature')}</TableHead
+                >
               </TableRow>
-            {/each}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {#each rows as row (row.id)}
+                <TableRow
+                  data-tool={row.id}
+                  class="@max-xs/tools:flex @max-xs/tools:flex-wrap @max-xs/tools:items-center @max-xs/tools:justify-between"
+                >
+                  <TableHead
+                    scope="row"
+                    class={[
+                      'py-2 @max-xs/tools:h-auto @max-xs/tools:flex-1',
+                      row.slot
+                        ? 'ps-6 font-normal text-muted-foreground'
+                        : 'text-foreground',
+                    ]}
+                  >
+                    {row.slot
+                      ? slotLabel(row.id.slice(row.id.lastIndexOf('.') + 1))
+                      : toolLabel(row.id)}
+                    {#if row.tool === null}
+                      <p
+                        class="font-normal text-muted-foreground @xl/tools:hidden"
+                      >
+                        {t('printerDetailInfo.tools.off')}
+                      </p>
+                    {:else if !row.slot}
+                      <p
+                        class="flex flex-wrap gap-x-2 font-normal whitespace-normal text-muted-foreground @xl/tools:hidden"
+                      >
+                        <span>{diameterText(row.tool)}</span>
+                        {#if row.tool.features?.nozzle_high_flow}
+                          <span>{t('printerDetailInfo.tools.highFlow')}</span>
+                        {/if}
+                        {#if row.tool.features?.nozzle_hardened}
+                          <span>{t('printerDetailInfo.tools.hardened')}</span>
+                        {/if}
+                      </p>
+                    {/if}
+                  </TableHead>
+                  {#if row.tool === null}
+                    <TableCell
+                      colspan={5}
+                      class="text-muted-foreground @max-xl/tools:hidden"
+                    >
+                      {t('printerDetailInfo.tools.off')}
+                    </TableCell>
+                  {:else if row.slot}
+                    <TableCell colspan={3} class="@max-xl/tools:hidden"
+                    ></TableCell>
+                    <TableCell class="whitespace-normal"
+                      >{@render materialCell(row.id, row.tool)}</TableCell
+                    >
+                    <TableCell class="@max-xs/tools:hidden"></TableCell>
+                  {:else}
+                    <TableCell class="whitespace-normal @max-xl/tools:hidden">
+                      {diameterText(row.tool)}
+                    </TableCell>
+                    <TableCell class="whitespace-normal @max-xl/tools:hidden"
+                      >{flag(row.tool.features?.nozzle_high_flow)}</TableCell
+                    >
+                    <TableCell class="whitespace-normal @max-xl/tools:hidden"
+                      >{flag(row.tool.features?.nozzle_hardened)}</TableCell
+                    >
+                    <TableCell class="whitespace-normal"
+                      >{@render materialCell(row.id, row.tool)}</TableCell
+                    >
+                    <TableCell
+                      class="whitespace-normal @max-xs/tools:w-full @max-xs/tools:pb-2"
+                    >
+                      {@render temperature(row.id, row.tool)}
+                    </TableCell>
+                  {/if}
+                </TableRow>
+              {/each}
+            </TableBody>
+          </Table>
+        </div>
       {/if}
     {/if}
   </CardContent>
 </Card>
+
+{#snippet temperature(id: string, tool: Tool)}
+  <span class="inline-flex items-center gap-1">
+    {tool.nozzle_temp === undefined
+      ? t('printerDetailInfo.tools.unknown')
+      : formatUnit(tool.nozzle_temp, '°C', {
+          maximumFractionDigits: 0,
+        })}
+    {#if settable && (settable.perTool || rows.filter((entry) => !entry.slot).length === 1)}
+      {@const reading = settable.readings.find(
+        (head) => head.index === Number(id),
+      )}
+      <NozzleEditor
+        resolve={settable.resolve}
+        busy={settable.busy}
+        onCommand={settable.onCommand}
+        perTool={settable.perTool}
+        temperature={reading?.temperature}
+        target={reading?.target}
+        tool={Number(id)}
+      />
+    {/if}
+  </span>
+{/snippet}
 
 {#snippet materialCell(id: string, tool: Tool)}
   <!-- Without an extension that assigns materials the chip is the one the

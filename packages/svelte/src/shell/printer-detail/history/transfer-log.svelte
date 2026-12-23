@@ -101,51 +101,71 @@
         headingLevel="h3"
       />
     {:else if source.rows.length > 0}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead
-              >{t('printerDetailHistory.transfers.column.time')}</TableHead
-            >
-            <TableHead
-              >{t('printerDetailHistory.transfers.column.file')}</TableHead
-            >
-            <TableHead
-              >{t('printerDetailHistory.transfers.column.state')}</TableHead
-            >
-            <TableHead class="text-end"
-              >{t('printerDetailHistory.transfers.column.sent')}</TableHead
-            >
-            <TableHead
-              >{t('printerDetailHistory.transfers.column.reason')}</TableHead
-            >
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {#each source.rows as row (row.transferId)}
+      <!-- In a narrow pane everything but the state is under the file's name. -->
+      <div class="@container/transfer-log">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell class="text-xs tabular-nums">{whenOf(row)}</TableCell>
-              <TableCell class="max-w-64">
-                <ClippedName
-                  name={nameOf(row)}
-                  class="min-w-0 font-mono text-sm"
-                />
-              </TableCell>
-              <TableCell>
-                <Badge variant={STATE_VARIANT[row.state] ?? 'secondary'}>
-                  {stateText(row)}
-                </Badge>
-              </TableCell>
-              <TableCell class="text-end text-xs tabular-nums">
-                {sentText(row)}
-              </TableCell>
-              <TableCell class="text-sm whitespace-normal">
-                {row.reason ?? ''}
-              </TableCell>
+              <TableHead class="@max-4xl/transfer-log:hidden"
+                >{t('printerDetailHistory.transfers.column.time')}</TableHead
+              >
+              <TableHead class="@4xl/transfer-log:w-80"
+                >{t('printerDetailHistory.transfers.column.file')}</TableHead
+              >
+              <TableHead
+                >{t('printerDetailHistory.transfers.column.state')}</TableHead
+              >
+              <TableHead class="text-end @max-4xl/transfer-log:hidden"
+                >{t('printerDetailHistory.transfers.column.sent')}</TableHead
+              >
+              <TableHead class="@max-4xl/transfer-log:hidden"
+                >{t('printerDetailHistory.transfers.column.reason')}</TableHead
+              >
             </TableRow>
-          {/each}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {#each source.rows as row (row.transferId)}
+              <TableRow>
+                <TableCell
+                  class="text-xs tabular-nums @max-4xl/transfer-log:hidden"
+                  >{whenOf(row)}</TableCell
+                >
+                <TableCell class="@4xl/transfer-log:max-w-80">
+                  <ClippedName
+                    name={nameOf(row)}
+                    wraps
+                    class="min-w-0 font-mono text-sm @max-4xl/transfer-log:block @max-4xl/transfer-log:wrap-anywhere @max-4xl/transfer-log:whitespace-pre-wrap"
+                  />
+                  <div
+                    class="mt-1 text-xs wrap-anywhere whitespace-normal text-muted-foreground tabular-nums @4xl/transfer-log:hidden"
+                  >
+                    <p>{whenOf(row)}</p>
+                    <p>{sentText(row)}</p>
+                    {#if row.reason}<p class="text-foreground">
+                        {row.reason}
+                      </p>{/if}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={STATE_VARIANT[row.state] ?? 'secondary'}>
+                    {stateText(row)}
+                  </Badge>
+                </TableCell>
+                <TableCell
+                  class="text-end text-xs tabular-nums @max-4xl/transfer-log:hidden"
+                >
+                  {sentText(row)}
+                </TableCell>
+                <TableCell
+                  class="text-sm wrap-anywhere whitespace-normal @max-4xl/transfer-log:hidden"
+                >
+                  {row.reason ?? ''}
+                </TableCell>
+              </TableRow>
+            {/each}
+          </TableBody>
+        </Table>
+      </div>
     {/if}
   </CardContent>
 </Card>

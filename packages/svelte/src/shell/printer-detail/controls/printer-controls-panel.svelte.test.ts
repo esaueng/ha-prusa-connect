@@ -12,6 +12,7 @@ import { formatting } from '../../../i18n';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
 import { openSurface } from '../../../test/open-surface';
+import { shown } from '../../../test/table-fit';
 import type { TelemetrySource } from '../types';
 import { BED_MAX_CELSIUS, NOZZLE_MAX_CELSIUS } from './machine-controls';
 import PrinterControlsPanel from './printer-controls-panel.svelte';
@@ -879,7 +880,7 @@ describe('PrinterControlsPanel', () => {
       }),
     });
 
-    await expect.element(page.getByText('High flow')).toBeVisible();
+    await expect.poll(() => shown('High flow')).toHaveLength(1);
     await expect.element(page.getByText('Diameter')).not.toBeInTheDocument();
     await expect.element(page.getByText('Hardened')).not.toBeInTheDocument();
   });

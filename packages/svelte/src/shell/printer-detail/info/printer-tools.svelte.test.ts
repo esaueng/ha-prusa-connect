@@ -7,6 +7,7 @@ import type { Device } from '../../../domain';
 import { expectNoViolations } from '../../../test/axe';
 import { fakeDevice } from '../../../test/fakes';
 import { openSurface } from '../../../test/open-surface';
+import { expectTablesFit, shown } from '../../../test/table-fit';
 import PrinterTools from './printer-tools.svelte';
 
 type Tools = NonNullable<Device['tools']>;
@@ -260,6 +261,87 @@ describe('PrinterTools', () => {
       );
     });
 
+    // A row of each kind: a head with everything to say, one with a feeder,
+    // its slots, one that says nothing and one switched off.
+    const mixed: Tools = {
+      tool_count: 4,
+      tools: {
+        '0': xl.tools['1']!,
+        '1': { ...mmu.tools['0']!, nozzle_temp: 215 },
+        '1.0': mmu.tools['0.0']!,
+        '1.1': { active: false, material_package_instance: null },
+        '2': { active: false },
+        '3': null,
+      },
+    };
+
+    it('fits its pane in every window', async () => {
+      const { container } = await render(PrinterTools, {
+        props: {
+          tools: mixed,
+          live: {
+            device: { ...device, tools: mixed },
+            telemetry,
+            commands: { onCommand: vi.fn() },
+          },
+        },
+      });
+
+      await expectTablesFit(container);
+    });
+
+    // What has no column is under the name of the tool, and in one place.
+    it.each([
+      [280, ['Tool']],
+      [340, ['Tool']],
+      [480, ['Tool', 'Material', 'Temperature']],
+      [
+        960,
+        ['Tool', 'Nozzle', 'High-flow', 'Hardened', 'Material', 'Temperature'],
+      ],
+    ])(
+      'has the columns that a window of %i has room for',
+      async (width, columns) => {
+        await page.viewport(width, 900);
+        const { container } = await render(PrinterTools, {
+          props: {
+            tools: mixed,
+            live: {
+              device: { ...device, tools: mixed },
+              telemetry,
+              commands: { onCommand: vi.fn() },
+            },
+          },
+        });
+
+        const heads = page.getByRole('columnheader').elements();
+        expect(heads.map((head) => head.textContent.trim())).toEqual(columns);
+        const name = page.getByRole('rowheader', { name: /Tool 1/ });
+        const under = columns.includes('Nozzle')
+          ? 'Tool 1'
+          : /0.6\s*mm\s*High-flow\s*Hardened/;
+        await expect.element(name).toHaveAccessibleName(under);
+        await expect
+          .element(
+            page.getByRole('button', { name: 'Set Tool 1 extruder target' }),
+          )
+          .toBeVisible();
+        expect(shown('Switched off')).toHaveLength(1);
+        expect(shown(/A feeder with/)).toHaveLength(1);
+        expect(shown('PLA')).toHaveLength(1);
+        // The material is beside the name, though the facts under it need more
+        // than one line. The temperature is under both where it has no column.
+        const [first, material, temperature] = [0, -2, -1].map((index) =>
+          [...container.querySelectorAll('[data-tool="0"] > *')]
+            .at(index)!
+            .getBoundingClientRect(),
+        );
+        expect(material!.top).toBeLessThan(first!.bottom);
+        expect(temperature!.top >= first!.bottom).toBe(columns.length === 1);
+        await expectNoViolations(container);
+      },
+    );
+
     it('offers no editor to a printer that is not reporting', async () => {
       await render(PrinterTools, {
         props: {
@@ -275,6 +357,29 @@ describe('PrinterTools', () => {
       await expect
         .element(page.getByRole('button', { name: /extruder target/ }))
         .not.toBeInTheDocument();
+    });
+
+    // A phone that is turned has another width under an open editor.
+    it('keeps the editor open when the pane gets wider', async () => {
+      await page.viewport(320, 900);
+      await render(PrinterTools, {
+        props: {
+          tools: xl,
+          live: { device, telemetry, commands: { onCommand: vi.fn() } },
+        },
+      });
+
+      const button = page.getByRole('button', {
+        name: 'Set Tool 1 extruder target',
+      });
+      await button.click();
+      const target = (await openSurface()).getByRole('spinbutton');
+      await target.fill('230');
+      await page.viewport(600, 900);
+
+      // An editor whose button is not on screen is hidden with it.
+      await expect.element(button).toHaveAttribute('aria-expanded', 'true');
+      await expect.element(target).toHaveValue(230);
     });
 
     it('draws the chip of the header where no extension assigns materials', async () => {

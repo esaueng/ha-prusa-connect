@@ -65,6 +65,18 @@
   };
 </script>
 
+{#snippet code(line: GcodeConsoleProps['commands']['log'][number])}
+  <!-- A fault code is one long word. -->
+  <Badge
+    variant={line.ok ? 'outline' : 'destructive'}
+    class={line.ok
+      ? undefined
+      : 'max-w-full wrap-anywhere @max-3xl/sent-log:whitespace-normal'}
+  >
+    {line.code}
+  </Badge>
+{/snippet}
+
 <Card>
   <CardHeader>
     <CardTitle>
@@ -160,53 +172,71 @@
         description={t('printerDetailCommands.log.notServed')}
       />
     {:else}
-      <ScrollArea class="h-64">
-        <Table>
-          <TableCaption>
-            {t('printerDetailCommands.log.caption', { count: commands.limit })}
-          </TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>
-                {t('printerDetailCommands.log.column.sent')}
-              </TableHead>
-              <TableHead>
-                {t('printerDetailCommands.log.column.answer')}
-              </TableHead>
-              <TableHead>
-                {t('printerDetailCommands.log.column.code')}
-              </TableHead>
-              <TableHead>{t('printerDetailCommands.log.column.at')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each entries as line (line.id)}
+      <!-- In a narrow pane the time is under what was sent, and the code is under
+           the answer. -->
+      <div class="@container/sent-log">
+        <ScrollArea class="h-64">
+          <Table>
+            <TableCaption>
+              {t('printerDetailCommands.log.caption', {
+                count: commands.limit,
+              })}
+            </TableCaption>
+            <TableHeader>
               <TableRow>
-                <TableCell>
-                  <code class="font-mono text-xs break-all">{line.sent}</code>
-                </TableCell>
-                <TableCell>
-                  {#if line.answer}
-                    <code class="font-mono text-xs break-all"
-                      >{line.answer}</code
-                    >
-                  {/if}
-                </TableCell>
-                <TableCell>
-                  {#if line.code}
-                    <Badge variant={line.ok ? 'outline' : 'destructive'}>
-                      {line.code}
-                    </Badge>
-                  {/if}
-                </TableCell>
-                <TableCell class="text-xs whitespace-nowrap tabular-nums">
-                  {formatDateTime(line.at)}
-                </TableCell>
+                <TableHead>
+                  {t('printerDetailCommands.log.column.sent')}
+                </TableHead>
+                <TableHead class="@max-xl/sent-log:w-2/5">
+                  {t('printerDetailCommands.log.column.answer')}
+                </TableHead>
+                <TableHead class="w-48 @max-xl/sent-log:hidden">
+                  {t('printerDetailCommands.log.column.code')}
+                </TableHead>
+                <TableHead class="@max-xl/sent-log:hidden"
+                  >{t('printerDetailCommands.log.column.at')}</TableHead
+                >
               </TableRow>
-            {/each}
-          </TableBody>
-        </Table>
-      </ScrollArea>
+            </TableHeader>
+            <TableBody>
+              {#each entries as line (line.id)}
+                <TableRow>
+                  <TableCell class="whitespace-normal">
+                    <code class="font-mono text-xs wrap-anywhere"
+                      >{line.sent}</code
+                    >
+                    <p
+                      class="text-xs text-muted-foreground tabular-nums @xl/sent-log:hidden"
+                    >
+                      {formatDateTime(line.at)}
+                    </p>
+                  </TableCell>
+                  <TableCell class="whitespace-normal">
+                    {#if line.answer}
+                      <code class="font-mono text-xs wrap-anywhere"
+                        >{line.answer}</code
+                      >
+                    {/if}
+                    {#if line.code}
+                      <div class="@xl/sent-log:hidden">
+                        {@render code(line)}
+                      </div>
+                    {/if}
+                  </TableCell>
+                  <TableCell class="@max-xl/sent-log:hidden">
+                    {#if line.code}{@render code(line)}{/if}
+                  </TableCell>
+                  <TableCell
+                    class="text-xs whitespace-nowrap tabular-nums @max-xl/sent-log:hidden"
+                  >
+                    {formatDateTime(line.at)}
+                  </TableCell>
+                </TableRow>
+              {/each}
+            </TableBody>
+          </Table>
+        </ScrollArea>
+      </div>
     {/if}
   </CardContent>
 </Card>

@@ -1,5 +1,7 @@
 <!-- Nozzles: what is fitted on each toolhead, one row per head. -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   import {
     type NozzleFeatures,
     toolArgument,
@@ -129,7 +131,6 @@
     value={shown(tool, argument)}
     onValueChange={(next: string) => send(verb, argument, tool, next)}
     aria-label={label}
-    class="flex-nowrap"
     disabled={off}
   >
     <ToggleGroupItem value="false">
@@ -141,92 +142,152 @@
   </ToggleGroup>
 {/snippet}
 
+{#snippet diameterOf(tool: number, name: string)}
+  <Select
+    value={shown(tool, 'nozzle_diameter')}
+    onValueChange={(next: string) =>
+      send(VERBS.toolDiameter, 'nozzle_diameter', tool, next)}
+    items={diameters}
+    disabled={blocked(diameter, busy)}
+  >
+    <SelectTrigger
+      size="sm"
+      class="min-w-32"
+      aria-label={t('printerDetailControls.nozzles.diameterOf', {
+        tool: name,
+      })}
+    >
+      <SelectValue placeholder={t('printerDetailControls.noReading')} />
+    </SelectTrigger>
+    <SelectContent>
+      {#each diameters as option (option.value)}
+        <SelectItem value={option.value}>{option.label}</SelectItem>
+      {/each}
+    </SelectContent>
+  </Select>
+{/snippet}
+
+{#snippet highFlowOf(tool: number, name: string)}
+  {@render onOff(
+    VERBS.toolHighFlow,
+    'high_flow',
+    tool,
+    t('printerDetailControls.nozzles.highFlowOf', { tool: name }),
+    blocked(highFlow, busy),
+  )}
+{/snippet}
+
+{#snippet hardenedOf(tool: number, name: string)}
+  {@render onOff(
+    VERBS.toolHardened,
+    'hardened',
+    tool,
+    t('printerDetailControls.nozzles.hardenedOf', { tool: name }),
+    blocked(hardened, busy),
+  )}
+{/snippet}
+
+{#snippet setting(
+  label: string,
+  control: Snippet<[number, string]>,
+  tool: number,
+  name: string,
+)}
+  <div class="flex items-center justify-between gap-3">
+    <span class="min-w-0 text-sm text-muted-foreground">{label}</span>
+    {@render control(tool, name)}
+  </div>
+{/snippet}
+
 {#if drawn}
   <section class="flex flex-col gap-3 {READING_TILE}">
     <h3 class={SECTION_TITLE}>
       {t('printerDetailControls.nozzles.heading')}
     </h3>
 
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>{t('printerDetailControls.nozzles.tool')}</TableHead>
-          {#if diameter.kind !== 'absent'}
-            <TableHead>{t('printerDetailControls.nozzles.diameter')}</TableHead>
-          {/if}
-          {#if highFlow.kind !== 'absent'}
-            <TableHead class="whitespace-normal"
-              >{t('printerDetailControls.nozzles.highFlow')}</TableHead
-            >
-          {/if}
-          {#if hardened.kind !== 'absent'}
-            <TableHead class="whitespace-normal"
-              >{t('printerDetailControls.nozzles.hardened')}</TableHead
-            >
-          {/if}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
+    <!-- A pane too narrow for the table lists the settings of each tool. -->
+    <div class="@container/nozzles">
+      <ul class="flex flex-col divide-y divide-border @sm/nozzles:hidden">
         {#each tools as tool (tool)}
           {@const name = nameOf(tool)}
-          <TableRow>
-            <TableHead scope="row" class="text-foreground">{name}</TableHead>
+          <li class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+            <p class="text-xs font-semibold">{name}</p>
             {#if diameter.kind !== 'absent'}
-              <TableCell>
-                <Select
-                  value={shown(tool, 'nozzle_diameter')}
-                  onValueChange={(next: string) =>
-                    send(VERBS.toolDiameter, 'nozzle_diameter', tool, next)}
-                  items={diameters}
-                  disabled={blocked(diameter, busy)}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    class="min-w-32"
-                    aria-label={t('printerDetailControls.nozzles.diameterOf', {
-                      tool: name,
-                    })}
-                  >
-                    <SelectValue
-                      placeholder={t('printerDetailControls.noReading')}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {#each diameters as option (option.value)}
-                      <SelectItem value={option.value}
-                        >{option.label}</SelectItem
-                      >
-                    {/each}
-                  </SelectContent>
-                </Select>
-              </TableCell>
+              {@render setting(
+                t('printerDetailControls.nozzles.diameter'),
+                diameterOf,
+                tool,
+                name,
+              )}
             {/if}
             {#if highFlow.kind !== 'absent'}
-              <TableCell>
-                {@render onOff(
-                  VERBS.toolHighFlow,
-                  'high_flow',
-                  tool,
-                  t('printerDetailControls.nozzles.highFlowOf', { tool: name }),
-                  blocked(highFlow, busy),
-                )}
-              </TableCell>
+              {@render setting(
+                t('printerDetailControls.nozzles.highFlow'),
+                highFlowOf,
+                tool,
+                name,
+              )}
             {/if}
             {#if hardened.kind !== 'absent'}
-              <TableCell>
-                {@render onOff(
-                  VERBS.toolHardened,
-                  'hardened',
-                  tool,
-                  t('printerDetailControls.nozzles.hardenedOf', { tool: name }),
-                  blocked(hardened, busy),
-                )}
-              </TableCell>
+              {@render setting(
+                t('printerDetailControls.nozzles.hardened'),
+                hardenedOf,
+                tool,
+                name,
+              )}
             {/if}
-          </TableRow>
+          </li>
         {/each}
-      </TableBody>
-    </Table>
+      </ul>
+      <div class="@max-sm/nozzles:hidden">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('printerDetailControls.nozzles.tool')}</TableHead>
+              {#if diameter.kind !== 'absent'}
+                <TableHead
+                  >{t('printerDetailControls.nozzles.diameter')}</TableHead
+                >
+              {/if}
+              {#if highFlow.kind !== 'absent'}
+                <TableHead class="whitespace-normal"
+                  >{t('printerDetailControls.nozzles.highFlow')}</TableHead
+                >
+              {/if}
+              {#if hardened.kind !== 'absent'}
+                <TableHead class="whitespace-normal"
+                  >{t('printerDetailControls.nozzles.hardened')}</TableHead
+                >
+              {/if}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {#each tools as tool (tool)}
+              {@const name = nameOf(tool)}
+              <TableRow>
+                <TableHead scope="row" class="text-foreground">{name}</TableHead
+                >
+                {#if diameter.kind !== 'absent'}
+                  <TableCell>
+                    {@render diameterOf(tool, name)}
+                  </TableCell>
+                {/if}
+                {#if highFlow.kind !== 'absent'}
+                  <TableCell>
+                    {@render highFlowOf(tool, name)}
+                  </TableCell>
+                {/if}
+                {#if hardened.kind !== 'absent'}
+                  <TableCell>
+                    {@render hardenedOf(tool, name)}
+                  </TableCell>
+                {/if}
+              </TableRow>
+            {/each}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
 
     {#if reason}
       <p class="text-xs text-muted-foreground">{reason}</p>
