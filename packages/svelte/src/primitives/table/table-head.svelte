@@ -32,7 +32,7 @@
   data-slot="table-head"
   {scope}
   class={[
-    'h-9 px-2 align-middle text-xs font-semibold whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-checkbox-baseline [:where(&)]:text-start',
+    'h-9 px-2 align-middle text-xs font-semibold text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-checkbox-baseline [:where(&)]:text-start [:where(&)]:whitespace-nowrap',
     className,
     '[&:not(.sr-only)]:relative',
   ]}
