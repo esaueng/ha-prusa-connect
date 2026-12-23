@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.20 - 2026-12-23
+
+### Changed
+
+- Linting takes postcss-selector-parser 7.2.1 with the fix for GHSA-67xj-gfww-g738, and Storybook takes es-toolkit 1.54.0 for GHSA-mc5p-3gj7-h877. Nothing on the page changes.
+
 ## 0.1.19 - 2026-12-20
 
 ### Changed

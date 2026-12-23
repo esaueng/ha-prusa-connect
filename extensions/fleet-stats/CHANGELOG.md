@@ -7,6 +7,12 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.3.7 - 2026-12-23
+
+### Changed
+
+- Linting takes postcss-selector-parser 7.2.1 with the fix for GHSA-67xj-gfww-g738. Nothing on the page changes.
+
 ## 0.3.6 - 2026-12-20
 
 ### Changed
