@@ -30,7 +30,7 @@ import (
 //	docker compose -f docker-compose.local.yml up -d --wait mosquitto-fixture
 const (
 	mqttBrokerEnv     = "PCL_MQTT_TEST_BROKER"
-	mqttDefaultBroker = "127.0.0.1:51883"
+	mqttDefaultBroker = "127.0.0.1:21883"
 )
 
 // mqttFixture finds the broker, or skips.

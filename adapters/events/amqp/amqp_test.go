@@ -29,7 +29,7 @@ import (
 // fixture's own port is used.
 const brokerEnv = "PCL_AMQP_TEST_BROKER"
 
-const defaultTestBroker = "127.0.0.1:55672"
+const defaultTestBroker = "127.0.0.1:26672"
 
 // settle is how long a case waits for a message that should already be there.
 // It is generous because a broker under a cold start is slower than a broker

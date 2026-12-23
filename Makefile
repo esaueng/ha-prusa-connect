@@ -543,14 +543,21 @@ upgrade-process-e2e: ## (go, Unix) automatic core replacement and rollback throu
 	@PCL_UPGRADE_E2E_FROM="$(PCL_UPGRADE_E2E_FROM)" go test -count=1 -timeout 12m -v ./test/upgradeprocess/
 
 # The three message brokers the event adapters are tested against. They are
-# started for the run and removed afterwards.
+# started for the run and removed afterwards. Each suite is told the port its
+# broker is published on, because it skips when nothing answers on its default
+# and a .env can publish another one.
 FIXTURES := mosquitto-fixture rabbitmq-fixture redpanda-fixture
 
 test-adapters: ## (go, docker) the adapter suites, and the core's MQTT tool topics, against real brokers started and removed for the run
 	@echo "Starting the brokers..."
 	@docker compose -f $(PGFIXTURE_COMPOSE) up -d --wait --no-deps $(FIXTURES)
 	@echo "Running the adapter tests..."
-	@go test -count=1 ./adapters/... && \
+	@published() { address=$$(docker compose -f $(PGFIXTURE_COMPOSE) port "$$1" "$$2") && [ -n "$$address" ] && echo "127.0.0.1:$${address##*:}" ; } ; \
+		PCL_MQTT_TEST_BROKER=$${PCL_MQTT_TEST_BROKER:-$$(published mosquitto-fixture 1883)} && \
+		PCL_AMQP_TEST_BROKER=$${PCL_AMQP_TEST_BROKER:-$$(published rabbitmq-fixture 5672)} && \
+		PCL_KAFKA_TEST_BROKER=$${PCL_KAFKA_TEST_BROKER:-$$(published redpanda-fixture 9092)} && \
+		export PCL_MQTT_TEST_BROKER PCL_AMQP_TEST_BROKER PCL_KAFKA_TEST_BROKER && \
+		go test -count=1 ./adapters/... && \
 		go test -count=1 -run '^TestASimulatedPrintersToolsReachTheBroker' ./internal/app/ ; RC=$$? ; \
 		echo "Removing the brokers..." ; \
 		docker compose -f $(PGFIXTURE_COMPOSE) rm -sfv $(FIXTURES) >/dev/null ; \

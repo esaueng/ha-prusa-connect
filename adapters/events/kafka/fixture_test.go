@@ -275,7 +275,7 @@ func TestTheDeclaredClusterComesFromTheComposeFile(t *testing.T) {
 
 	fallback, err := declaredClusterFrom(raw, unset)
 	require.NoError(t, err)
-	require.Equal(t, "127.0.0.1:59092", fallback.advertise, "%s no longer defaults to 59092", composeFile)
+	require.Equal(t, "127.0.0.1:29192", fallback.advertise, "%s no longer defaults to 29192", composeFile)
 	require.Equal(t, int32(0), fallback.node, "%s no longer runs one broker as node 0", composeFile)
 
 	chosen, err := declaredClusterFrom(raw, func(name string) (string, bool) {
@@ -299,7 +299,7 @@ func TestAClusterIsReadOutOfARealMetadataResponse(t *testing.T) {
 	body.int32(2) // two brokers
 	body.int32(0)
 	body.text("127.0.0.1")
-	body.int32(59092)
+	body.int32(29192)
 	body.nullableText("", false) // no rack
 	body.int32(1)
 	body.text("broker-two")
@@ -313,7 +313,7 @@ func TestAClusterIsReadOutOfARealMetadataResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "redpanda.f2f47a13", described.name)
 	require.Equal(t, []clusterMember{
-		{node: 0, address: "127.0.0.1:59092"},
+		{node: 0, address: "127.0.0.1:29192"},
 		{node: 1, address: "broker-two:9092"},
 	}, described.members)
 

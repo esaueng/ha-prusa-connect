@@ -35,12 +35,12 @@ import (
 // skips when nothing answers on the fixture address, because a developer with
 // no Docker still gets the rest of the suite.
 //
-//	docker run -d -p 51883:1883 -v "$PWD/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
+//	docker run -d -p 21883:1883 -v "$PWD/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" eclipse-mosquitto:2
 //
 // with `listener 1883`, `allow_anonymous true` and `persistence false`.
 const (
 	brokerEnv         = "PCL_MQTT_TEST_BROKER"
-	defaultTestBroker = "127.0.0.1:51883"
+	defaultTestBroker = "127.0.0.1:21883"
 )
 
 // brokerAddress finds the fixture, or skips.

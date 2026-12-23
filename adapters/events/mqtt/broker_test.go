@@ -27,10 +27,10 @@ import (
 //
 // with mosquitto.conf holding `listener 1883`, `allow_anonymous true` and
 // `persistence false`. Point PCL_MQTT_TEST_BROKER at it, or leave it unset and
-// a broker on 127.0.0.1:51883 is found on its own.
+// a broker on 127.0.0.1:21883 is found on its own.
 const brokerEnv = "PCL_MQTT_TEST_BROKER"
 
-const defaultTestBroker = "127.0.0.1:51883"
+const defaultTestBroker = "127.0.0.1:21883"
 
 // fixtureAddress is where the broker is, overridable for a run that published a
 // different port.
