@@ -413,8 +413,9 @@ func (c *Conn) answer(ctx context.Context, stream *Stream, request Request) {
 		return
 	}
 
-	err = c.write(wire.Control(stream.id, object))
-	if err == nil {
+	err = stream.write(wire.Control(stream.id, object))
+	// A handler that reset its own stream leaves nobody waiting for an answer.
+	if err == nil || errors.Is(err, ErrStreamClosed) {
 		return
 	}
 
@@ -445,10 +446,10 @@ func (c *Conn) answer(ctx context.Context, stream *Stream, request Request) {
 func (c *Conn) answerFailure(ctx context.Context, stream *Stream, request Request, failure *Error) {
 	object, err := encodeResponse(request.ID, nil, failure)
 	if err == nil {
-		err = c.write(wire.Control(stream.id, object))
+		err = stream.write(wire.Control(stream.id, object))
 	}
 
-	if err != nil && c.Err() == nil {
+	if err != nil && !errors.Is(err, ErrStreamClosed) && c.Err() == nil {
 		c.opts.Logger.WarnContext(ctx, "an error answer could not be sent",
 			"method", string(request.Method), "stream", uint32(stream.id),
 			"code", failure.Code, "error", err.Error())
@@ -502,12 +503,9 @@ func call(ctx context.Context, handler Handler, received Call) (result any, err 
 // blocks every other writer, so nothing else would end it.
 const writeBound = 30 * time.Second
 
-// write sends one frame, serialised against every other writer and bounded by
-// the watchdog.
+// write sends one frame, bounded by the watchdog. The caller holds writeMu,
+// which serialises it against every other writer.
 func (c *Conn) write(frame wire.Frame) error {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-
 	select {
 	case <-c.done:
 		return c.Err()

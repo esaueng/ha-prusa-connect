@@ -24,6 +24,10 @@ type Stream struct {
 	conn *Conn
 	id   wire.StreamID
 
+	// reset is set once this side has sent its reset. The connection's writeMu
+	// guards it.
+	reset bool
+
 	mu sync.Mutex
 	// change is closed and replaced whenever data, credit or an end arrives.
 	// A waiting read or write wakes on it.
@@ -85,7 +89,7 @@ func (s *Stream) Call(ctx context.Context, method Method, params any) (json.RawM
 		return nil, err
 	}
 
-	if err = s.conn.write(wire.Control(s.id, object)); err != nil {
+	if err = s.write(wire.Control(s.id, object)); err != nil {
 		return nil, err
 	}
 
@@ -112,7 +116,7 @@ func (s *Stream) Notify(method Method, params any) error {
 		return err
 	}
 
-	return s.conn.write(wire.Control(s.id, object))
+	return s.write(wire.Control(s.id, object))
 }
 
 // Read copies out what the peer sent in data frames, and grants the credit
@@ -152,7 +156,7 @@ func (s *Stream) Write(p []byte) (int, error) {
 			return written, err
 		}
 
-		if wrote := s.conn.write(wire.Data(s.id, p[written:written+room])); wrote != nil {
+		if wrote := s.write(wire.Data(s.id, p[written:written+room])); wrote != nil {
 			return written, wrote
 		}
 
@@ -182,13 +186,13 @@ func (s *Stream) CloseWrite() error {
 	s.sentEnd = true
 	s.mu.Unlock()
 
-	return s.conn.write(wire.End(s.id))
+	return s.write(wire.End(s.id))
 }
 
 // Reset ends the stream in both directions at once. The reason is diagnostic
 // text for the peer's log.
 func (s *Stream) Reset(reason string) error {
-	err := s.conn.write(wire.Reset(s.id, reason))
+	err := s.write(wire.Reset(s.id, reason))
 
 	s.fail(fmt.Errorf("%w: %s", ErrStreamClosed, reason))
 	s.conn.release(s.id)
@@ -237,7 +241,28 @@ func (s *Stream) grant(n uint32) error {
 
 	s.mu.Unlock()
 
-	return s.conn.write(wire.Credit(s.id, n))
+	return s.write(wire.Credit(s.id, n))
+}
+
+// write sends one frame on this stream, and refuses every frame after the
+// reset with ErrStreamClosed. Another goroutine can have decided on its frame
+// before the reset and send it after, so the check is made under the lock that
+// orders the frames. The peer has released the stream by then.
+func (s *Stream) write(frame wire.Frame) error {
+	s.conn.writeMu.Lock()
+	defer s.conn.writeMu.Unlock()
+
+	if s.reset {
+		return ErrStreamClosed
+	}
+
+	if err := s.conn.write(frame); err != nil {
+		return err
+	}
+
+	s.reset = frame.Kind == wire.KindReset
+
+	return nil
 }
 
 // take copies out of the buffer. A nil channel means the read is answered.
@@ -436,7 +461,8 @@ func (s *Stream) finish() {
 	s.mu.Unlock()
 
 	if unsent {
-		if err := s.conn.write(wire.End(s.id)); err != nil && s.conn.Err() == nil {
+		err := s.write(wire.End(s.id))
+		if err != nil && !errors.Is(err, ErrStreamClosed) && s.conn.Err() == nil {
 			s.conn.opts.Logger.Warn("the end of a stream could not be sent",
 				"stream", uint32(s.id), "error", err.Error())
 		}

@@ -177,7 +177,7 @@ func TestAPeerThatStopsReadingHasItsConnectionClosed(t *testing.T) {
 		stuck := make(chan error, 1)
 
 		go func() {
-			stuck <- conn.write(wire.Control(1, []byte("{}")))
+			stuck <- newStream(conn, 1).write(wire.Control(1, []byte("{}")))
 		}()
 
 		// A second short of the bound, so the case measures the bound rather
