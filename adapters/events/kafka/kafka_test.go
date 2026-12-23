@@ -31,7 +31,7 @@ import (
 // the fixture's own port is used.
 const brokerEnv = "PCL_KAFKA_TEST_BROKER"
 
-const defaultTestBroker = "127.0.0.1:59092"
+const defaultTestBroker = "127.0.0.1:29192"
 
 // settle is how long a case waits for records the cluster has already
 // acknowledged. Acknowledged and readable are two moments, and the second is

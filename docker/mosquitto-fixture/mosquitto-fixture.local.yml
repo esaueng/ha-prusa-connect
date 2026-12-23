@@ -4,4 +4,4 @@
 services:
   mosquitto-fixture:
     ports:
-      - "${MQTT_FIXTURE_PORT:-51883}:1883"
+      - "${MQTT_FIXTURE_PORT:-21883}:1883"

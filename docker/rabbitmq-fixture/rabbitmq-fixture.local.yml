@@ -4,4 +4,4 @@
 services:
   rabbitmq-fixture:
     ports:
-      - "${AMQP_FIXTURE_PORT:-55672}:5672"
+      - "${AMQP_FIXTURE_PORT:-26672}:5672"

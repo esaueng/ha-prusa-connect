@@ -8,4 +8,4 @@
 services:
   redpanda-fixture:
     ports:
-      - "${KAFKA_FIXTURE_PORT:-59092}:9092"
+      - "${KAFKA_FIXTURE_PORT:-29192}:9092"

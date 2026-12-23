@@ -39,7 +39,7 @@ services:
       # container's. A single broker on a fixture has no other listener to
       # disagree with it.
       - --kafka-addr=PLAINTEXT://0.0.0.0:9092
-      - --advertise-kafka-addr=PLAINTEXT://127.0.0.1:${KAFKA_FIXTURE_PORT:-59092}
+      - --advertise-kafka-addr=PLAINTEXT://127.0.0.1:${KAFKA_FIXTURE_PORT:-29192}
 
     labels:
       com.prusa3d.description: "Throwaway Kafka-protocol broker the event sink conformance run produces to"
