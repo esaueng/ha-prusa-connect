@@ -117,8 +117,10 @@ type Conn struct {
 	mu      sync.Mutex
 	streams map[wire.StreamID]*Stream
 	next    uint64
-	done    chan struct{}
-	err     error
+	// opened holds the ids the peer has opened a stream with.
+	opened usedIDs
+	done   chan struct{}
+	err    error
 }
 
 // NewConn builds a session over one duplex channel. Close closes the channel
@@ -295,8 +297,8 @@ func (c *Conn) dispatch(ctx context.Context, frame wire.Frame) error {
 		return err
 	}
 
-	// A frame for a stream this side opened and has since released. Both sides
-	// ended it, so the frame is the peer's last word on it.
+	// A frame for a stream that is finished and released. The peer sent it
+	// before it read how the stream ended.
 	if stream == nil {
 		return nil
 	}
@@ -336,7 +338,8 @@ func (c *Conn) dispatch(ctx context.Context, frame wire.Frame) error {
 }
 
 // streamFor finds the stream a frame names, opening one when the peer opened
-// it with a call. The second value reports that it opened one.
+// it with a call. The second value reports that it opened one. A nil stream is
+// one that is finished and released.
 func (c *Conn) streamFor(frame wire.Frame) (*Stream, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -359,13 +362,26 @@ func (c *Conn) streamFor(frame wire.Frame) (*Stream, bool, error) {
 		return nil, false, fmt.Errorf("stream %d: %w", frame.Stream, ErrStreamParity)
 	}
 
+	// A late frame. A call is not one: a peer may end its half first and call
+	// after that, and it waits for the answer.
+	if frame.Kind != wire.KindControl && c.opened.has(frame.Stream) {
+		return nil, false, nil
+	}
+
 	if frame.Kind != wire.KindControl && frame.Kind != wire.KindCredit {
+		// No stream opens with this frame. On an id that may be a finished
+		// stream it is a late one, and the session goes on.
+		if c.opened.lost(frame.Stream) {
+			return nil, false, nil
+		}
+
 		return nil, false, fmt.Errorf("stream %d opens with a %s frame: %w",
 			frame.Stream, frame.Kind, ErrStreamOpening)
 	}
 
 	stream := newStream(c, frame.Stream)
 	c.streams[frame.Stream] = stream
+	c.opened.add(frame.Stream)
 
 	return stream, true, nil
 }
