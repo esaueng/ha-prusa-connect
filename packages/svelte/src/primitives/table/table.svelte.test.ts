@@ -1,9 +1,12 @@
+import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { expectNoViolations } from '../../test/axe';
 import TableProbe from '../../test/table-probe.svelte';
+import TableCell from './table-cell.svelte';
+import TableHead from './table-head.svelte';
 
 const caption = 'Files stored on this printer';
 const columns = ['Name', 'Size', 'Modified', 'Status'];
@@ -562,6 +565,26 @@ describe('Table', () => {
     await userEvent.keyboard('{ArrowRight}');
     expect(header.getBoundingClientRect().width).toBeCloseTo(start + 16);
   });
+
+  it.each([
+    ['cell', TableCell],
+    ['head', TableHead],
+  ])(
+    'keeps a %s on one line unless its caller says otherwise',
+    async (_, part) => {
+      const children = createRawSnippet(() => ({
+        render: () => '<span>A long reason</span>',
+      }));
+      const { container, rerender } = await render(part, {
+        props: { children },
+      });
+      const wrap = () =>
+        getComputedStyle(container.querySelector('td, th')!).whiteSpace;
+      expect(wrap()).toBe('nowrap');
+      await rerender({ class: 'whitespace-normal' });
+      expect(wrap()).toBe('normal');
+    },
+  );
 
   it('scrolls sideways in a box of its own', async () => {
     const { container } = await draw();

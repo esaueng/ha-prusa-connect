@@ -13,7 +13,7 @@
 <td
   data-slot="table-cell"
   class={[
-    'px-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-checkbox-baseline',
+    'px-2 align-middle [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-checkbox-baseline [:where(&)]:whitespace-nowrap',
     roomy ? 'py-4' : 'py-2',
     className,
   ]}
