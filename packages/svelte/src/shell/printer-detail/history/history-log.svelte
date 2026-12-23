@@ -62,26 +62,38 @@
         headingLevel="h3"
       />
     {:else}
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{t('printerDetailHistory.log.time')}</TableHead>
-            <TableHead>{t('printerDetailHistory.log.type')}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {#each entries as row (`${row.epoch}:${String(row.sequence)}`)}
+      <!-- In the narrowest pane the time is under the event. -->
+      <div class="@container/event-log">
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell class="text-xs whitespace-nowrap tabular-nums">
-                {formatDateTime(row.at)}
-              </TableCell>
-              <TableCell class="text-sm">
-                {wordsFor(row.type)}
-              </TableCell>
+              <TableHead class="@max-3xs/event-log:hidden"
+                >{t('printerDetailHistory.log.time')}</TableHead
+              >
+              <TableHead>{t('printerDetailHistory.log.type')}</TableHead>
             </TableRow>
-          {/each}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {#each entries as row (`${row.epoch}:${String(row.sequence)}`)}
+              <TableRow>
+                <TableCell
+                  class="text-xs tabular-nums @max-3xs/event-log:hidden"
+                >
+                  {formatDateTime(row.at)}
+                </TableCell>
+                <TableCell class="text-sm wrap-anywhere whitespace-normal">
+                  {wordsFor(row.type)}
+                  <p
+                    class="text-xs text-muted-foreground tabular-nums @3xs/event-log:hidden"
+                  >
+                    {formatDateTime(row.at)}
+                  </p>
+                </TableCell>
+              </TableRow>
+            {/each}
+          </TableBody>
+        </Table>
+      </div>
     {/if}
     {#if more}
       <p class="text-sm text-muted-foreground">

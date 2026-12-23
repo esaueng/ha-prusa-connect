@@ -83,6 +83,15 @@
   };
 </script>
 
+{#snippet outcome(row: CommandRecord)}
+  <Badge variant={RESULT_VARIANT[resultOf(row)]}>
+    {resultText(row)}
+  </Badge>
+  <p class="text-xs text-muted-foreground tabular-nums @xl/command-log:hidden">
+    {tookText(row)}
+  </p>
+{/snippet}
+
 <Card>
   <CardHeader>
     <CardTitle>
@@ -114,91 +123,116 @@
           headingLevel="h3"
         />
       {:else if source.rows.length > 0}
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead class="w-0"
-                ><span class="sr-only"
-                  >{t('printerDetailHistory.commands.column.details')}</span
-                ></TableHead
-              >
-              <TableHead
-                >{t('printerDetailHistory.commands.column.time')}</TableHead
-              >
-              <TableHead
-                >{t('printerDetailHistory.commands.column.command')}</TableHead
-              >
-              <TableHead
-                >{t('printerDetailHistory.commands.column.by')}</TableHead
-              >
-              <TableHead
-                >{t('printerDetailHistory.commands.column.result')}</TableHead
-              >
-              <TableHead class="text-end"
-                >{t('printerDetailHistory.commands.column.elapsed')}</TableHead
-              >
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each source.rows as row (row.command_id)}
-              {@const open = opened.includes(row.command_id)}
-              {@const result = resultOf(row)}
+        <!-- In a narrow pane the time is under the command and how long it took
+             is under the result. In the narrowest the result is under the
+             command too. Who asked is in the opened row. -->
+        <div class="@container/command-log">
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-expanded={open}
-                    label={open
-                      ? t('printerDetailHistory.commands.collapse', {
-                          command: verbText(row.verb),
-                        })
-                      : t('printerDetailHistory.commands.expand', {
-                          command: verbText(row.verb),
-                        })}
-                    onclick={() => toggle(row.command_id)}
-                  >
-                    <ChevronRightIcon
-                      aria-hidden="true"
-                      class={['transition-transform', open && 'rotate-90']}
-                    />
-                  </Button>
-                </TableCell>
-                <TableCell class="text-xs tabular-nums">{whenOf(row)}</TableCell
+                <TableHead class="w-0"
+                  ><span class="sr-only"
+                    >{t('printerDetailHistory.commands.column.details')}</span
+                  ></TableHead
                 >
-                <TableCell class="text-sm">{verbText(row.verb)}</TableCell>
-                <TableCell
-                  class={row.auth_id === undefined
-                    ? 'text-xs text-muted-foreground'
-                    : 'font-mono text-xs'}
+                <TableHead class="@max-xl/command-log:hidden"
+                  >{t('printerDetailHistory.commands.column.time')}</TableHead
                 >
-                  {row.auth_id ??
-                    t('printerDetailHistory.commands.detail.absent')}
-                </TableCell>
-                <TableCell>
-                  <Badge variant={RESULT_VARIANT[result]}>
-                    {resultText(row)}
-                  </Badge>
-                </TableCell>
-                <TableCell class="text-end text-xs tabular-nums">
-                  {tookText(row)}
-                </TableCell>
+                <TableHead
+                  >{t(
+                    'printerDetailHistory.commands.column.command',
+                  )}</TableHead
+                >
+                <TableHead class="@max-xl/command-log:hidden"
+                  >{t('printerDetailHistory.commands.column.by')}</TableHead
+                >
+                <TableHead class="@max-3xs/command-log:hidden"
+                  >{t('printerDetailHistory.commands.column.result')}</TableHead
+                >
+                <TableHead class="text-end @max-xl/command-log:hidden"
+                  >{t(
+                    'printerDetailHistory.commands.column.elapsed',
+                  )}</TableHead
+                >
               </TableRow>
-              {#if open}
-                {@const record = source.record(row.command_id) ?? row}
+            </TableHeader>
+            <TableBody>
+              {#each source.rows as row (row.command_id)}
+                {@const open = opened.includes(row.command_id)}
                 <TableRow>
-                  <TableCell colspan={6} class="whitespace-normal">
-                    <CommandLifecycle
-                      {record}
-                      fault={source.recordError(row.command_id)}
-                      resultText={resultText(record)}
-                    />
+                  <TableCell>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-expanded={open}
+                      label={open
+                        ? t('printerDetailHistory.commands.collapse', {
+                            command: verbText(row.verb),
+                          })
+                        : t('printerDetailHistory.commands.expand', {
+                            command: verbText(row.verb),
+                          })}
+                      onclick={() => toggle(row.command_id)}
+                    >
+                      <ChevronRightIcon
+                        aria-hidden="true"
+                        class={['transition-transform', open && 'rotate-90']}
+                      />
+                    </Button>
+                  </TableCell>
+                  <TableCell
+                    class="text-xs tabular-nums @max-xl/command-log:hidden"
+                    >{whenOf(row)}</TableCell
+                  >
+                  <TableCell class="text-sm wrap-anywhere whitespace-normal">
+                    {verbText(row.verb)}
+                    <p
+                      class="text-xs text-muted-foreground tabular-nums @xl/command-log:hidden"
+                    >
+                      {whenOf(row)}
+                    </p>
+                    <div
+                      class="mt-1 flex flex-wrap items-center gap-x-2 @3xs/command-log:hidden"
+                    >
+                      {@render outcome(row)}
+                    </div>
+                  </TableCell>
+                  <TableCell
+                    class={[
+                      'text-xs wrap-anywhere whitespace-normal @max-xl/command-log:hidden',
+                      row.auth_id === undefined
+                        ? 'text-muted-foreground'
+                        : 'font-mono',
+                    ]}
+                  >
+                    {row.auth_id ??
+                      t('printerDetailHistory.commands.detail.absent')}
+                  </TableCell>
+                  <TableCell class="@max-3xs/command-log:hidden">
+                    {@render outcome(row)}
+                  </TableCell>
+                  <TableCell
+                    class="text-end text-xs tabular-nums @max-xl/command-log:hidden"
+                  >
+                    {tookText(row)}
                   </TableCell>
                 </TableRow>
-              {/if}
-            {/each}
-          </TableBody>
-        </Table>
+                {#if open}
+                  {@const record = source.record(row.command_id) ?? row}
+                  <TableRow>
+                    <TableCell colspan={6} class="whitespace-normal">
+                      <CommandLifecycle
+                        {record}
+                        fault={source.recordError(row.command_id)}
+                        resultText={resultText(record)}
+                      />
+                    </TableCell>
+                  </TableRow>
+                {/if}
+              {/each}
+            </TableBody>
+          </Table>
+        </div>
       {/if}
       {#if source.more}
         <Button

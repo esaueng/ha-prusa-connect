@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
+import { expectNoViolations } from '../../../test/axe';
+import { expectTablesFit, shown } from '../../../test/table-fit';
 import TransferLog from './transfer-log.svelte';
 
 const CANCELLED = {
@@ -27,11 +29,51 @@ describe('TransferLog', () => {
 
     await expect.element(page.getByText('bracket.gcode')).toBeVisible();
     await expect.element(page.getByText('Cancelled')).toBeVisible();
-    await expect
-      .element(page.getByText('the caller stopped waiting'))
-      .toBeVisible();
-    await expect.element(page.getByText(/ of /u)).toBeVisible();
+    expect(shown('the caller stopped waiting')).toHaveLength(1);
+    expect(shown(/ of /u)).toHaveLength(1);
   });
+
+  // The reason a printer gives can start with a code, one long word.
+  const REFUSED = {
+    ...CANCELLED,
+    transferId: 't2',
+    path: `usb/${'reinforced'.repeat(6)}.gcode`,
+    state: 'interrupted',
+    reason:
+      'core.printer/CAPABILITY_NOT_SUPPORTED: the printer does not have that capability',
+  };
+
+  it('fits its pane in every window', async () => {
+    const { container } = await render(TransferLog, {
+      props: {
+        source: { rows: [REFUSED, CANCELLED], loaded: true, error: undefined },
+      },
+    });
+
+    await expectTablesFit(container);
+  });
+
+  it.each([390, 1200])(
+    'says all of a transfer once in a window of %i',
+    async (width) => {
+      await page.viewport(width, 900);
+      const { container } = await render(TransferLog, {
+        props: {
+          source: { rows: [CANCELLED], loaded: true, error: undefined },
+        },
+      });
+
+      for (const text of [
+        /2026/,
+        'bracket.gcode',
+        'Cancelled',
+        / of /,
+        'the caller stopped waiting',
+      ])
+        expect(shown(text), String(text)).toHaveLength(1);
+      await expectNoViolations(container);
+    },
+  );
 
   it('says nothing was sent where the printer has no transfer', async () => {
     await render(TransferLog, {
