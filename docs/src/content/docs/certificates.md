@@ -328,7 +328,7 @@ level=WARN msg="http: TLS handshake error from 192.168.1.71:49212: remote error:
 | `bad certificate` | the chain verified and the name did not | `hostname` in `prusa_printer_settings.ini` is not in `dns_names` on the startup line. For an IP literal, the SAN needs `DNS:<ip>` as well as `IP:<ip>` |
 | `expired certificate` | the certificate's validity window has passed | reissue. The core refuses to start on one that has already expired, so this is a certificate that expired while it was running |
 | `client offered only unsupported versions` | it speaks a TLS version this listener does not | this listener is TLS 1.2 exactly. A client that is not xBuddy firmware belongs on `core.api.addr` |
-| `client offered: [...]` | it offers no cipher suite this listener does | the certificate is RSA, or the client is not a Prusa printer |
+| `client offered: [...]` | it offers no cipher suite this listener does | compare it with `cipher_suites` on the startup line. For a printer with new firmware, update this server |
 | `connection reset by peer` or `EOF` | it dropped the connection without an alert | the certificates sent are larger than the printer can read. See [Certificate size limit](#certificate-size-limit) |
 | nothing at all | no packet arrived | cable, firewall, address, or another server holding the port. [Bench preflight](./bench-preflight.md) |
 
