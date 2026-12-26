@@ -225,13 +225,13 @@ verifies against one CA certificate loaded from a USB stick and speaks TLS 1.2
 with a single ECDSA cipher suite; a browser verifies against its own trust
 store and is held to TLS 1.3. Each side holds its own profile. `apiTLS`
 (`internal/app/apitls.go:19`) sets `MinVersion: tls.VersionTLS13`, and the
-dialect's `firmwareTLS` (`internal/connector/xbuddy/listener.go:188`) sets TLS
-1.2 with the one suite the firmware offers
-(`internal/connector/xbuddy/listener.go:27`). The dialect also warns when the
+dialect's `firmwareTLS` (`internal/connector/xbuddy/listener.go:211`) sets TLS
+1.2 with the suites the firmware offers, `firmwareCipherSuites`
+(`internal/connector/xbuddy/listener.go:32`). The dialect also warns when the
 certificate carries an IP address with no matching DNS name, because
 [mbedTLS](../glossary.md#mbedtls) 2.x in the firmware compares the configured
 hostname against DNS entries only and would fail every IP-configured printer at
-once (`internal/connector/xbuddy/listener.go:350`).
+once (`internal/connector/xbuddy/listener.go:420`).
 
 The third listener is the Prometheus exposition, and it is there for a
 different reason. `MetricsHandler`

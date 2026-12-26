@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -271,9 +272,14 @@ func TestTheDeviceListenerIsTheOneTheFirmwareSpeaks(t *testing.T) {
 			listener.TLS.MinVersion, listener.TLS.MaxVersion)
 	}
 
-	if len(listener.TLS.CipherSuites) != 1 ||
-		listener.TLS.CipherSuites[0] != tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 {
-		t.Errorf("the profile offers %v, and the firmware offers one suite", listener.TLS.CipherSuites)
+	// Firmware 9.0.0 and newer offers the first and nothing else. Every release
+	// before it offers the second and nothing else.
+	want := []uint16{
+		tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	}
+	if !slices.Equal(listener.TLS.CipherSuites, want) {
+		t.Errorf("the profile offers %v, and the firmware in the field needs %v", listener.TLS.CipherSuites, want)
 	}
 }
 

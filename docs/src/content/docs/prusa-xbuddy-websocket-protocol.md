@@ -121,7 +121,15 @@ Firmware enforces:
 
 - TLS 1.2 only
 - certificate verification required
-- cipher suite `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`
+- one cipher suite, which depends on the firmware version:
+
+| firmware | the one suite it offers |
+|---|---|
+| before 9.0.0 | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` |
+| 9.0.0 and newer | `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256` |
+
+A server must accept both. A printer whose suite is missing fails the handshake
+and shows `TLS error`.
 
 It supports two CA modes:
 
