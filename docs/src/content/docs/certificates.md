@@ -29,7 +29,7 @@ There is no client certificate or mTLS flow in this firmware path.
 
 - Certificate must be **ECDSA** (not RSA)
 - Backend must support **TLS 1.2** (firmware enforces it)
-- Cipher suite: `ECDHE-ECDSA-AES128-GCM-SHA256`
+- Cipher suites: `ECDHE-ECDSA-CHACHA20-POLY1305` for firmware 9.0.0 and newer, and `ECDHE-ECDSA-AES128-GCM-SHA256` for older firmware. A printer offers one of the two, so a backend or a proxy that ends the printers' TLS must accept both
 - Certificate SAN must match the hostname configured in the printer
 - `connect.der` must be **DER** format (not PEM), one certificate per file
 - Root CA must have `basicConstraints=CA:TRUE` - mbedTLS rejects a trust anchor without it
@@ -165,7 +165,7 @@ the API listener.
 | key | what it does |
 |---|---|
 | `core.connectors.<name>.config.listener.addr` | the device-facing socket. Empty is the default: printers dial `core.api.addr` over plain HTTP |
-| `core.connectors.<name>.config.listener.tls.certificate` / `.key` | PEM leaf and key. Must be ECDSA; the server refuses an RSA certificate at startup, naming the cipher suite the firmware offers |
+| `core.connectors.<name>.config.listener.tls.certificate` / `.key` | PEM leaf and key. Must be ECDSA; the server refuses an RSA certificate at startup, naming the cipher suites the firmware offers |
 | `core.connectors.<name>.config.listener.handshake_timeout` | how long a printer is given to complete the handshake, default 60s. The API listener's 10s is not enough for a CORE One running phase stepping |
 | `core.api.tls.certificate` / `.key` | the certificate a browser verifies. Empty is plain HTTP |
 
@@ -174,19 +174,19 @@ What each listener serves and refuses:
 | listener | serves | TLS versions | cipher suites | ALPN |
 |---|---|---|---|---|
 | `core.api.addr` | the whole origin: API, OpenAPI document, `/docs`, the frontend, and the device wires | 1.3 and above | Go's defaults | `h2`, `http/1.1` |
-| the connector's `listener.addr` | the device wires alone (`/p/register`, `/p/ws`). Everything else is a 404 problem document | 1.2 exactly | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` only | none |
+| the connector's `listener.addr` | the device wires alone (`/p/register`, `/p/ws`). Everything else is a 404 problem document | 1.2 exactly | `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256` and `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` only | none |
 
 The printer listener has a ceiling as well as a floor. Go ignores
 `tls.Config.CipherSuites` under TLS 1.3, so a listener that allows 1.3 offers
-whatever Go's 1.3 suites are and the single-suite pin above becomes a claim
+whatever Go's 1.3 suites are and the pin above becomes a claim
 rather than a configuration. This socket carries two routes to one client whose
 profile is frozen in shipped firmware, so the ceiling costs nothing that dials
 it. Anything that is not a printer belongs on `core.api.addr`, which starts at
 1.3.
 
 Two listeners because one socket cannot satisfy both clients: a printer verifies
-against one CA certificate loaded from a USB stick and speaks TLS 1.2 with a
-single ECDSA suite, and a browser verifies against its own trust store. One
+against one CA certificate loaded from a USB stick and speaks TLS 1.2 with an
+ECDSA suite, and a browser verifies against its own trust store. One
 socket makes the printer's floor everybody's floor, presents one certificate to
 two trust stores, and answers the frontend and the whole API on whatever network
 the printers are on.
@@ -198,7 +198,8 @@ The core reads the certificate it was given and says so at startup:
 
 ```
 level=INFO msg="the printer listener serves TLS" certificate=certs/server/printer.crt
-  min_version=1.2 max_version=1.2 cipher_suite=TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+  min_version=1.2 max_version=1.2
+  cipher_suites="[TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256]"
   dns_names="[prusa-connect.local 127.0.0.1]" ip_addresses=[127.0.0.1] not_after=2028-11-28
   issued_by="CN=Your Root CA,O=Your Company,C=CZ"
 level=INFO msg="serving devices" printer=127.0.0.1:443 tls=true handshake_timeout=1m0s
@@ -227,7 +228,7 @@ rather than starting and serving every printer a refusal.
 
 | refused | message names |
 |---|---|
-| an RSA certificate in the connector's `listener.tls.certificate` | the one cipher suite the firmware offers |
+| an RSA certificate in the connector's `listener.tls.certificate` | the cipher suites the firmware offers, which all need an ECDSA key |
 | a `listener.tls.certificate` past its `notAfter` | the expiry date and the clock this machine reads |
 | a `listener.tls.certificate` before its `notBefore` | the same two, which on a machine with no battery-backed clock is the clue that the clock is wrong and the certificate is not |
 | a PEM chain written root-first | which certificate in the file the key actually signs for |
