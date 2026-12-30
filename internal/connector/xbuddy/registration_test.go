@@ -160,7 +160,8 @@ func TestAnApprovedRegistrationDoesNotRevealItsCodeOnRetry(t *testing.T) {
 			_, err = registry.Approve(t.Context(), code, "user:tester")
 			require.NoError(t, err)
 
-			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-APPROVED", Serial: "SN-ATTACKER"})
+			claim, _, err := registry.begin(t.Context(),
+				Registration{Fingerprint: "FP-APPROVED", Serial: "SN-ATTACKER"})
 			require.NoError(t, err)
 			require.NotEqual(t, code, claim, "the retry was handed the approved code")
 

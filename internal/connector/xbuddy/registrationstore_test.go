@@ -53,15 +53,15 @@ func (m *memoryRegistrations) Load(_ context.Context, connector string) ([]admis
 	return out, nil
 }
 
-// Save keeps one row for each machine, as the database does: an approved
-// registration replaces the machine's other row and a waiting one is refused.
+// Save keeps one row for each machine, as the database does. A waiting
+// registration does not replace an approved one.
 func (m *memoryRegistrations) Save(_ context.Context, record admission.Record) error {
 	for code, row := range m.rows {
 		if code == record.Code || row.Connector != record.Connector || row.Fingerprint != record.Fingerprint {
 			continue
 		}
 
-		if !record.Approved {
+		if row.Approved && !record.Approved {
 			return errors.New("the machine already has a row under another code")
 		}
 

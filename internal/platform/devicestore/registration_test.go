@@ -206,6 +206,32 @@ func TestOnlyAnApprovedRegistrationReplacesTheRowOfItsMachine(t *testing.T) {
 	})
 }
 
+// A machine that comes back under one new code after another leaves one row, and
+// the store remembers one code for it.
+func TestReplacedCodesAreForgotten(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		db := e.Open(t)
+
+		store, err := NewRegistrations(db, e.Engine, nil)
+		require.NoError(t, err)
+
+		for _, approved := range []bool{false, true} {
+			for _, code := range []string{"AAAAAAAAAA", "BBBBBBBBBB", "CCCCCCCCCC"} {
+				row := aRegistration("xbuddy", code, "FP-1")
+				row.Approved = approved
+				require.NoError(t, store.Save(t.Context(), row))
+
+				rows, loadErr := store.Load(t.Context(), "xbuddy")
+				require.NoError(t, loadErr)
+				require.Equal(t, []admission.Record{row}, rows)
+				require.Len(t, store.seen, 1, "the store remembers a code that is gone")
+			}
+		}
+	})
+}
+
 func TestAnnouncingACodeWritesNoRowAndIsMadeOnce(t *testing.T) {
 	t.Parallel()
 

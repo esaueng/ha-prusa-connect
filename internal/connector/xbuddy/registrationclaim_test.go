@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,25 +191,189 @@ func (f *failingSave) Save(ctx context.Context, record admission.Record) error {
 	return f.memoryRegistrations.Save(ctx, record)
 }
 
-func TestAnApprovalOfAClaimWhoseStoreWriteFailedCanBeRepeated(t *testing.T) {
+// An operator who reads that the approval failed has approved nothing. The
+// printer waits on, its old token works, and the same approval can be made
+// again.
+func TestAnApprovalTheStoreDidNotTakeIsUndone(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []Mode{ModeToken, ModeBoth} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+
+			store := &failingSave{memoryRegistrations: newMemoryRegistrations()}
+			registry := newRegistrar(mode, 0)
+			require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+			_, token := approvedPrinter(t, registry, "FP-1")
+			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			require.NoError(t, err)
+
+			store.fail = true
+			_, err = registry.Approve(t.Context(), claim, "user:ada")
+			require.Error(t, err)
+
+			store.fail = false
+			_, err = registry.complete(t.Context(), claim)
+			require.ErrorIs(t, err, ErrRegistrationPending, "the printer got in on an approval that failed")
+			require.Len(t, registry.pending(), 1)
+
+			restarted := newRegistrar(mode, 0)
+			require.NoError(t, restarted.restore(t.Context(), "xbuddy", "printer", store))
+
+			for name, table := range map[string]*registrar{"this process": registry, "the next process": restarted} {
+				_, err = table.authenticate("FP-1", token)
+				require.NoError(t, err, "%s took the old token back", name)
+			}
+
+			_, err = registry.Approve(t.Context(), claim, "user:ada")
+			require.NoError(t, err)
+			issued, err := registry.complete(t.Context(), claim)
+			require.NoError(t, err)
+			_, err = registry.authenticate("FP-1", issued.Token)
+			require.NoError(t, err)
+			require.Len(t, store.rows, 1)
+			require.True(t, store.rows[claim].Approved)
+		})
+	}
+}
+
+// The same holds for a printer nobody approved before.
+func TestAFirstApprovalTheStoreDidNotTakeIsUndone(t *testing.T) {
 	t.Parallel()
 
 	store := &failingSave{memoryRegistrations: newMemoryRegistrations()}
-	registry := newRegistrar(ModeToken, 0)
+	registry := newRegistrar(ModeBoth, 0)
 	require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
-	approvedPrinter(t, registry, "FP-1")
-	claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+	code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
 	require.NoError(t, err)
 
 	store.fail = true
-	_, err = registry.Approve(t.Context(), claim, "user:ada")
+	_, err = registry.Approve(t.Context(), code, "user:ada")
 	require.Error(t, err)
 
 	store.fail = false
-	_, err = registry.Approve(t.Context(), claim, "user:ada")
+	_, err = registry.complete(t.Context(), code)
+	require.ErrorIs(t, err, ErrRegistrationPending)
+	require.Empty(t, registry.tokens)
+	require.Empty(t, registry.fingerprints)
+	require.False(t, registry.pending()[0].Approved)
+}
+
+// A printer whose registration could not be stored never got the code, so its
+// next request must not be refused because of that code.
+func TestAPrinterWhoseRegistrationWasNotStoredMayAskAgain(t *testing.T) {
+	t.Parallel()
+
+	store := &failingSave{memoryRegistrations: newMemoryRegistrations()}
+	now := time.Date(2026, time.September, 2, 12, 0, 0, 0, time.UTC)
+	registry := newRegistrar(ModeToken, 0)
+	registry.now = func() time.Time { return now }
+	require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+
+	// Once for a printer the table does not know, and once for one whose code
+	// ran out and whose old row is still stored.
+	for range 2 {
+		store.fail = true
+		_, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+		require.Error(t, err)
+
+		store.fail = false
+		code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+		require.NoError(t, err, "the printer is refused for a code it never got")
+		require.Len(t, store.rows, 1)
+		require.Contains(t, store.rows, code)
+
+		now = now.Add(defaultRegistrationTTL + time.Minute)
+	}
+}
+
+// heldSave is a store that keeps its next Save waiting once hold was called.
+type heldSave struct {
+	*memoryRegistrations
+
+	mu               sync.Mutex
+	entered, release chan struct{}
+}
+
+func (h *heldSave) hold() (entered, release chan struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.entered, h.release = make(chan struct{}), make(chan struct{})
+
+	return h.entered, h.release
+}
+
+func (h *heldSave) Save(ctx context.Context, record admission.Record) error {
+	h.mu.Lock()
+	entered, release := h.entered, h.release
+	h.entered, h.release = nil, nil
+	h.mu.Unlock()
+
+	if entered != nil {
+		close(entered)
+		<-release
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.memoryRegistrations.Save(ctx, record)
+}
+
+// An approval that gave up its wait for the write in front of it must not let
+// the next approval overtake that write. The older row would then land last and
+// replace the approved one, and a restart would bring the old token back.
+func TestACancelledApprovalDoesNotLetTheNextOneOvertake(t *testing.T) {
+	t.Parallel()
+
+	store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+	registry := newRegistrar(ModeToken, 0)
+	require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+
+	code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
 	require.NoError(t, err)
+	_, err = registry.Approve(t.Context(), code, "user:ada")
+	require.NoError(t, err)
+	claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+	require.NoError(t, err)
+
+	entered, release := store.hold()
+	collected, approved := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, completeErr := registry.complete(t.Context(), code)
+		collected <- completeErr
+	}()
+
+	<-entered
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = registry.Approve(cancelled, claim, "user:ada")
+	require.ErrorIs(t, err, context.Canceled)
+
+	go func() {
+		_, approveErr := registry.Approve(t.Context(), claim, "user:ada")
+		approved <- approveErr
+	}()
+
+	select {
+	case <-approved:
+		t.Error("the approval was stored before the write in front of it")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	require.NoError(t, <-collected)
+
+	if !t.Failed() {
+		require.NoError(t, <-approved)
+	}
+
 	require.Len(t, store.rows, 1)
-	require.True(t, store.rows[claim].Approved)
+	require.Contains(t, store.rows, claim, "the older row replaced the approved one")
 }
 
 // A printer that asks again while its first code waits shows only "Server
@@ -228,8 +393,8 @@ func TestARefusedRegistrationIsLoggedOnceAMinute(t *testing.T) {
 	statuses := make([]int, 0, 3)
 
 	for range 3 {
-		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/p/register",
-			strings.NewReader(`{"sn":"SN-1","fingerprint":"`+fingerprint+`","printer_type":"7.1.0","firmware":"9.2.0"}`))
+		body := `{"sn":"SN-1","fingerprint":"` + fingerprint + `","printer_type":"7.1.0","firmware":"9.2.0"}`
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/p/register", strings.NewReader(body))
 		answer := httptest.NewRecorder()
 		handler.ServeHTTP(answer, request)
 

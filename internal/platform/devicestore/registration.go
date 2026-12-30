@@ -45,8 +45,11 @@ const (
 
 	deleteRegistrationSQL = `DELETE FROM device_registration WHERE connector = ? AND code = ?`
 
+	// The two values of approved are false and that of the new row, so a row
+	// somebody approved goes only for another approved one.
 	deleteReplacedRegistrationSQL = `DELETE FROM device_registration
-		WHERE connector = ? AND fingerprint = ? AND code <> ?`
+		WHERE connector = ? AND fingerprint = ? AND code <> ? AND (approved = ? OR approved = ?)
+		RETURNING code`
 )
 
 // Announcer is what the store tells about a code it has not seen before. The
@@ -195,12 +198,17 @@ func scanRegistration(rows interface{ Scan(...any) error }) (admission.Record, e
 	return record, nil
 }
 
-// Save writes one registration, replacing the row already held for that code.
-// An approved one also replaces the row its machine had under another code. An
-// unapproved one never does: it would take away a decision a person made.
+// Save writes one registration, replacing the row already held for that code and
+// the row its machine had under another code. An unapproved one never replaces
+// an approved row: it would take away a decision a person made.
 func (r *Registrations) Save(ctx context.Context, record admission.Record) error {
-	if err := r.write(ctx, record); err != nil {
+	replaced, err := r.write(ctx, record)
+	if err != nil {
 		return fmt.Errorf("save the registration %s on %s: %w", record.Code, record.Connector, err)
+	}
+
+	for _, code := range replaced {
+		r.forget(record.Connector, code)
 	}
 
 	// After the write and never before it. The frame says a code is waiting,
@@ -221,20 +229,18 @@ func (r *Registrations) Announce(ctx context.Context, record admission.Record) {
 	}
 }
 
-// write is Save's transaction.
-func (r *Registrations) write(ctx context.Context, record admission.Record) error {
+// write is Save's transaction. It returns the codes whose rows it replaced.
+func (r *Registrations) write(ctx context.Context, record admission.Record) ([]string, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	defer func() { _ = tx.Rollback() }() // a no-op after the commit
 
-	if record.Approved {
-		if _, err = tx.ExecContext(ctx, r.q(deleteReplacedRegistrationSQL),
-			record.Connector, record.Fingerprint, record.Code); err != nil {
-			return err
-		}
+	replaced, err := r.deleteReplaced(ctx, tx, record)
+	if err != nil {
+		return nil, err
 	}
 
 	if _, err = tx.ExecContext(ctx, r.q(upsertRegistrationSQL),
@@ -243,10 +249,37 @@ func (r *Registrations) write(ctx context.Context, record admission.Record) erro
 		record.Approved, record.Endorsed, record.Completed,
 		record.AdmittedBy, nullableTime(record.AdmittedAt),
 		record.IssuedAt.UTC(), nullableTime(record.ExpiresAt), record.Seq); err != nil {
-		return err
+		return nil, err
 	}
 
-	return tx.Commit()
+	return replaced, tx.Commit()
+}
+
+// deleteReplaced removes the row a machine had under another code and returns
+// the codes that went.
+func (r *Registrations) deleteReplaced(
+	ctx context.Context, tx *sql.Tx, record admission.Record,
+) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, r.q(deleteReplacedRegistrationSQL),
+		record.Connector, record.Fingerprint, record.Code, false, record.Approved)
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = rows.Close() }() // rows.Err below is the one worth reporting
+
+	var codes []string
+
+	for rows.Next() {
+		var code string
+		if err = rows.Scan(&code); err != nil {
+			return nil, err
+		}
+
+		codes = append(codes, code)
+	}
+
+	return codes, rows.Err()
 }
 
 // Forget removes one registration and every credential it held.

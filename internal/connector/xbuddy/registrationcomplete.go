@@ -48,7 +48,7 @@ func (r *registrar) completeInTable(code string) (Registration, storeWrite, erro
 		return Registration{}, storeWrite{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
 	}
 
-	if !item.Approved {
+	if !item.Approved || item.deciding {
 		return Registration{}, storeWrite{}, ErrRegistrationPending
 	}
 	if item.completed && (r.mode == ModeToken || r.mode == ModeBoth) {
