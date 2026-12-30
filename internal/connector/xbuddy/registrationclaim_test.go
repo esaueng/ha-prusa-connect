@@ -185,7 +185,7 @@ type failingSave struct {
 
 func (f *failingSave) Save(ctx context.Context, record admission.Record) error {
 	if f.fail {
-		return errors.New("the disk is gone")
+		return errDiskGone
 	}
 
 	return f.memoryRegistrations.Save(ctx, record)
@@ -194,7 +194,7 @@ func (f *failingSave) Save(ctx context.Context, record admission.Record) error {
 // An operator who reads that the approval failed has approved nothing. The
 // printer waits on, its old token works, and the same approval can be made
 // again.
-func TestAnApprovalTheStoreDidNotTakeIsUndone(t *testing.T) {
+func TestAnApprovalTheStoreDidNotTakeChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, mode := range []Mode{ModeToken, ModeBoth} {
@@ -238,7 +238,7 @@ func TestAnApprovalTheStoreDidNotTakeIsUndone(t *testing.T) {
 }
 
 // The same holds for a printer nobody approved before.
-func TestAFirstApprovalTheStoreDidNotTakeIsUndone(t *testing.T) {
+func TestAFirstApprovalTheStoreDidNotTakeChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	store := &failingSave{memoryRegistrations: newMemoryRegistrations()}
@@ -291,15 +291,18 @@ func TestAPrinterWhoseRegistrationWasNotStoredMayAskAgain(t *testing.T) {
 type heldSave struct {
 	*memoryRegistrations
 
-	mu               sync.Mutex
-	entered, release chan struct{}
+	mu      sync.Mutex
+	entered chan struct{}
+	release chan error
 }
 
-func (h *heldSave) hold() (entered, release chan struct{}) {
+// hold makes the next Save close entered and wait for release. An error sent on
+// release is what that Save answers.
+func (h *heldSave) hold() (entered chan struct{}, release chan error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.entered, h.release = make(chan struct{}), make(chan struct{})
+	h.entered, h.release = make(chan struct{}), make(chan error, 1)
 
 	return h.entered, h.release
 }
@@ -312,13 +315,170 @@ func (h *heldSave) Save(ctx context.Context, record admission.Record) error {
 
 	if entered != nil {
 		close(entered)
-		<-release
+
+		if err := <-release; err != nil {
+			return err
+		}
 	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	return h.memoryRegistrations.Save(ctx, record)
+}
+
+// slowApproval starts an approval whose store write waits. finish lets the
+// write end with the given error and returns what the approval answered.
+func slowApproval(t *testing.T, registry *registrar, store *heldSave, code string) (finish func(error) error) {
+	t.Helper()
+
+	entered, release := store.hold()
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := registry.Approve(t.Context(), code, "user:ada")
+		answered <- err
+	}()
+
+	<-entered
+
+	return func(err error) error {
+		release <- err
+
+		return <-answered
+	}
+}
+
+var errDiskGone = errors.New("the disk is gone")
+
+// The registration a printer has works until the store has the one that
+// replaces it, and no request of the printer can disturb the approval.
+func TestNothingChangesWhileAnApprovalIsBeingStored(t *testing.T) {
+	t.Parallel()
+
+	for name, failure := range map[string]error{"stored": nil, "not stored": errDiskGone} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+			registry := newRegistrar(ModeBoth, 0)
+			require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+			_, token := approvedPrinter(t, registry, "FP-1")
+			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			require.NoError(t, err)
+
+			finish := slowApproval(t, registry, store, claim)
+
+			_, err = registry.authenticate("FP-1", token)
+			require.NoError(t, err, "the old token stopped working before the approval was stored")
+			_, err = registry.complete(t.Context(), claim)
+			require.ErrorIs(t, err, ErrRegistrationPending)
+			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			require.ErrorIs(t, err, ErrRefused, "a newer code replaced the one being approved")
+
+			require.ErrorIs(t, finish(failure), failure)
+
+			_, err = registry.authenticate("FP-1", token)
+			require.Equal(t, failure == nil, errors.Is(err, ErrRefused), "the old token answers %v", err)
+			_, err = registry.complete(t.Context(), claim)
+			require.Equal(t, failure != nil, errors.Is(err, ErrRegistrationPending), "the new code answers %v", err)
+			require.Len(t, store.rows, 1)
+		})
+	}
+}
+
+// In mode fingerprint a printer that registers again is stored again. That must
+// not store an approval that then fails, and must not undo one that succeeds.
+func TestARetryDoesNotChangeWhatAnApprovalComesTo(t *testing.T) {
+	t.Parallel()
+
+	for name, failure := range map[string]error{"stored": nil, "not stored": errDiskGone} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+			registry := newRegistrar(ModeFingerprint, 0)
+			require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+			code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			require.NoError(t, err)
+
+			finish := slowApproval(t, registry, store, code)
+			retried := make(chan error, 1)
+
+			go func() {
+				_, _, beginErr := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+				retried <- beginErr
+			}()
+
+			// The retry reads the table while the approval is in the store.
+			time.Sleep(50 * time.Millisecond)
+			require.ErrorIs(t, finish(failure), failure)
+			require.NoError(t, <-retried)
+
+			restarted := newRegistrar(ModeFingerprint, 0)
+			require.NoError(t, restarted.restore(t.Context(), "xbuddy", "printer", store))
+
+			for process, table := range map[string]*registrar{"this": registry, "the next": restarted} {
+				_, err = table.authenticate("FP-1", "")
+				require.Equal(t, failure != nil, errors.Is(err, ErrRefused), "%s process answers %v", process, err)
+			}
+		})
+	}
+}
+
+// A printer removed while its new code is being approved is gone, whatever the
+// store answers to the approval.
+func TestARemovalDuringAnApprovalLeavesNoRow(t *testing.T) {
+	t.Parallel()
+
+	for name, failure := range map[string]error{"stored": nil, "not stored": errDiskGone} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+			registry := newRegistrar(ModeToken, 0)
+			require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+			_, token := approvedPrinter(t, registry, "FP-1")
+			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+			require.NoError(t, err)
+
+			finish := slowApproval(t, registry, store, claim)
+			removed := make(chan error, 1)
+
+			go func() {
+				removed <- registry.forgetDevice(t.Context(), "FP-1", time.Now().Add(time.Second))
+			}()
+
+			time.Sleep(50 * time.Millisecond)
+			require.ErrorIs(t, finish(failure), failure)
+			require.NoError(t, <-removed)
+
+			require.Empty(t, store.rows, "a restart would bring the removed printer back")
+			require.Empty(t, registry.byCode)
+			_, err = registry.authenticate("FP-1", token)
+			require.ErrorIs(t, err, ErrRefused)
+		})
+	}
+}
+
+// A full table does not drop the registration an operator is approving.
+func TestARegistrationBeingApprovedIsNotDroppedForAnother(t *testing.T) {
+	t.Parallel()
+
+	store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+	registry := newRegistrar(ModeToken, 1)
+	require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+	code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+	require.NoError(t, err)
+
+	finish := slowApproval(t, registry, store, code)
+
+	_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-2"})
+	require.ErrorIs(t, err, ErrRegistrationsFull)
+
+	require.NoError(t, finish(nil))
+	_, err = registry.complete(t.Context(), code)
+	require.NoError(t, err)
 }
 
 // An approval that gave up its wait for the write in front of it must not let
@@ -365,7 +525,8 @@ func TestACancelledApprovalDoesNotLetTheNextOneOvertake(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	close(release)
+	release <- nil
+
 	require.NoError(t, <-collected)
 
 	if !t.Failed() {

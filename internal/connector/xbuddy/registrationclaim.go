@@ -48,55 +48,56 @@ func (r *registrar) withdraw(item *entry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if item == nil || item.Approved || r.byCode[item.Code] != item {
+	if item == nil || item.Approved || item == r.deciding || r.byCode[item.Code] != item {
 		return
 	}
 
 	r.forgetLocked(item)
 }
 
-// approval is one decision that is in the table and not in the store yet, with
-// what it takes to undo it.
-type approval struct {
-	item *entry
-	// before is the entry as it was, and held is the registration it replaced,
-	// which is nil for a printer that had none.
-	before entry
-	held   *entry
-	view   admission.Registration
-	write  storeWrite
-}
-
 // Approve lets one registration through, which is the operator's half of the
 // handshake. It is exported because the host's own surface is what an operator
 // reaches, and the driver is the only thing holding the table.
 //
-// An approval the store did not take is no approval. The caller is told it
-// failed, so the printer must not get in on it and the registration it would
-// have replaced has to keep working.
+// The store has the approval before the table does. An operator who reads that
+// an approval failed has approved nothing: the printer keeps polling, and the
+// registration it already had works the whole time.
 func (r *registrar) Approve(ctx context.Context, code, by string) (admission.Registration, error) {
-	r.approvals.Lock()
-	defer r.approvals.Unlock()
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
 
-	made, err := r.approveInTable(code, by)
+	made, err := r.approvalOf(code, by)
 	if err != nil {
 		return admission.Registration{}, err
 	}
 
 	err = made.write.run(ctx)
-	r.settle(made, err == nil)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.deciding = nil
 
 	if err != nil {
 		return admission.Registration{}, err
 	}
 
-	return made.view, nil
+	r.applyLocked(made)
+
+	return r.operatorViewLocked(made.item), nil
 }
 
-// approveInTable is Approve's table half. It hands back what an operator is
-// shown and the write that stores the decision, which the caller makes with the
-// lock released.
-func (r *registrar) approveInTable(code, by string) (approval, error) {
+// approval is one decision on its way through the store.
+type approval struct {
+	item  *entry
+	by    string
+	at    time.Time
+	write storeWrite
+}
+
+// approvalOf is the decision an operator took about one code, with the write
+// that stores it. The caller makes that write with the lock released.
+func (r *registrar) approvalOf(code, by string) (approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -105,84 +106,64 @@ func (r *registrar) approveInTable(code, by string) (approval, error) {
 		return approval{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
 	}
 
-	made := approval{item: item, before: *item}
+	made := approval{item: item, by: by, at: r.now()}
 
-	item.deciding = true
-	item.endorsed = true
-	item.admittedBy = by
-	item.admittedAt = r.now()
-	// The clock stops mattering here. What expires is a code nobody has typed;
-	// this one has been typed, and the printer behind it is now the fleet's.
-	item.expiresAt = time.Time{}
+	// Approving twice changes who approved and nothing a printer can see, so
+	// the printer may collect its token meanwhile.
+	if item.Approved {
+		r.applyLocked(made)
+		made.write = r.saveLocked(item)
 
-	if r.claims[item.Fingerprint] == item {
-		made.held = r.promoteLocked(item)
+		return made, nil
 	}
 
-	r.approveLocked(item)
+	r.deciding = item
 
-	made.view, made.write = r.operatorViewLocked(item), r.saveLocked(item)
+	stored := *item
+	made.applyTo(&stored, r.byFingerprint[item.Fingerprint])
+	made.write = r.saveLocked(&stored)
 
 	return made, nil
 }
 
-// promoteLocked puts a claim in the place of the registration the printer had,
-// whose token stops working here, and returns that registration. The caller
-// holds the lock.
-func (r *registrar) promoteLocked(item *entry) *entry {
-	held := r.byFingerprint[item.Fingerprint]
-
-	delete(r.claims, item.Fingerprint)
-	delete(r.byCode, held.Code)
-	delete(r.tokens, held.tokenHash)
-
+// applyTo writes the decision into one entry. held is the registration the
+// printer has in the table, which is the entry itself when it is no claim.
+func (a approval) applyTo(item, held *entry) {
+	item.Approved = true
+	item.endorsed = true
+	item.admittedBy = a.by
+	item.admittedAt = a.at
+	// The clock stops mattering here. What expires is a code nobody has typed;
+	// this one has been typed, and the printer behind it is now the fleet's.
+	item.expiresAt = time.Time{}
 	// The printer keeps its place, because the oldest entry wins a prefix. A
 	// newer place would let another registration take over its header.
 	item.seq = held.seq
-
-	r.byFingerprint[item.Fingerprint] = item
-	r.reindexPrefixesLocked()
-
-	return held
 }
 
-// settle ends an approval whose store write was made, and undoes one the store
-// did not take. An entry that was rejected or removed in the meantime stays
-// gone.
-func (r *registrar) settle(made approval, stored bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// applyLocked puts a decision in the table. A claim takes the place of the
+// registration the printer had, whose code and token stop working here. The
+// caller holds the lock.
+func (r *registrar) applyLocked(made approval) {
+	item := made.item
+	held := r.byFingerprint[item.Fingerprint]
 
-	item, held := made.item, made.held
-	item.deciding = false
+	made.applyTo(item, held)
 
-	if stored || r.byFingerprint[item.Fingerprint] != item {
-		return
+	if held != item {
+		delete(r.claims, item.Fingerprint)
+		delete(r.byCode, held.Code)
+		delete(r.tokens, held.tokenHash)
+
+		r.byFingerprint[item.Fingerprint] = item
+		r.reindexPrefixesLocked()
 	}
 
-	delete(r.tokens, item.tokenHash)
-	delete(r.fingerprints, item.Fingerprint)
+	r.allowLocked(item)
+}
 
-	*item = made.before
-
-	if item.Approved {
-		r.allowLocked(item)
-	}
-
-	if held == nil {
-		return
-	}
-
-	r.byFingerprint[held.Fingerprint] = held
-	r.byCode[held.Code] = held
-	r.allowLocked(held)
-
-	// The printer may have asked once more since, and its newest code counts.
-	if _, newer := r.claims[item.Fingerprint]; newer {
-		delete(r.byCode, item.Code)
-	} else {
-		r.claims[item.Fingerprint] = item
-	}
-
-	r.reindexPrefixesLocked()
+// decidingLocked reports whether an approval for this printer is on its way to
+// the store. The caller holds the lock.
+func (r *registrar) decidingLocked(fingerprint string) bool {
+	return r.deciding != nil && r.deciding.Fingerprint == fingerprint
 }

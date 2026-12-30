@@ -143,10 +143,6 @@ type entry struct {
 	// expiring it would turn a working fleet off on a timer.
 	issuedAt  time.Time
 	expiresAt time.Time
-	// deciding is whether an approval of this one is on its way to the store.
-	// Until it is there the printer is told to keep polling, because an
-	// approval that is not stored is taken back.
-	deciding bool
 	// turns orders the store writes about this printer.
 	turns *turns
 }
@@ -245,10 +241,15 @@ type registrar struct {
 	// A claim is not stored, because the store keeps one row for each printer.
 	// A restart loses it, and the printer then asks once more.
 	claims map[string]*entry
-	// approvals lets one approval at a time through, so an approval that is
-	// taken back cannot undo another one of the same code. It is taken before
-	// mu and never while mu is held.
-	approvals sync.Mutex
+	// decisions lets one decision about a registration at a time through: an
+	// approval, a rejection or a removal. It is held across the store write, so
+	// the next decision reads what the one before it came to. It is taken
+	// before mu and never while mu is held.
+	decisions sync.Mutex
+	// deciding is the registration whose approval is on its way to the store,
+	// and nil when there is none. The table changes only after the store has
+	// the approval, so until then nothing else may write about that printer.
+	deciding *entry
 	// unforgotten is the entries forgetDevice took out of this table whose
 	// removal from the store failed, by fingerprint. The next call for the same
 	// printer makes the write again. The map holds one entry per failed write,
@@ -459,9 +460,11 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	// caller who knows sixteen characters the code and the token of the printer
 	// that owns them.
 	existing, known := r.byFingerprint[meta.Fingerprint]
-	if known && !r.expiredLocked(existing) {
+	deciding := r.decidingLocked(meta.Fingerprint)
+
+	if known && (deciding || !r.expiredLocked(existing)) {
 		if r.mode == ModeToken || r.mode == ModeBoth {
-			if !existing.Approved {
+			if !existing.Approved || deciding {
 				return issued{}, nil, ErrRefused
 			}
 
@@ -472,8 +475,12 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 		existing.PrinterType = meta.PrinterType
 		existing.Firmware = meta.Firmware
 
-		return issued{code: existing.Code, approved: r.unannouncedLocked(existing)},
-			[]storeWrite{r.saveLocked(existing)}, nil
+		var writes []storeWrite
+		if !deciding {
+			writes = append(writes, r.saveLocked(existing))
+		}
+
+		return issued{code: existing.Code, approved: r.unannouncedLocked(existing)}, writes, nil
 	}
 
 	if known {
@@ -621,7 +628,7 @@ func (r *registrar) oldestLocked(eligible func(*entry) bool) *entry {
 	var oldest *entry
 
 	for _, item := range r.byFingerprint {
-		if !eligible(item) {
+		if item == r.deciding || !eligible(item) {
 			continue
 		}
 
@@ -664,6 +671,9 @@ func (r *registrar) forgetLocked(item *entry) {
 // The device is not refused for good. It registers again at its next boot and
 // is given a new code, which is the same handshake a dropped entry produces.
 func (r *registrar) Reject(ctx context.Context, code string) error {
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
+
 	write, err := r.rejectInTable(code)
 	if err != nil {
 		return err
@@ -718,6 +728,9 @@ func (r *registrar) forgetDevice(ctx context.Context, unitUID string, issuedBefo
 	}
 
 	key := strings.TrimSpace(unitUID)
+
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
 
 	item, write, found := r.forgetDeviceInTable(key, issuedBefore)
 	if !found {

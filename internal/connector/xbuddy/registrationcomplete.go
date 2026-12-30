@@ -22,7 +22,12 @@ func (r *registrar) complete(ctx context.Context, code string) (Registration, er
 		r.mu.Lock()
 		if item := r.byCode[code]; item != nil && item.completed && item.Token == admitted.Token {
 			item.completed = false
-			rollback = r.saveLocked(item)
+
+			// An approval of the printer's newer code is about to replace this
+			// row, and a write behind it would bring the row back.
+			if !r.decidingLocked(item.Fingerprint) {
+				rollback = r.saveLocked(item)
+			}
 		}
 		r.mu.Unlock()
 
@@ -48,7 +53,7 @@ func (r *registrar) completeInTable(code string) (Registration, storeWrite, erro
 		return Registration{}, storeWrite{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
 	}
 
-	if !item.Approved || item.deciding {
+	if !item.Approved || r.decidingLocked(item.Fingerprint) {
 		return Registration{}, storeWrite{}, ErrRegistrationPending
 	}
 	if item.completed && (r.mode == ModeToken || r.mode == ModeBoth) {
