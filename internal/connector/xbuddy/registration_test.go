@@ -117,6 +117,9 @@ func TestAProtectedPendingRegistrationCannotBeClaimedAgain(t *testing.T) {
 	}
 }
 
+// Asking again proves only that the caller knows the fingerprint. So it gets a
+// code of its own to wait on, and the printer's code, token and metadata stay as
+// they are.
 func TestACompletedRegistrationCannotBeClaimedAgain(t *testing.T) {
 	t.Parallel()
 
@@ -125,32 +128,22 @@ func TestACompletedRegistrationCannotBeClaimedAgain(t *testing.T) {
 			t.Parallel()
 
 			registry := newRegistrar(mode, defaultMaxRegistrations)
-			code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-1"})
-			if err != nil {
-				t.Fatalf("begin: %v", err)
-			}
-			if _, err = registry.Approve(t.Context(), code, "user:tester"); err != nil {
-				t.Fatalf("approve: %v", err)
-			}
-			admitted, err := registry.complete(t.Context(), code)
-			if err != nil {
-				t.Fatalf("complete: %v", err)
-			}
+			code, token := approvedPrinter(t, registry, "FP-1")
 
-			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
-			if !errors.Is(err, ErrRefused) {
-				t.Errorf("a completed fingerprint was registered again: %v", err)
-			}
-			if _, err = registry.complete(t.Context(), code); !errors.Is(err, ErrUnknownCode) {
-				t.Errorf("a completed code returned a token again: %v", err)
-			}
-			if _, err = registry.authenticate("FP-1", admitted.Token); err != nil {
-				t.Errorf("the original token was refused: %v", err)
-			}
+			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
+			require.NoError(t, err)
+			require.NotEqual(t, code, claim, "a completed fingerprint was handed its old code")
+
+			_, err = registry.complete(t.Context(), claim)
+			require.ErrorIs(t, err, ErrRegistrationPending, "the claim was let through without an approval")
+			_, err = registry.complete(t.Context(), code)
+			require.ErrorIs(t, err, ErrUnknownCode, "a completed code returned a token again")
+
+			_, err = registry.authenticate("FP-1", token)
+			require.NoError(t, err, "the original token was refused")
 			held, ok := registry.registrationFor("FP-1")
-			if !ok || held.Serial != "SN-1" {
-				t.Errorf("a second registration changed the printer metadata: %+v", held)
-			}
+			require.True(t, ok)
+			require.Equal(t, "SN-FP-1", held.Serial, "a second registration changed the printer metadata")
 		})
 	}
 }
@@ -167,8 +160,10 @@ func TestAnApprovedRegistrationDoesNotRevealItsCodeOnRetry(t *testing.T) {
 			_, err = registry.Approve(t.Context(), code, "user:tester")
 			require.NoError(t, err)
 
-			_, _, err = registry.begin(t.Context(), Registration{Fingerprint: "FP-APPROVED", Serial: "SN-ATTACKER"})
-			require.ErrorIs(t, err, ErrRefused)
+			claim, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-APPROVED", Serial: "SN-ATTACKER"})
+			require.NoError(t, err)
+			require.NotEqual(t, code, claim, "the retry was handed the approved code")
+
 			collected, err := registry.complete(t.Context(), code)
 			require.NoError(t, err, "the real printer must still collect its approved token")
 			require.Equal(t, "SN-1", collected.Serial)

@@ -95,8 +95,12 @@ type Store interface {
 	Load(ctx context.Context, connector string) ([]Record, error)
 
 	// Save writes one registration, replacing the row already held for that
-	// code.
+	// code. An approved registration also replaces the row its machine had under
+	// another code, in the same step, so a crash leaves one of the two.
 	Save(ctx context.Context, record Record) error
+	// Announce tells the host that a machine waits for a decision under a code
+	// this store has no row for. It writes nothing.
+	Announce(ctx context.Context, record Record)
 
 	// Forget removes one registration and every credential it held. Removing
 	// one that is not there is not an error: the caller wanted it gone and it

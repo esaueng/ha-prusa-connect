@@ -18,6 +18,8 @@ type memoryRegistrations struct {
 	// order is the sequence the rows were written in, so Load answers the same
 	// way twice.
 	order []string
+	// announced is the codes the table announced without a row for them.
+	announced []string
 }
 
 type failCompletedOnce struct {
@@ -51,7 +53,21 @@ func (m *memoryRegistrations) Load(_ context.Context, connector string) ([]admis
 	return out, nil
 }
 
+// Save keeps one row for each machine, as the database does: an approved
+// registration replaces the machine's other row and a waiting one is refused.
 func (m *memoryRegistrations) Save(_ context.Context, record admission.Record) error {
+	for code, row := range m.rows {
+		if code == record.Code || row.Connector != record.Connector || row.Fingerprint != record.Fingerprint {
+			continue
+		}
+
+		if !record.Approved {
+			return errors.New("the machine already has a row under another code")
+		}
+
+		delete(m.rows, code)
+	}
+
 	if _, held := m.rows[record.Code]; !held {
 		m.order = append(m.order, record.Code)
 	}
@@ -59,6 +75,10 @@ func (m *memoryRegistrations) Save(_ context.Context, record admission.Record) e
 	m.rows[record.Code] = record
 
 	return nil
+}
+
+func (m *memoryRegistrations) Announce(_ context.Context, record admission.Record) {
+	m.announced = append(m.announced, record.Code)
 }
 
 func (m *memoryRegistrations) Forget(_ context.Context, _, code string) error {
@@ -96,12 +116,14 @@ func TestAnApprovedRegistrationIsRestoredByTheNextProcess(t *testing.T) {
 	known, err := second.authenticate("FP-1", admitted.Token)
 	require.NoError(t, err, "the printer approved before the restart was refused after it")
 	require.Equal(t, "FP-1", known)
-	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
-	require.ErrorIs(t, err, ErrRefused, "a restart made the fingerprint a registration credential")
+	claim, _, err := second.begin(t.Context(), Registration{Fingerprint: "FP-1", Serial: "SN-ATTACKER"})
+	require.NoError(t, err)
+	_, err = second.complete(t.Context(), claim)
+	require.ErrorIs(t, err, ErrRegistrationPending, "a restart made the fingerprint a registration credential")
 	_, err = second.complete(t.Context(), code)
 	require.ErrorIs(t, err, ErrUnknownCode, "a restart made the code a token credential")
 	_, err = second.authenticate("FP-1", admitted.Token)
-	require.NoError(t, err, "refusing a replay revoked the original token")
+	require.NoError(t, err, "a replay revoked the original token")
 
 	// And what it said about itself came back with it, so a listing does not
 	// report an anonymous machine.
@@ -159,30 +181,22 @@ func TestAnOperatorCanRecoverAPrinterThatLostItsCodeBeforeCollection(t *testing.
 	_, err = first.Approve(t.Context(), code, "user:operator")
 	require.NoError(t, err)
 
-	// A reboot loses the code before the token is collected. The fingerprint
-	// alone cannot recover it, even though the server restored the approval.
+	// A reboot loses the code before the token is collected. The printer asks
+	// again and shows another code, and the operator approves that one.
 	second := newRegistrar(ModeToken, 0)
 	require.NoError(t, second.restore(t.Context(), "xbuddy", "printer", store))
-	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
-	require.ErrorIs(t, err, ErrRefused)
-
-	// The CLI changes the persisted table, not the running server's copy. Stop
-	// and restart the service after rejecting the approved code.
-	require.NoError(t, store.Forget(t.Context(), "xbuddy", code))
-	_, _, err = second.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
-	require.ErrorIs(t, err, ErrRefused, "the old process unexpectedly read the external CLI write")
-	third := newRegistrar(ModeToken, 0)
-	require.NoError(t, third.restore(t.Context(), "xbuddy", "printer", store))
-	// The operator physically checks and approves the printer's new code.
-	fresh, _, err := third.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
+	fresh, _, err := second.begin(t.Context(), Registration{Fingerprint: "FP-LOST"})
 	require.NoError(t, err)
 	require.NotEqual(t, code, fresh)
-	_, err = third.Approve(t.Context(), fresh, "user:operator")
+	_, err = second.Approve(t.Context(), fresh, "user:operator")
 	require.NoError(t, err)
-	collected, err := third.complete(t.Context(), fresh)
+	collected, err := second.complete(t.Context(), fresh)
 	require.NoError(t, err)
-	_, err = third.authenticate("FP-LOST", collected.Token)
+	_, err = second.authenticate("FP-LOST", collected.Token)
 	require.NoError(t, err)
+
+	_, err = second.complete(t.Context(), code)
+	require.ErrorIs(t, err, ErrUnknownCode, "the code the printer lost still collects a token")
 }
 
 func TestFailedCompletionWriteDoesNotConsumeTheCode(t *testing.T) {
@@ -255,6 +269,38 @@ func TestACodeNobodyApprovedExpires(t *testing.T) {
 	require.NoError(t, next.restore(t.Context(), "xbuddy", "printer", store))
 	require.Empty(t, next.pending())
 	require.Empty(t, store.rows, "the expired row was left in the store")
+}
+
+// A printer whose code ran out asks again and gets a new one from the same
+// process. The store keeps one row for each machine, so the row of the old code
+// has to go first.
+func TestAPrinterWhoseCodeExpiredIsGivenANewOne(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []Mode{ModeToken, ModeFingerprint, ModeBoth} {
+		t.Run(string(mode), func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemoryRegistrations()
+			now := time.Date(2026, time.September, 2, 12, 0, 0, 0, time.UTC)
+
+			registry := newRegistrar(mode, 0)
+			registry.now = func() time.Time { return now }
+			require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+
+			expired, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-4"})
+			require.NoError(t, err)
+
+			now = now.Add(defaultRegistrationTTL + time.Minute)
+
+			fresh, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-4"})
+			require.NoError(t, err, "a printer whose code expired was turned away")
+			require.NotEqual(t, expired, fresh)
+			require.Len(t, store.rows, 1)
+			require.Contains(t, store.rows, fresh)
+			require.Len(t, registry.byCode, 1, "the expired code is still in the table")
+		})
+	}
 }
 
 // An approved registration does not expire. It is the credential the printer

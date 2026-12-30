@@ -642,7 +642,8 @@ func (d *Driver) handleBeginRegistration(w http.ResponseWriter, r *http.Request)
 
 		return
 	case errors.Is(err, ErrRefused):
-		http.Error(w, "this printer is already registered", http.StatusForbidden)
+		d.reportRefusedRegistration(r, body.Fingerprint)
+		http.Error(w, "this printer already has a code waiting for a decision", http.StatusForbidden)
 
 		return
 	case err != nil:

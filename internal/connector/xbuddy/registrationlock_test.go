@@ -58,6 +58,8 @@ func (g *gatedStore) Save(ctx context.Context, record admission.Record) error {
 	return nil
 }
 
+func (g *gatedStore) Announce(context.Context, admission.Record) {}
+
 func (g *gatedStore) Forget(_ context.Context, _, code string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -204,6 +204,45 @@ func TestAnApprovalAnswersTheDeviceIDAndSaysSoOnTheStream(t *testing.T) {
 	}, settle, 25*time.Millisecond, "the id the approval answered never became a device")
 }
 
+// TestAPrinterThatLostItsTokenComesBackAsTheSameDevice is a printer after a
+// factory reset. The server still has its approved registration, so the printer
+// has to be given a new code, and approving it must keep the device: its id, its
+// history and what people may do with it hang on that record.
+func TestAPrinterThatLostItsTokenComesBackAsTheSameDevice(t *testing.T) {
+	t.Parallel()
+
+	const serial = "SIM-LOST-TOKEN"
+
+	running := start(t, t.TempDir(), decidedAdmissionConfig(freeAddr(t)))
+	frames := watch(t, running)
+
+	first := registerApproveAndRun(t, running, serial)
+	first.Stop()
+
+	// A second simulator holds no token, so all it can do is register.
+	runPrinter(t, running, serial)
+
+	code := waitForPendingCode(t, running)
+	require.NotEqual(t, first.Code, code, "the printer was handed the code it had before")
+
+	require.Eventually(t, func() bool {
+		return frames.countOf(event.TypeDeviceRegistrationAnnounced) == 2
+	}, settle, 25*time.Millisecond, "the printer is waiting again and nothing on the stream said so")
+
+	approveCode(t, running, code)
+
+	require.Eventually(t, func() bool {
+		row := listedBySerial(t, running, serial)
+
+		return row != nil && row.Connected
+	}, settle, 25*time.Millisecond, "the approved printer never came back")
+
+	rows := printers(t, running)
+	require.Len(t, rows, 1, "one machine has two rows")
+	require.Equal(t, first.ID, rows[0].ID, "the printer came back as another device")
+	require.Nil(t, rows[0].Retired)
+}
+
 // TestARejectedCodeIsAFrameAndNotOnlyALogLine is the third decision. A wizard
 // that turned a machine away can say so rather than waiting for something that
 // is never going to happen.

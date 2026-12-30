@@ -26,9 +26,11 @@ type storeWrite struct {
 	store     admission.Store
 	connector string
 	// record is the row to write and forget is the code to remove. A write sets
-	// one of the two.
-	record admission.Record
-	forget string
+	// one of the two. announce makes record an announcement: the host is told
+	// about it and no row is written.
+	record   admission.Record
+	forget   string
+	announce bool
 	// after closes when the write before this one about the same registration
 	// has landed, and is nil for the first. mine closes when this one has.
 	//
@@ -63,6 +65,12 @@ func (w storeWrite) run(ctx context.Context) error {
 
 	if w.forget != "" {
 		return w.store.Forget(ctx, w.connector, w.forget)
+	}
+
+	if w.announce {
+		w.store.Announce(ctx, w.record)
+
+		return nil
 	}
 
 	return w.store.Save(ctx, w.record)
@@ -112,6 +120,15 @@ func (r *registrar) saveLocked(item *entry) storeWrite {
 		after:     after,
 		mine:      mine,
 	}
+}
+
+// announceLocked tells the host about an entry that waits for an operator and
+// has no row of its own. The caller holds the lock.
+func (r *registrar) announceLocked(item *entry) storeWrite {
+	write := r.saveLocked(item)
+	write.announce = true
+
+	return write
 }
 
 // forgetStoredLocked is the write that removes one entry from the store. The

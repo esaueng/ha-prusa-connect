@@ -1,6 +1,7 @@
 package devicestore
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -155,5 +156,76 @@ func TestForgettingARegistrationRemovesItAndRepeatsCleanly(t *testing.T) {
 		require.Empty(t, rows)
 
 		require.NoError(t, store.Forget(t.Context(), "xbuddy", "ACDEF23456"))
+	})
+}
+
+// announcements is the codes the store said are waiting.
+type announcements []string
+
+func (a *announcements) RegistrationAnnounced(_ context.Context, record admission.Record) {
+	*a = append(*a, record.Code)
+}
+
+// The table has one row for each machine. An approval under a new code replaces
+// the machine's old row, and a code nobody approved never does.
+func TestOnlyAnApprovedRegistrationReplacesTheRowOfItsMachine(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		db := e.Open(t)
+
+		store, err := NewRegistrations(db, e.Engine, nil)
+		require.NoError(t, err)
+
+		old := aRegistration("xbuddy", "AAAAAAAAAA", "FP-1")
+		other := aRegistration("xbuddy", "BBBBBBBBBB", "FP-2")
+		elsewhere := aRegistration("second", "CCCCCCCCCC", "FP-1")
+
+		for _, row := range []admission.Record{old, other, elsewhere} {
+			require.NoError(t, store.Save(t.Context(), row))
+		}
+
+		waiting := aRegistration("xbuddy", "DDDDDDDDDD", "FP-1")
+		waiting.Approved, waiting.Endorsed, waiting.Completed = false, false, false
+		require.Error(t, store.Save(t.Context(), waiting), "a waiting code took the place of an approved row")
+
+		rows, err := store.Load(t.Context(), "xbuddy")
+		require.NoError(t, err)
+		require.ElementsMatch(t, []admission.Record{old, other}, rows)
+
+		approved := aRegistration("xbuddy", "DDDDDDDDDD", "FP-1")
+		require.NoError(t, store.Save(t.Context(), approved))
+
+		rows, err = store.Load(t.Context(), "xbuddy")
+		require.NoError(t, err)
+		require.ElementsMatch(t, []admission.Record{approved, other}, rows)
+
+		rows, err = store.Load(t.Context(), "second")
+		require.NoError(t, err)
+		require.Equal(t, []admission.Record{elsewhere}, rows, "another connector lost its row")
+	})
+}
+
+func TestAnnouncingACodeWritesNoRowAndIsMadeOnce(t *testing.T) {
+	t.Parallel()
+
+	forEachEngine(t, func(t *testing.T, e engine) {
+		db := e.Open(t)
+
+		var told announcements
+
+		store, err := NewRegistrations(db, e.Engine, &told)
+		require.NoError(t, err)
+
+		waiting := aRegistration("xbuddy", "DDDDDDDDDD", "FP-1")
+		waiting.Approved = false
+
+		store.Announce(t.Context(), waiting)
+		store.Announce(t.Context(), waiting)
+		require.Equal(t, announcements{"DDDDDDDDDD"}, told)
+
+		rows, err := store.Load(t.Context(), "xbuddy")
+		require.NoError(t, err)
+		require.Empty(t, rows)
 	})
 }

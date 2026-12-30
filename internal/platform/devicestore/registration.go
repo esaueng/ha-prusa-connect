@@ -44,6 +44,9 @@ const (
 			seq = excluded.seq`
 
 	deleteRegistrationSQL = `DELETE FROM device_registration WHERE connector = ? AND code = ?`
+
+	deleteReplacedRegistrationSQL = `DELETE FROM device_registration
+		WHERE connector = ? AND fingerprint = ? AND code <> ?`
 )
 
 // Announcer is what the store tells about a code it has not seen before. The
@@ -193,14 +196,10 @@ func scanRegistration(rows interface{ Scan(...any) error }) (admission.Record, e
 }
 
 // Save writes one registration, replacing the row already held for that code.
+// An approved one also replaces the row its machine had under another code. An
+// unapproved one never does: it would take away a decision a person made.
 func (r *Registrations) Save(ctx context.Context, record admission.Record) error {
-	_, err := r.db.ExecContext(ctx, r.q(upsertRegistrationSQL),
-		record.Connector, record.Code, record.Fingerprint, record.TokenHash,
-		record.Serial, record.Model, record.Firmware, record.Kind,
-		record.Approved, record.Endorsed, record.Completed,
-		record.AdmittedBy, nullableTime(record.AdmittedAt),
-		record.IssuedAt.UTC(), nullableTime(record.ExpiresAt), record.Seq)
-	if err != nil {
+	if err := r.write(ctx, record); err != nil {
 		return fmt.Errorf("save the registration %s on %s: %w", record.Code, record.Connector, err)
 	}
 
@@ -209,12 +208,45 @@ func (r *Registrations) Save(ctx context.Context, record admission.Record) error
 	// process stopped here. A code approved the moment it was written waits
 	// for nobody: its approved frame says so, and an announcement beside it
 	// would ask a person to decide something already decided.
+	r.Announce(ctx, record)
+
+	return nil
+}
+
+// Announce tells the host about a waiting code the first time it is seen.
+func (r *Registrations) Announce(ctx context.Context, record admission.Record) {
 	first := r.firstSight(record.Connector, record.Code)
 	if r.announce != nil && first && !record.Approved {
 		r.announce.RegistrationAnnounced(ctx, record)
 	}
+}
 
-	return nil
+// write is Save's transaction.
+func (r *Registrations) write(ctx context.Context, record admission.Record) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = tx.Rollback() }() // a no-op after the commit
+
+	if record.Approved {
+		if _, err = tx.ExecContext(ctx, r.q(deleteReplacedRegistrationSQL),
+			record.Connector, record.Fingerprint, record.Code); err != nil {
+			return err
+		}
+	}
+
+	if _, err = tx.ExecContext(ctx, r.q(upsertRegistrationSQL),
+		record.Connector, record.Code, record.Fingerprint, record.TokenHash,
+		record.Serial, record.Model, record.Firmware, record.Kind,
+		record.Approved, record.Endorsed, record.Completed,
+		record.AdmittedBy, nullableTime(record.AdmittedAt),
+		record.IssuedAt.UTC(), nullableTime(record.ExpiresAt), record.Seq); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // Forget removes one registration and every credential it held.

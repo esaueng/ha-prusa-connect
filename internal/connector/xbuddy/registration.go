@@ -231,6 +231,17 @@ type registrar struct {
 	// this table holds after a restart is what it holds before one.
 	tokens       map[string]string
 	fingerprints map[string]bool
+	// claims is the newest request of each printer that asked to register again
+	// while this table held an approved registration for it, by fingerprint.
+	//
+	// It is apart from byFingerprint because asking proves nothing: until an
+	// operator approves the claim, the printer's approved registration and its
+	// token work as before. byCode has the claim too, so it is polled, approved
+	// and rejected like any other code.
+	//
+	// A claim is not stored, because the store keeps one row for each printer.
+	// A restart loses it, and the printer then asks once more.
+	claims map[string]*entry
 	// unforgotten is the entries forgetDevice took out of this table whose
 	// removal from the store failed, by fingerprint. The next call for the same
 	// printer makes the write again. The map holds one entry per failed write,
@@ -280,6 +291,7 @@ func newRegistrar(mode Mode, limit int) *registrar {
 		byPrefix:      make(map[string]*entry),
 		tokens:        make(map[string]string),
 		fingerprints:  make(map[string]bool),
+		claims:        make(map[string]*entry),
 		unforgotten:   make(map[string]*entry),
 	}
 }
@@ -349,7 +361,9 @@ func (r *registrar) restore(ctx context.Context, connector, kind string, store a
 // nothing had to be.
 //
 // In token and both modes a duplicate fingerprint cannot recover an existing
-// code. Other modes keep their retry behavior.
+// code. A printer with an approved registration gets a new code that waits for
+// an operator, and one whose first request still waits is refused. Other modes
+// keep their retry behavior.
 // The approval it makes on its own is reported to the host after the table is
 // unlocked, so the host binding an identity for it cannot deadlock against the
 // driver's own wire. The report is retried at the printer's next registration
@@ -421,8 +435,9 @@ type issued struct {
 //
 // The reservation is what stops two printers claiming one code while a write is
 // in flight: the code is in byCode before the lock goes, so the next
-// registration cannot draw it. Protected modes refuse duplicate fingerprint
-// requests because this request carries no proof of possession of the code.
+// registration cannot draw it. Protected modes never answer a duplicate
+// fingerprint with the code or token it already has, because this request
+// carries no proof of possession of either.
 func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -432,10 +447,16 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	// and gets a registration of its own. Matching a prefix here would hand a
 	// caller who knows sixteen characters the code and the token of the printer
 	// that owns them.
-	if existing, ok := r.byFingerprint[meta.Fingerprint]; ok && !r.expiredLocked(existing) {
+	existing, known := r.byFingerprint[meta.Fingerprint]
+	if known && !r.expiredLocked(existing) {
 		if r.mode == ModeToken || r.mode == ModeBoth {
-			return issued{}, nil, ErrRefused
+			if !existing.Approved {
+				return issued{}, nil, ErrRefused
+			}
+
+			return r.claimLocked(meta)
 		}
+
 		existing.Serial = meta.Serial
 		existing.PrinterType = meta.PrinterType
 		existing.Firmware = meta.Firmware
@@ -444,26 +465,57 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 			[]storeWrite{r.saveLocked(existing)}, nil
 	}
 
-	dropped, writes, err := r.makeRoomLocked()
+	var writes []storeWrite
+
+	if known {
+		// The code ran out. Its row goes before the new one is written, because
+		// the store keeps one row for each printer.
+		r.forgetLocked(existing)
+
+		writes = append(writes, r.forgetStoredLocked(existing))
+	}
+
+	dropped, room, err := r.makeRoomLocked()
+	writes = append(writes, room...)
+
 	if err != nil {
 		return issued{}, writes, err
 	}
 
-	code, err := randomCode()
+	item, err := r.mintLocked(meta)
 	if err != nil {
 		return issued{}, writes, err
+	}
+
+	if r.approvesOnArrival() {
+		r.approveLocked(item)
+	}
+
+	r.byCode[item.Code] = item
+	r.fileLocked(item)
+
+	return issued{code: item.Code, dropped: dropped, approved: r.unannouncedLocked(item)},
+		append(writes, r.saveLocked(item)), nil
+}
+
+// mintLocked is a new registration with a code and a token of its own. It is in
+// no index yet. The caller holds the lock.
+func (r *registrar) mintLocked(meta Registration) (*entry, error) {
+	code, err := randomCode()
+	if err != nil {
+		return nil, err
 	}
 
 	token, err := randomToken()
 	if err != nil {
-		return issued{}, writes, err
+		return nil, err
 	}
 
 	r.seq++
 
 	minted := r.now()
 
-	item := &entry{
+	return &entry{
 		Registration: Registration{
 			Code:        code,
 			Fingerprint: meta.Fingerprint,
@@ -476,17 +528,53 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 		seq:       r.seq,
 		issuedAt:  minted,
 		expiresAt: minted.Add(r.ttl),
+	}, nil
+}
+
+// claimLocked gives a printer that already has an approved registration a new
+// code to wait on. A printer loses its token at a factory reset and when its
+// settings file is loaded again, and asking is then its only way back.
+//
+// A second request replaces the first, so one printer never has two codes an
+// operator could mix up, and the claims stay within the bound of the table. The
+// caller holds the lock.
+func (r *registrar) claimLocked(meta Registration) (issued, []storeWrite, error) {
+	item, err := r.mintLocked(meta)
+	if err != nil {
+		return issued{}, nil, err
 	}
 
-	if r.approvesOnArrival() {
-		r.approveLocked(item)
+	var writes []storeWrite
+
+	if previous, waiting := r.claims[item.Fingerprint]; waiting {
+		delete(r.byCode, previous.Code)
+
+		writes = append(writes, r.forgetStoredLocked(previous))
 	}
 
-	r.byCode[code] = item
-	r.fileLocked(item)
+	r.claims[item.Fingerprint] = item
+	r.byCode[item.Code] = item
 
-	return issued{code: code, dropped: dropped, approved: r.unannouncedLocked(item)},
-		append(writes, r.saveLocked(item)), nil
+	return issued{code: item.Code}, append(writes, r.announceLocked(item)), nil
+}
+
+// promoteLocked puts an approved claim in the place of the registration the
+// printer had, whose token stops working here. The caller holds the lock.
+func (r *registrar) promoteLocked(item *entry) {
+	held := r.byFingerprint[item.Fingerprint]
+
+	delete(r.claims, item.Fingerprint)
+	delete(r.byCode, held.Code)
+	delete(r.tokens, held.tokenHash)
+
+	// The printer keeps its place, because the oldest entry wins a prefix. A
+	// newer place would let another registration take over its header.
+	item.seq = held.seq
+	// One row on the disk is written about both, so the writes share a queue.
+	item.lastWrite = held.lastWrite
+
+	r.byFingerprint[item.Fingerprint] = item
+	r.reindexPrefixesLocked()
 }
 
 // approvesOnArrival reports whether this table lets a machine through the
@@ -584,8 +672,21 @@ func (r *registrar) oldestLocked(eligible func(*entry) bool) *entry {
 
 // forgetLocked takes one registration out of every table it appears in, so no
 // credential outlives the entry that owned it. The caller holds the lock.
+//
+// Forgetting a claim leaves the printer's approved registration alone.
+// Forgetting that registration takes a waiting claim with it.
 func (r *registrar) forgetLocked(item *entry) {
 	delete(r.byCode, item.Code)
+
+	if claim, waiting := r.claims[item.Fingerprint]; waiting {
+		delete(r.claims, item.Fingerprint)
+		delete(r.byCode, claim.Code)
+
+		if claim == item {
+			return
+		}
+	}
+
 	delete(r.byFingerprint, item.Fingerprint)
 	delete(r.tokens, item.tokenHash)
 	delete(r.fingerprints, item.Fingerprint)
@@ -627,6 +728,10 @@ func (r *registrar) approveInTable(code, by string) (admission.Registration, sto
 	// The clock stops mattering here. What expires is a code nobody has typed;
 	// this one has been typed, and the printer behind it is now the fleet's.
 	item.expiresAt = time.Time{}
+
+	if r.claims[item.Fingerprint] == item {
+		r.promoteLocked(item)
+	}
 
 	r.approveLocked(item)
 

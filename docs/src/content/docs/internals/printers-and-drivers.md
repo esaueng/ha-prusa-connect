@@ -77,7 +77,9 @@ sequenceDiagram
    reads the body and calls `registrar.begin` in
    `internal/connector/xbuddy/registration.go`. `issue` creates a code and a
    token with a random generator and stores the entry under the full
-   fingerprint. A printer that registers again gets the code it already has.
+   fingerprint. In `token` and `both` modes a printer that is already approved
+   and registers again gets a new code, and its old token works until somebody
+   approves that code. In the other modes it gets the code it already has.
 3. `handlePollRegistration` calls `complete`. An entry that nobody approved
    answers 202, and its code stops working after 24 hours.
 4. The operator calls `POST /api/v1/registrations/{code}/approve`.
