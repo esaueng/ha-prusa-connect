@@ -18,19 +18,7 @@ func (r *registrar) complete(ctx context.Context, code string) (Registration, er
 	}
 
 	if err = write.run(ctx); err != nil {
-		var rollback storeWrite
-		r.mu.Lock()
-		if item := r.byCode[code]; item != nil && item.completed && item.Token == admitted.Token {
-			item.completed = false
-			rollback = r.saveLocked(item)
-		}
-		r.mu.Unlock()
-
-		// Another decision may have queued a save while this one was in flight.
-		// Write the uncollected state after it, even if the request was cancelled.
-		recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), completionRollbackTimeout)
-		defer cancel()
-		return Registration{}, errors.Join(err, rollback.run(recovery))
+		return Registration{}, errors.Join(err, r.uncollect(context.WithoutCancel(ctx), admitted))
 	}
 
 	return admitted, nil
@@ -48,7 +36,7 @@ func (r *registrar) completeInTable(code string) (Registration, storeWrite, erro
 		return Registration{}, storeWrite{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
 	}
 
-	if !item.Approved {
+	if !item.Approved || r.decidingLocked(item.Fingerprint) {
 		return Registration{}, storeWrite{}, ErrRegistrationPending
 	}
 	if item.completed && (r.mode == ModeToken || r.mode == ModeBoth) {
@@ -75,4 +63,41 @@ func (r *registrar) completeInTable(code string) (Registration, storeWrite, erro
 	item.completed = true
 
 	return item.Registration, r.saveLocked(item), nil
+}
+
+// uncollect makes a code usable again whose token could not be stored as
+// collected. A registration that was replaced in the meantime is left alone.
+//
+// The table is put right at once, so the printer may poll again whatever
+// happens to the write. That write comes after an approval in progress, which
+// may be storing the entry as collected.
+func (r *registrar) uncollect(ctx context.Context, admitted Registration) error {
+	r.mu.Lock()
+
+	item := r.byCode[admitted.Code]
+	if item == nil || !item.completed || item.Token != admitted.Token {
+		r.mu.Unlock()
+
+		return nil
+	}
+
+	item.completed = false
+	r.mu.Unlock()
+
+	if err := r.lockSettled(ctx, admitted.Fingerprint); err != nil {
+		return err
+	}
+
+	var write storeWrite
+
+	if r.byCode[admitted.Code] == item && !item.completed {
+		write = r.saveLocked(item)
+	}
+
+	r.mu.Unlock()
+
+	recovery, cancel := context.WithTimeout(ctx, completionRollbackTimeout)
+	defer cancel()
+
+	return write.run(recovery)
 }

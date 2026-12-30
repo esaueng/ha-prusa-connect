@@ -143,10 +143,8 @@ type entry struct {
 	// expiring it would turn a working fleet off on a timer.
 	issuedAt  time.Time
 	expiresAt time.Time
-	// lastWrite closes when the newest store write about this registration has
-	// landed, and is nil while none has been taken. It is what orders the
-	// writes: see storeWrite.
-	lastWrite chan struct{}
+	// turns orders the store writes about this printer.
+	turns *turns
 }
 
 // recordOf is this entry as the store keeps it between processes.
@@ -191,6 +189,7 @@ func entryOf(record admission.Record) *entry {
 		admittedAt: record.AdmittedAt,
 		issuedAt:   record.IssuedAt,
 		expiresAt:  record.ExpiresAt,
+		turns:      &turns{},
 	}
 }
 
@@ -231,6 +230,29 @@ type registrar struct {
 	// this table holds after a restart is what it holds before one.
 	tokens       map[string]string
 	fingerprints map[string]bool
+	// claims is the newest request of each printer that asked to register again
+	// while this table held an approved registration for it, by fingerprint.
+	//
+	// It is apart from byFingerprint because asking proves nothing: until an
+	// operator approves the claim, the printer's approved registration and its
+	// token work as before. byCode has the claim too, so it is polled, approved
+	// and rejected like any other code.
+	//
+	// A claim is not stored, because the store keeps one row for each printer.
+	// A restart loses it, and the printer then asks once more.
+	claims map[string]*entry
+	// decisions lets one decision about a registration at a time through: an
+	// approval, a rejection or a removal. It is held across the store write, so
+	// the next decision reads what the one before it came to. It is taken
+	// before mu and never while mu is held.
+	decisions sync.Mutex
+	// deciding is the registration whose approval is on its way to the store,
+	// and nil when there is none. settled closes when that approval has ended.
+	// The table changes only after the store has the approval, so a request
+	// that writes about the same printer waits for settled first: see
+	// lockSettled.
+	deciding *entry
+	settled  chan struct{}
 	// unforgotten is the entries forgetDevice took out of this table whose
 	// removal from the store failed, by fingerprint. The next call for the same
 	// printer makes the write again. The map holds one entry per failed write,
@@ -280,6 +302,7 @@ func newRegistrar(mode Mode, limit int) *registrar {
 		byPrefix:      make(map[string]*entry),
 		tokens:        make(map[string]string),
 		fingerprints:  make(map[string]bool),
+		claims:        make(map[string]*entry),
 		unforgotten:   make(map[string]*entry),
 	}
 }
@@ -349,7 +372,9 @@ func (r *registrar) restore(ctx context.Context, connector, kind string, store a
 // nothing had to be.
 //
 // In token and both modes a duplicate fingerprint cannot recover an existing
-// code. Other modes keep their retry behavior.
+// code. A printer with an approved registration gets a new code that waits for
+// an operator, and one whose first request still waits is refused. Other modes
+// keep their retry behavior.
 // The approval it makes on its own is reported to the host after the table is
 // unlocked, so the host binding an identity for it cannot deadlock against the
 // driver's own wire. The report is retried at the printer's next registration
@@ -357,7 +382,7 @@ func (r *registrar) restore(ctx context.Context, connector, kind string, store a
 // in and a machine the host never heard approved is a machine that gets its id
 // at its first handshake instead.
 func (r *registrar) begin(ctx context.Context, meta Registration) (code, dropped string, err error) {
-	made, writes, err := r.issue(meta)
+	made, writes, err := r.issue(ctx, meta)
 
 	// Made whatever the table answered. Room taken for a registration that was
 	// never issued has already been taken in memory, and every write holds a
@@ -368,6 +393,8 @@ func (r *registrar) begin(ctx context.Context, meta Registration) (code, dropped
 	case err != nil:
 		return "", "", err
 	case stored != nil:
+		r.withdraw(ctx, made.item)
+
 		return "", "", stored
 	}
 
@@ -407,10 +434,12 @@ func (r *registrar) announce(ctx context.Context, item *entry) error {
 }
 
 // issued is what one registration produced in the table: the code the printer
-// polls on, the registration dropped to make room for it, and the entry this
-// table approved on its own and has not told the host about.
+// polls on, the entry made for it, the registration dropped to make room for
+// it, and the entry this table approved on its own and has not told the host
+// about. item is nil when the printer already had an entry.
 type issued struct {
 	code     string
+	item     *entry
 	dropped  string
 	approved *entry
 }
@@ -421,10 +450,13 @@ type issued struct {
 //
 // The reservation is what stops two printers claiming one code while a write is
 // in flight: the code is in byCode before the lock goes, so the next
-// registration cannot draw it. Protected modes refuse duplicate fingerprint
-// requests because this request carries no proof of possession of the code.
-func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
-	r.mu.Lock()
+// registration cannot draw it. Protected modes never answer a duplicate
+// fingerprint with the code or token it already has, because this request
+// carries no proof of possession of either.
+func (r *registrar) issue(ctx context.Context, meta Registration) (issued, []storeWrite, error) {
+	if err := r.lockSettled(ctx, meta.Fingerprint); err != nil {
+		return issued{}, nil, err
+	}
 	defer r.mu.Unlock()
 
 	// The exact spelling and never a prefix. A registration body carries the
@@ -432,10 +464,16 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	// and gets a registration of its own. Matching a prefix here would hand a
 	// caller who knows sixteen characters the code and the token of the printer
 	// that owns them.
-	if existing, ok := r.byFingerprint[meta.Fingerprint]; ok && !r.expiredLocked(existing) {
+	existing, known := r.byFingerprint[meta.Fingerprint]
+	if known && !r.expiredLocked(existing) {
 		if r.mode == ModeToken || r.mode == ModeBoth {
-			return issued{}, nil, ErrRefused
+			if !existing.Approved {
+				return issued{}, nil, ErrRefused
+			}
+
+			return r.claimLocked(existing, meta)
 		}
+
 		existing.Serial = meta.Serial
 		existing.PrinterType = meta.PrinterType
 		existing.Firmware = meta.Firmware
@@ -444,26 +482,54 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 			[]storeWrite{r.saveLocked(existing)}, nil
 	}
 
+	if known {
+		// The code ran out. The write that stores the new one replaces its row.
+		r.forgetLocked(existing)
+	}
+
 	dropped, writes, err := r.makeRoomLocked()
 	if err != nil {
 		return issued{}, writes, err
 	}
 
-	code, err := randomCode()
+	item, err := r.mintLocked(meta)
 	if err != nil {
 		return issued{}, writes, err
 	}
 
+	if known {
+		item.turns = existing.turns
+	}
+
+	if r.approvesOnArrival() {
+		r.approveLocked(item)
+	}
+
+	r.byCode[item.Code] = item
+	r.fileLocked(item)
+
+	return issued{code: item.Code, item: item, dropped: dropped, approved: r.unannouncedLocked(item)},
+		append(writes, r.saveLocked(item)), nil
+}
+
+// mintLocked is a new registration with a code and a token of its own. It is in
+// no index yet. The caller holds the lock.
+func (r *registrar) mintLocked(meta Registration) (*entry, error) {
+	code, err := randomCode()
+	if err != nil {
+		return nil, err
+	}
+
 	token, err := randomToken()
 	if err != nil {
-		return issued{}, writes, err
+		return nil, err
 	}
 
 	r.seq++
 
 	minted := r.now()
 
-	item := &entry{
+	return &entry{
 		Registration: Registration{
 			Code:        code,
 			Fingerprint: meta.Fingerprint,
@@ -476,17 +542,8 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 		seq:       r.seq,
 		issuedAt:  minted,
 		expiresAt: minted.Add(r.ttl),
-	}
-
-	if r.approvesOnArrival() {
-		r.approveLocked(item)
-	}
-
-	r.byCode[code] = item
-	r.fileLocked(item)
-
-	return issued{code: code, dropped: dropped, approved: r.unannouncedLocked(item)},
-		append(writes, r.saveLocked(item)), nil
+		turns:     &turns{},
+	}, nil
 }
 
 // approvesOnArrival reports whether this table lets a machine through the
@@ -570,7 +627,7 @@ func (r *registrar) oldestLocked(eligible func(*entry) bool) *entry {
 	var oldest *entry
 
 	for _, item := range r.byFingerprint {
-		if !eligible(item) {
+		if item == r.deciding || !eligible(item) {
 			continue
 		}
 
@@ -584,53 +641,26 @@ func (r *registrar) oldestLocked(eligible func(*entry) bool) *entry {
 
 // forgetLocked takes one registration out of every table it appears in, so no
 // credential outlives the entry that owned it. The caller holds the lock.
+//
+// Forgetting a claim leaves the printer's approved registration alone.
+// Forgetting that registration takes a waiting claim with it.
 func (r *registrar) forgetLocked(item *entry) {
 	delete(r.byCode, item.Code)
+
+	if claim, waiting := r.claims[item.Fingerprint]; waiting {
+		delete(r.claims, item.Fingerprint)
+		delete(r.byCode, claim.Code)
+
+		if claim == item {
+			return
+		}
+	}
+
 	delete(r.byFingerprint, item.Fingerprint)
 	delete(r.tokens, item.tokenHash)
 	delete(r.fingerprints, item.Fingerprint)
 
 	r.reindexPrefixesLocked()
-}
-
-// Approve lets one registration through, which is the operator's half of the
-// handshake. It is exported because the host's own surface is what an operator
-// reaches, and the driver is the only thing holding the table.
-func (r *registrar) Approve(ctx context.Context, code, by string) (admission.Registration, error) {
-	view, write, err := r.approveInTable(code, by)
-	if err != nil {
-		return admission.Registration{}, err
-	}
-
-	if err = write.run(ctx); err != nil {
-		return admission.Registration{}, err
-	}
-
-	return view, nil
-}
-
-// approveInTable is Approve's table half. It hands back what an operator is
-// shown and the write that stores the decision, which the caller makes with the
-// lock released.
-func (r *registrar) approveInTable(code, by string) (admission.Registration, storeWrite, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	item, ok := r.byCode[code]
-	if !ok || r.expiredLocked(item) {
-		return admission.Registration{}, storeWrite{}, fmt.Errorf("%w: %s", ErrUnknownCode, code)
-	}
-
-	item.endorsed = true
-	item.admittedBy = by
-	item.admittedAt = r.now()
-	// The clock stops mattering here. What expires is a code nobody has typed;
-	// this one has been typed, and the printer behind it is now the fleet's.
-	item.expiresAt = time.Time{}
-
-	r.approveLocked(item)
-
-	return r.operatorViewLocked(item), r.saveLocked(item), nil
 }
 
 // Reject forgets one registration, which is the other half of the operator's
@@ -640,6 +670,9 @@ func (r *registrar) approveInTable(code, by string) (admission.Registration, sto
 // The device is not refused for good. It registers again at its next boot and
 // is given a new code, which is the same handshake a dropped entry produces.
 func (r *registrar) Reject(ctx context.Context, code string) error {
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
+
 	write, err := r.rejectInTable(code)
 	if err != nil {
 		return err
@@ -694,6 +727,9 @@ func (r *registrar) forgetDevice(ctx context.Context, unitUID string, issuedBefo
 	}
 
 	key := strings.TrimSpace(unitUID)
+
+	r.decisions.Lock()
+	defer r.decisions.Unlock()
 
 	item, write, found := r.forgetDeviceInTable(key, issuedBefore)
 	if !found {

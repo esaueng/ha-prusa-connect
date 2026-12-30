@@ -138,8 +138,13 @@ func TestTheRegistrationTableDropsWhatNoPrinterCompleted(t *testing.T) {
 
 	// The fingerprint cannot recover the code after the printer has collected
 	// its token, even when the table has been filled with new registrations.
-	if again, code := printers.register(t, "FP-KEEP"); again != http.StatusForbidden || code != "" {
-		t.Errorf("the completed fingerprint answered %d with code %q", again, code)
+	again, claim := printers.register(t, "FP-KEEP")
+	if again != http.StatusOK || claim == kept {
+		t.Errorf("the completed fingerprint answered %d with code %q", again, claim)
+	}
+
+	if polled, token := printers.poll(t, claim); polled != http.StatusAccepted || token != "" {
+		t.Errorf("the code nobody approved polls %d with token %q", polled, token)
 	}
 
 	if polled, token := printers.poll(t, kept); polled != http.StatusNotFound || token != "" {
@@ -244,11 +249,11 @@ func TestATableOfOperatorApprovedRegistrationsRefusesANewPrinter(t *testing.T) {
 	}
 
 	// The two an operator approved are untouched, which is the point of the
-	// refusal. Their original codes still work, but fingerprint-only retries
-	// cannot retrieve those codes once approved.
+	// refusal. Each may ask again while the table is full, because it takes no
+	// place of its own, and that does not hand out or break its approved code.
 	for _, fingerprint := range []string{"FP-1", "FP-2"} {
-		if again, _ := printers.register(t, fingerprint); again != http.StatusForbidden {
-			t.Errorf("the approved registration for %s answers %d", fingerprint, again)
+		if again, claim := printers.register(t, fingerprint); again != http.StatusOK || claim == codes[fingerprint] {
+			t.Errorf("%s asked again and was answered %d with code %q", fingerprint, again, claim)
 		}
 		if pollStatus, token := printers.poll(t, codes[fingerprint]); pollStatus != http.StatusOK || token == "" {
 			t.Errorf("the approved printer %s could not collect its token: %d", fingerprint, pollStatus)

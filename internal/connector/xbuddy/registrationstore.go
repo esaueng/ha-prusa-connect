@@ -26,13 +26,15 @@ type storeWrite struct {
 	store     admission.Store
 	connector string
 	// record is the row to write and forget is the code to remove. A write sets
-	// one of the two.
-	record admission.Record
-	forget string
+	// one of the two. announce makes record an announcement: the host is told
+	// about it and no row is written.
+	record   admission.Record
+	forget   string
+	announce bool
 	// after closes when the write before this one about the same registration
 	// has landed, and is nil for the first. mine closes when this one has.
 	//
-	// The order is per registration and never across the table, so two
+	// The order is per printer and never across the table, so two
 	// decisions about one printer reach the store in the order the table took
 	// them and a slow write about one printer delays nobody else. Without it a
 	// rejection overtakes the save in front of it and the row it removed is
@@ -48,21 +50,33 @@ func (w storeWrite) run(ctx context.Context) error {
 		return nil
 	}
 
-	// Closed on every path, the one that gives up included. The write behind
-	// this one is waiting for it, and a turn nobody releases stalls that
-	// registration for as long as the process runs.
-	defer close(w.mine)
-
 	if w.after != nil {
 		select {
 		case <-w.after:
 		case <-ctx.Done():
+			// This write is not made, and the one behind it still may not
+			// overtake the one in front.
+			go func() {
+				<-w.after
+				close(w.mine)
+			}()
+
 			return ctx.Err()
 		}
 	}
 
+	// Closed on every path. The write behind this one is waiting for it, and a
+	// turn nobody releases stalls that printer for as long as the process runs.
+	defer close(w.mine)
+
 	if w.forget != "" {
 		return w.store.Forget(ctx, w.connector, w.forget)
+	}
+
+	if w.announce {
+		w.store.Announce(ctx, w.record)
+
+		return nil
 	}
 
 	return w.store.Save(ctx, w.record)
@@ -85,12 +99,19 @@ func runWrites(ctx context.Context, writes []storeWrite) error {
 	return errors.Join(failures...)
 }
 
-// queueLocked puts one more write at the end of this registration's queue and
+// turns is the order of the store writes about one printer.
+type turns struct {
+	// last closes when the newest write has landed, and is nil while none has
+	// been taken.
+	last chan struct{}
+}
+
+// queueLocked puts one more write at the end of this printer's queue and
 // returns the two ends of the handover. The caller holds the lock.
 func queueLocked(item *entry) (after <-chan struct{}, mine chan struct{}) {
-	previous := item.lastWrite
+	previous := item.turns.last
 	mine = make(chan struct{})
-	item.lastWrite = mine
+	item.turns.last = mine
 
 	return previous, mine
 }
@@ -112,6 +133,15 @@ func (r *registrar) saveLocked(item *entry) storeWrite {
 		after:     after,
 		mine:      mine,
 	}
+}
+
+// announceLocked tells the host about an entry that waits for an operator and
+// has no row of its own. The caller holds the lock.
+func (r *registrar) announceLocked(item *entry) storeWrite {
+	write := r.saveLocked(item)
+	write.announce = true
+
+	return write
 }
 
 // forgetStoredLocked is the write that removes one entry from the store. The

@@ -36,6 +36,11 @@ const (
 	refusedAdmission = "a printer's websocket was refused: the server would not admit it"
 )
 
+// refusedRegistration is the line for a printer that asks again while its first
+// code waits. The printer itself shows only "Server error".
+const refusedRegistration = "a printer asked to register again while its first code waits for a decision. " +
+	"Approve or reject that code on the Add printer page"
+
 // refusalNoticeLimit bounds how many refused printers the host hears about in
 // one minute, whatever their fingerprints. The fingerprint is the caller's to
 // choose, so without it one caller inventing fingerprints fills a page and its
@@ -124,6 +129,21 @@ func (l *refusalLog) due(key string, now time.Time) bool {
 	l.last[key] = now
 
 	return true
+}
+
+// reportRefusedRegistration logs a registration request this driver refused, at
+// most once a minute for each printer. The line has the header spelling of the
+// fingerprint, because the full one is a credential in two of the modes.
+func (d *Driver) reportRefusedRegistration(r *http.Request, fingerprint string) {
+	known := machinetext.Clip(fingerprint, fingerprintHeaderLength)
+
+	if d.log == nil || !d.refusals.due("register "+known, time.Now()) {
+		return
+	}
+
+	d.log.LogAttrs(context.WithoutCancel(r.Context()), slog.LevelWarn, refusedRegistration,
+		slog.String("fingerprint", known),
+		slog.String("mode", string(d.registrar.mode)))
 }
 
 // reportRefusedWebsocket reports a websocket this driver answered with 401 or
