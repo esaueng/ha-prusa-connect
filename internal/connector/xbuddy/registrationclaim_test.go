@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -554,6 +555,60 @@ func TestAFailedCollectionDuringASecondApprovalCanBeRepeated(t *testing.T) {
 
 	_, err = registry.complete(t.Context(), code)
 	require.NoError(t, err)
+}
+
+// An approval that takes longer than the time a failed collection has to store
+// its outcome does not cost the printer its code.
+func TestAFailedCollectionOutlastsASlowApproval(t *testing.T) {
+	t.Parallel()
+
+	for name, failure := range map[string]error{"stored": nil, "not stored": errDiskGone} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store := &heldSave{memoryRegistrations: newMemoryRegistrations()}
+				registry := newRegistrar(ModeToken, 0)
+				require.NoError(t, registry.restore(t.Context(), "xbuddy", "printer", store))
+				code, _, err := registry.begin(t.Context(), Registration{Fingerprint: "FP-1"})
+				require.NoError(t, err)
+				_, err = registry.Approve(t.Context(), code, "user:ada")
+				require.NoError(t, err)
+
+				_, failCollection := store.hold()
+				collected, approved := make(chan error, 1), make(chan error, 1)
+
+				go func() {
+					_, completeErr := registry.complete(t.Context(), code)
+					collected <- completeErr
+				}()
+
+				synctest.Wait()
+
+				_, endApproval := store.hold()
+
+				go func() {
+					_, approveErr := registry.Approve(t.Context(), code, "user:grace")
+					approved <- approveErr
+				}()
+
+				synctest.Wait()
+
+				failCollection <- errDiskGone
+
+				time.Sleep(2 * completionRollbackTimeout)
+
+				endApproval <- failure
+
+				require.ErrorIs(t, <-approved, failure)
+				require.ErrorIs(t, <-collected, errDiskGone)
+				require.False(t, store.rows[code].Completed)
+
+				_, err = registry.complete(t.Context(), code)
+				require.NoError(t, err, "the printer lost its code to a slow approval")
+			})
+		})
+	}
 }
 
 // A printer removed while its new code is being approved is gone, whatever the
