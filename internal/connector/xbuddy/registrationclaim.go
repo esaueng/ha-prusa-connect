@@ -44,11 +44,18 @@ func (r *registrar) claimLocked(held *entry, meta Registration) (issued, []store
 // withdraw takes back a registration whose store write failed, so its code
 // never reached the printer. Left in the table, it would turn the printer away
 // for as long as that code lives. One somebody approved since is kept.
-func (r *registrar) withdraw(item *entry) {
-	r.mu.Lock()
+func (r *registrar) withdraw(ctx context.Context, item *entry) {
+	if item == nil {
+		return
+	}
+
+	// The printer may have hung up, and its entry has to go all the same.
+	if r.lockSettled(context.WithoutCancel(ctx), item.Fingerprint) != nil {
+		return
+	}
 	defer r.mu.Unlock()
 
-	if item == nil || item.Approved || item == r.deciding || r.byCode[item.Code] != item {
+	if item.Approved || r.byCode[item.Code] != item {
 		return
 	}
 
@@ -77,6 +84,7 @@ func (r *registrar) Approve(ctx context.Context, code, by string) (admission.Reg
 	defer r.mu.Unlock()
 
 	r.deciding = nil
+	close(r.settled)
 
 	if err != nil {
 		return admission.Registration{}, err
@@ -108,16 +116,7 @@ func (r *registrar) approvalOf(code, by string) (approval, error) {
 
 	made := approval{item: item, by: by, at: r.now()}
 
-	// Approving twice changes who approved and nothing a printer can see, so
-	// the printer may collect its token meanwhile.
-	if item.Approved {
-		r.applyLocked(made)
-		made.write = r.saveLocked(item)
-
-		return made, nil
-	}
-
-	r.deciding = item
+	r.deciding, r.settled = item, make(chan struct{})
 
 	stored := *item
 	made.applyTo(&stored, r.byFingerprint[item.Fingerprint])
@@ -160,6 +159,31 @@ func (r *registrar) applyLocked(made approval) {
 	}
 
 	r.allowLocked(item)
+}
+
+// lockSettled takes the table lock at a moment when no approval for this
+// printer is on its way to the store. What the caller then reads and writes is
+// about the outcome, and no write can come between the approval and the table.
+//
+// The caller must hold no turn in the printer's writes, because the approval
+// may be waiting for that turn. It unlocks unless an error came back.
+func (r *registrar) lockSettled(ctx context.Context, fingerprint string) error {
+	for {
+		r.mu.Lock()
+
+		if !r.decidingLocked(fingerprint) {
+			return nil
+		}
+
+		settled := r.settled
+		r.mu.Unlock()
+
+		select {
+		case <-settled:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // decidingLocked reports whether an approval for this printer is on its way to

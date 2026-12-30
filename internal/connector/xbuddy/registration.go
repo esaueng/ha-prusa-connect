@@ -247,9 +247,12 @@ type registrar struct {
 	// before mu and never while mu is held.
 	decisions sync.Mutex
 	// deciding is the registration whose approval is on its way to the store,
-	// and nil when there is none. The table changes only after the store has
-	// the approval, so until then nothing else may write about that printer.
+	// and nil when there is none. settled closes when that approval has ended.
+	// The table changes only after the store has the approval, so a request
+	// that writes about the same printer waits for settled first: see
+	// lockSettled.
 	deciding *entry
+	settled  chan struct{}
 	// unforgotten is the entries forgetDevice took out of this table whose
 	// removal from the store failed, by fingerprint. The next call for the same
 	// printer makes the write again. The map holds one entry per failed write,
@@ -379,7 +382,7 @@ func (r *registrar) restore(ctx context.Context, connector, kind string, store a
 // in and a machine the host never heard approved is a machine that gets its id
 // at its first handshake instead.
 func (r *registrar) begin(ctx context.Context, meta Registration) (code, dropped string, err error) {
-	made, writes, err := r.issue(meta)
+	made, writes, err := r.issue(ctx, meta)
 
 	// Made whatever the table answered. Room taken for a registration that was
 	// never issued has already been taken in memory, and every write holds a
@@ -390,7 +393,7 @@ func (r *registrar) begin(ctx context.Context, meta Registration) (code, dropped
 	case err != nil:
 		return "", "", err
 	case stored != nil:
-		r.withdraw(made.item)
+		r.withdraw(ctx, made.item)
 
 		return "", "", stored
 	}
@@ -450,8 +453,10 @@ type issued struct {
 // registration cannot draw it. Protected modes never answer a duplicate
 // fingerprint with the code or token it already has, because this request
 // carries no proof of possession of either.
-func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
-	r.mu.Lock()
+func (r *registrar) issue(ctx context.Context, meta Registration) (issued, []storeWrite, error) {
+	if err := r.lockSettled(ctx, meta.Fingerprint); err != nil {
+		return issued{}, nil, err
+	}
 	defer r.mu.Unlock()
 
 	// The exact spelling and never a prefix. A registration body carries the
@@ -460,11 +465,9 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 	// caller who knows sixteen characters the code and the token of the printer
 	// that owns them.
 	existing, known := r.byFingerprint[meta.Fingerprint]
-	deciding := r.decidingLocked(meta.Fingerprint)
-
-	if known && (deciding || !r.expiredLocked(existing)) {
+	if known && !r.expiredLocked(existing) {
 		if r.mode == ModeToken || r.mode == ModeBoth {
-			if !existing.Approved || deciding {
+			if !existing.Approved {
 				return issued{}, nil, ErrRefused
 			}
 
@@ -475,12 +478,8 @@ func (r *registrar) issue(meta Registration) (issued, []storeWrite, error) {
 		existing.PrinterType = meta.PrinterType
 		existing.Firmware = meta.Firmware
 
-		var writes []storeWrite
-		if !deciding {
-			writes = append(writes, r.saveLocked(existing))
-		}
-
-		return issued{code: existing.Code, approved: r.unannouncedLocked(existing)}, writes, nil
+		return issued{code: existing.Code, approved: r.unannouncedLocked(existing)},
+			[]storeWrite{r.saveLocked(existing)}, nil
 	}
 
 	if known {
