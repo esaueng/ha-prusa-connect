@@ -1,8 +1,8 @@
 <!--
   What sits beside a camera's picture in the Cameras tab: what the camera
   serves and where it is sent its pictures. A person who may change the camera
-  also sets how often the server keeps a picture of it, and the addresses a
-  generic or MJPEG camera is read from. A module's camera gets its own section
+  also sets how often the server keeps a picture of it and for how long, and the
+  addresses a generic or MJPEG camera is read from. A module's camera gets its own section
   below.
 -->
 <script lang="ts">
@@ -33,6 +33,7 @@
     TabsTrigger,
   } from '../../primitives';
   import { everyChoices, secondsOf } from './snapshot-every';
+  import { type KeepChoice, keepChoices } from './snapshot-keep';
 
   let {
     camera,
@@ -61,6 +62,7 @@
 
   const uid = $props.id();
   const everyId = `${uid}-every`;
+  const keepId = `${uid}-keep`;
 
   // A setting the server holds as anything but text fills nothing.
   const textOf = (value: unknown): string =>
@@ -74,6 +76,7 @@
 
     return secondsOf(held) === 0 ? '' : held;
   });
+  const heldKeep = $derived(textOf(declared?.config.snapshot_keep));
 
   const type = $derived(declared === undefined ? '' : cameraTypeOf(declared));
 
@@ -87,11 +90,12 @@
     snapshotUrl: heldSnapshotUrl,
     streamUrl: heldStreamUrl,
     every: heldEvery,
+    keep: heldKeep,
   });
 
   // A select reads an empty value as nothing chosen, and the server may hold
-  // any text, so an option's value is the interval behind a prefix.
-  const PREFIX = 'every:';
+  // any text, so an option's value is the held text behind a prefix.
+  const PREFIX = 'held:';
   const everyOptions = $derived(
     everyChoices(heldEvery).map(({ value, seconds }) => ({
       value: `${PREFIX}${value}`,
@@ -104,6 +108,22 @@
     })),
   );
 
+  const keepLabel = ({ value, days }: KeepChoice): string => {
+    if (days === undefined) {
+      return t('printerCameras.form.keepTime', { time: value });
+    }
+
+    return days === 0
+      ? t('printerCameras.form.keepAll')
+      : t('printerCameras.form.keepDays', { count: days });
+  };
+  const keepOptions = $derived(
+    keepChoices(heldKeep).map((row) => ({
+      value: `${PREFIX}${row.value}`,
+      label: keepLabel(row),
+    })),
+  );
+
   // A generic camera needs no address: with none it takes the pictures the
   // camera sends. An MJPEG camera reads at least one.
   const takesUrls = $derived(type === 'generic' || type === 'mjpeg');
@@ -112,6 +132,7 @@
   const changed = $derived(
     declared !== undefined &&
       (draft.every !== heldEvery ||
+        draft.keep !== heldKeep ||
         draft.snapshotUrl.trim() !== heldSnapshotUrl ||
         draft.streamUrl.trim() !== heldStreamUrl),
   );
@@ -131,6 +152,7 @@
       snapshotUrl: draft.snapshotUrl,
       streamUrl: draft.streamUrl,
       snapshotEvery: draft.every,
+      snapshotKeep: draft.keep,
     });
   };
 
@@ -214,6 +236,47 @@
   ]);
 </script>
 
+<!-- Not a `Field`: a select's name belongs on its trigger. -->
+{#snippet choice({
+  id,
+  label,
+  note,
+  value,
+  options,
+  set,
+}: {
+  id: string;
+  label: string;
+  note: string;
+  value: string;
+  options: { value: string; label: string }[];
+  set: (next: string) => void;
+})}
+  <div class="flex flex-col gap-2">
+    <Label for={id}>{label}</Label>
+    <Select
+      value={`${PREFIX}${value}`}
+      items={options}
+      disabled={busy}
+      onValueChange={(next: string) => {
+        set(next.slice(PREFIX.length));
+      }}
+    >
+      <SelectTrigger {id} aria-describedby={`${id}-note`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {#each options as option (option.value)}
+          <SelectItem value={option.value} label={option.label}>
+            {option.label}
+          </SelectItem>
+        {/each}
+      </SelectContent>
+    </Select>
+    <p id={`${id}-note`} class="text-sm text-muted-foreground">{note}</p>
+  </div>
+{/snippet}
+
 {#snippet info()}
   <KeyValueList {rows} />
 {/snippet}
@@ -258,32 +321,27 @@
             })}
           />
         {/if}
-        <!-- Not a `Field`: a select's name belongs on its trigger. -->
-        <div class="flex flex-col gap-2">
-          <Label for={everyId}>{t('printerCameras.form.every')}</Label>
-          <Select
-            value={`${PREFIX}${draft.every}`}
-            items={everyOptions}
-            disabled={busy}
-            onValueChange={(next: string) => {
-              draft = { ...draft, every: next.slice(PREFIX.length) };
-            }}
-          >
-            <SelectTrigger id={everyId} aria-describedby={`${everyId}-note`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {#each everyOptions as option (option.value)}
-                <SelectItem value={option.value} label={option.label}>
-                  {option.label}
-                </SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-          <p id={`${everyId}-note`} class="text-sm text-muted-foreground">
-            {t('printerCameras.form.everyNote')}
-          </p>
-        </div>
+        {@render choice({
+          id: everyId,
+          label: t('printerCameras.form.every'),
+          note: t('printerCameras.form.everyNote'),
+          value: draft.every,
+          options: everyOptions,
+          set: (next) => {
+            draft = { ...draft, every: next };
+          },
+        })}
+        <!-- Also while no picture is stored: the ones from before still go. -->
+        {@render choice({
+          id: keepId,
+          label: t('printerCameras.form.keep'),
+          note: t('printerCameras.form.keepNote'),
+          value: draft.keep,
+          options: keepOptions,
+          set: (next) => {
+            draft = { ...draft, keep: next };
+          },
+        })}
         <div>
           <Button
             type="submit"

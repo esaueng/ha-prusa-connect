@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,6 +47,12 @@ func HostKeys(kind ref.Kind) []extension.Option {
 			Type:    extension.OptionString,
 			Default: historyStorageDefault,
 			Summary: "The storage instance a kept image is written to.",
+		},
+		{
+			Key:     historyKeepKey,
+			Type:    extension.OptionDuration,
+			Default: historyKeepDefault.String(),
+			Summary: "How long a kept image stays before the server deletes it. 0 keeps every image.",
 		},
 	}
 }
@@ -146,12 +153,13 @@ func CameraPrinter(instance ref.Ref, config json.RawMessage) (string, error) {
 	return cameraSettingsOf(registry.Spec{Ref: instance, Config: config})
 }
 
-// The two host-owned keys a camera's snapshot history is written under. They
+// The host-owned keys a camera's snapshot history is written under. They
 // are the host's for the reason printerKey is: what is recorded and where it
 // lands are the deployment's decisions, not the driver's.
 const (
 	historyEveryKey   = "snapshot_every"
 	historyStorageKey = "snapshot_storage"
+	historyKeepKey    = "snapshot_keep"
 )
 
 // historyStorageDefault is the storage a recording is written to when the
@@ -159,11 +167,17 @@ const (
 // deployment's own disk, so the common case needs one key.
 const historyStorageDefault = "local"
 
+// historyKeepDefault is how long a stored image stays when the declaration does
+// not say. Without a limit a recording fills the disk, which is often the one
+// the server's database is on. An extension that uses the images takes its copy
+// when one is stored, so a week leaves it time to catch up after a stop.
+const historyKeepDefault = 7 * 24 * time.Hour
+
 // CameraHistory is the periodic capture one camera declares: how often a still
 // image is stored, and which storage instance it is stored in.
 //
-// The zero value is off, and off is the default. A recording fills a disk for
-// as long as the deployment runs, so an operator switches it on per camera.
+// The zero value is off, and off is the default. A recording writes to a disk
+// for as long as the deployment runs, so an operator switches it on per camera.
 type CameraHistory struct {
 	// Interval is the gap between two stored snapshots. Zero is off.
 	Interval time.Duration
@@ -195,51 +209,108 @@ func CameraHistoryOf(instance ref.Ref, config json.RawMessage) (CameraHistory, e
 		return CameraHistory{}, err
 	}
 
-	storage := historyStorageDefault
-
-	if value, declared := settings[historyStorageKey]; declared {
-		named, isString := value.(string)
-		if !isString {
-			return CameraHistory{}, fmt.Errorf("%w: %s: config.%s is a %T and a storage name is a string",
-				ErrAdapterConfig, spec.Ref, historyStorageKey, value)
-		}
-
-		if named != "" {
-			storage = named
-		}
+	storage, err := historyStorageOf(spec, settings)
+	if err != nil {
+		return CameraHistory{}, err
 	}
 
 	return CameraHistory{Interval: every, Storage: storage}, nil
 }
 
-// historyIntervalOf reads the cadence, and zero for a declaration that names
-// none. A number is refused: the only spelling this accepts is a Go duration,
-// the spelling every other cadence in the configuration takes.
-func historyIntervalOf(spec registry.Spec, settings map[string]any) (time.Duration, error) {
-	value, declared := settings[historyEveryKey]
-	if !declared {
-		return 0, nil
-	}
+// CameraKeep is how long the stored images of one camera stay, and the storage
+// they are in.
+type CameraKeep struct {
+	// For is the age at which an image is deleted. Zero keeps every image.
+	For time.Duration
+	// Storage is the instance name the images were written into.
+	Storage string
+}
 
-	written, isString := value.(string)
-	if !isString {
-		return 0, fmt.Errorf("%w: %s: config.%s is a %T and a cadence is a duration such as \"30s\"",
-			ErrAdapterConfig, spec.Ref, historyEveryKey, value)
-	}
+// CameraKeepOf reads how long a camera declaration keeps its stored images.
+//
+// It is apart from CameraHistoryOf because the images outlive the recording: a
+// camera whose recording was switched off still has some, and they age like any
+// others. A value that cannot be read is an error and never the default, so an
+// operator who mistyped a long time does not lose what it was meant to keep.
+func CameraKeepOf(instance ref.Ref, config json.RawMessage) (CameraKeep, error) {
+	spec := registry.Spec{Ref: instance, Config: config}
 
-	if written == "" {
-		return 0, nil
-	}
-
-	every, err := time.ParseDuration(written)
+	settings, err := openSettings(spec)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %s: config.%s: %w", ErrAdapterConfig, spec.Ref, historyEveryKey, err)
+		return CameraKeep{}, err
 	}
 
-	if every < 0 {
-		return 0, fmt.Errorf("%w: %s: config.%s is %s and a cadence cannot be negative",
-			ErrAdapterConfig, spec.Ref, historyEveryKey, written)
+	keep, written, err := historyDurationOf(spec, settings, historyKeepKey)
+	if err != nil {
+		return CameraKeep{}, err
 	}
 
-	return every, nil
+	if !written {
+		keep = historyKeepDefault
+	}
+
+	storage, err := historyStorageOf(spec, settings)
+	if err != nil {
+		return CameraKeep{}, err
+	}
+
+	return CameraKeep{For: keep, Storage: storage}, nil
+}
+
+// historyStorageOf reads the storage instance the images are written into.
+func historyStorageOf(spec registry.Spec, settings map[string]any) (string, error) {
+	value, declared := settings[historyStorageKey]
+	if !declared {
+		return historyStorageDefault, nil
+	}
+
+	named, isString := value.(string)
+	if !isString {
+		return "", fmt.Errorf("%w: %s: config.%s is a %T and a storage name is a string",
+			ErrAdapterConfig, spec.Ref, historyStorageKey, value)
+	}
+
+	return cmp.Or(named, historyStorageDefault), nil
+}
+
+// historyIntervalOf reads the cadence, and zero for a declaration that names
+// none.
+func historyIntervalOf(spec registry.Spec, settings map[string]any) (time.Duration, error) {
+	every, _, err := historyDurationOf(spec, settings, historyEveryKey)
+
+	return every, err
+}
+
+// historyDurationOf reads one duration of the history, and whether the
+// declaration wrote it. A number is refused: the only spelling this accepts is
+// a Go duration, the spelling every other one in the configuration takes.
+func historyDurationOf(
+	spec registry.Spec, settings map[string]any, key string,
+) (held time.Duration, written bool, err error) {
+	value, declared := settings[key]
+	if !declared {
+		return 0, false, nil
+	}
+
+	text, isString := value.(string)
+	if !isString {
+		return 0, false, fmt.Errorf("%w: %s: config.%s is a %T and takes a duration such as \"30s\"",
+			ErrAdapterConfig, spec.Ref, key, value)
+	}
+
+	if text == "" {
+		return 0, false, nil
+	}
+
+	held, err = time.ParseDuration(text)
+	if err != nil {
+		return 0, false, fmt.Errorf("%w: %s: config.%s: %w", ErrAdapterConfig, spec.Ref, key, err)
+	}
+
+	if held < 0 {
+		return 0, false, fmt.Errorf("%w: %s: config.%s is %s and cannot be negative",
+			ErrAdapterConfig, spec.Ref, key, text)
+	}
+
+	return held, true, nil
 }

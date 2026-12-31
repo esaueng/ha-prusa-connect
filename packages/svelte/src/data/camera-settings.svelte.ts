@@ -29,6 +29,12 @@ export interface CameraDraft {
    * keeps none, and a draft that does not name it changes nothing.
    */
   readonly snapshotEvery?: string | undefined;
+  /**
+   * How old a kept picture gets before the server deletes it, as a duration
+   * such as 24h, or 0 for never. Empty leaves it to the server, and a draft
+   * that does not name it changes nothing.
+   */
+  readonly snapshotKeep?: string | undefined;
 }
 
 /** Each act this store sends is a save or a removal. */
@@ -68,6 +74,7 @@ const configOf = (
 ): Record<string, unknown> => {
   const config: Record<string, unknown> = { [PRINTER_KEY]: draft.printer };
   if (draft.snapshotEvery) config.snapshot_every = draft.snapshotEvery;
+  if (draft.snapshotKeep) config.snapshot_keep = draft.snapshotKeep;
   if (!takesAddresses(type)) return config;
 
   const snapshot = draft.snapshotUrl?.trim();
@@ -204,8 +211,8 @@ export class CameraSettings {
   }
 
   // The settings a change keeps. An endpoint that is the draft's to set and
-  // that the draft clears is cleared rather than kept. So is the interval, for
-  // a draft that names one.
+  // that the draft clears is cleared rather than kept. So are the interval and
+  // the age of the pictures, for a draft that names them.
   #keptOf(
     camera: CameraDeclaration,
     draft: CameraDraft,
@@ -216,6 +223,7 @@ export class CameraSettings {
       delete kept.stream_url;
     }
     if (draft.snapshotEvery !== undefined) delete kept.snapshot_every;
+    if (draft.snapshotKeep !== undefined) delete kept.snapshot_keep;
 
     return kept;
   }
