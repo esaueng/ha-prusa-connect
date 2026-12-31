@@ -125,10 +125,12 @@
       </div>
     {:else}
       <!-- One line, cut rather than wrapped or grown: several registrations
-           would otherwise push the card's height around as each loads. -->
+           would otherwise push the card's height around as each loads. A
+           module with nothing to say about a printer draws nothing, and its
+           line takes no room. -->
       <div
         class={[
-          'h-lh overflow-hidden text-sm text-muted-foreground [&>*]:truncate',
+          'h-lh overflow-hidden text-sm text-muted-foreground empty:hidden [&>*]:truncate',
           props.class,
         ]}
         data-slot={props.name}

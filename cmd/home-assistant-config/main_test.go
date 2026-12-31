@@ -121,8 +121,9 @@ core:
 	require.NoError(t, err)
 	require.NoError(t, core.Validate())
 	require.Equal(t, map[string]string{
-		"github.com/prusa3d/buddy3d-camera": "/opt/modules/buddy3d-camera",
-		"github.com/prusa3d/server-slicing": "/opt/modules/server-slicing",
+		"github.com/esaueng/spaghetti-detection": "/opt/modules/spaghetti-detection",
+		"github.com/prusa3d/buddy3d-camera":      "/opt/modules/buddy3d-camera",
+		"github.com/prusa3d/server-slicing":      "/opt/modules/server-slicing",
 	}, core.ModulesLocal)
 	require.NotNil(t, core.Discovery.Enabled)
 	require.False(t, *core.Discovery.Enabled)
@@ -159,7 +160,7 @@ func TestUpgradeAddsTheModulesToAConfigurationWithoutThem(t *testing.T) {
 		require.NoError(t, addLocalModules(path, appDefaults))
 		core, err := config.Load(path)
 		require.NoError(t, err, content)
-		require.Len(t, core.ModulesLocal, 2, content)
+		require.Len(t, core.ModulesLocal, 3, content)
 	}
 }
 

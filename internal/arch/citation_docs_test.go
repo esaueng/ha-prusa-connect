@@ -292,6 +292,7 @@ var pagesCitingNothing = []string{
 	"reference/extensions/index.md",
 	"reference/extensions/materials.md",
 	"reference/extensions/server-slicing.md",
+	"reference/extensions/spaghetti-detection.md",
 	"reference/extensions/threemf.md",
 	"reference/module-slots.md",
 	"resource-kinds.md",

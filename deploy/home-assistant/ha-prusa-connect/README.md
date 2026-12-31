@@ -117,6 +117,27 @@ The PrusaSlicer is the package of the Debian release the app is built on. The
 **⋯ > Slicers** page there can install another version beside it. GitHub
 publishes no Linux build after 2.8.1.
 
+## Get a warning when a print fails
+
+The app includes the Spaghetti detection extension. It looks at the stored
+camera pictures of a running print and warns when they look like a failed
+print. The pictures stay on this machine.
+
+1. Open **Settings > Extensions**, install **Spaghetti detection** and approve
+   it.
+2. In its settings, press **Download**. The model is about 50 MB. It is the
+   work of PrintGuard's author and has a license of its own, which the page
+   names.
+3. In the printer's **Cameras** tab, set **Keep a picture** to
+   **Every 30 sec**.
+4. Open the printer's **Spaghetti** tab to see the scores. To let the
+   extension pause this printer, turn on **Pause the print**. It is off until
+   you do.
+
+A warning can be wrong, and a failed print can be missed. Remove any other
+extension that pauses on a failed print, so that two of them do not act on one
+printer.
+
 ## Extensions the app carries
 
 Each extension the app carries is offered from `core.modules_local` in

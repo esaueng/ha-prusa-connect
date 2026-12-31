@@ -5,8 +5,9 @@
 ARG GO_VERSION=1.26.12
 
 # The component library and the client SDK, built once for the stages below:
-# the core's own application and the buddy3d-camera and server-slicing
-# extensions read them from this checkout rather than from a registry. Every
+# the core's own application and the buddy3d-camera, server-slicing and
+# spaghetti-detection extensions read them from this checkout rather than from a
+# registry. Every
 # export in the library's package.json, the `svelte` condition included, names
 # a file under `dist/`, so
 # until its build has run an import-map plugin resolves nothing and `vite
@@ -195,6 +196,21 @@ RUN BINARY="/tmp/server-slicing_${TARGETOS}_${TARGETARCH}" && \
     go -C extensions/server-slicing build -mod=readonly -o "$BINARY" . && \
     sh extensions/scripts/pack-release.sh extensions/server-slicing/ui/dist "$BINARY" /opt/modules/server-slicing
 
+# The spaghetti-detection extension, from this checkout. The release carries no
+# model: an administrator downloads it from its author on the settings page.
+FROM packages-builder AS spaghetti-detection-ui
+COPY extensions/spaghetti-detection ./extensions/spaghetti-detection
+RUN cd extensions/spaghetti-detection/client && pnpm install --frozen-lockfile && pnpm run build && \
+    cd ../ui && pnpm install --frozen-lockfile && pnpm run build && test -f dist/ui/index.js
+
+FROM builder AS spaghetti-detection-release
+ARG TARGETOS TARGETARCH
+COPY --from=spaghetti-detection-ui /app/extensions/spaghetti-detection/ui/dist ./extensions/spaghetti-detection/ui/dist
+RUN BINARY="/tmp/spaghetti-detection_${TARGETOS}_${TARGETARCH}" && \
+    GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
+    go -C extensions/spaghetti-detection build -mod=readonly -o "$BINARY" . && \
+    sh extensions/scripts/pack-release.sh extensions/spaghetti-detection/ui/dist "$BINARY" /opt/modules/spaghetti-detection
+
 FROM builder AS home-assistant-config
 ARG TARGETOS TARGETARCH
 RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 \
@@ -206,6 +222,7 @@ COPY --from=home-assistant-config /ha-prusa-connect-config /ha-prusa-connect-con
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=buddy3d-camera-release /opt/modules/buddy3d-camera /opt/modules/buddy3d-camera
 COPY --from=server-slicing-release /opt/modules/server-slicing /opt/modules/server-slicing
+COPY --from=spaghetti-detection-release /opt/modules/spaghetti-detection /opt/modules/spaghetti-detection
 
 FROM builder AS extension-packager
 ARG TARGETOS TARGETARCH TARGETVARIANT

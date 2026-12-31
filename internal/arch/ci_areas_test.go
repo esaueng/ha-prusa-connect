@@ -190,6 +190,14 @@ func TestTheAreaScriptSortsEachPath(t *testing.T) {
 		"a test of an extension the image compiles": {
 			"M\textensions/server-slicing/main_test.go\n", []string{"extension:server-slicing"},
 		},
+		"the failed print detection the image compiles": {
+			"M\textensions/spaghetti-detection/internal/watch/watch.go\n",
+			[]string{"image", "extension:spaghetti-detection"},
+		},
+		"a test of the failed print detection": {
+			"M\textensions/spaghetti-detection/internal/watch/watch_test.go\n",
+			[]string{"extension:spaghetti-detection"},
+		},
 		"an extension the web app shows": {
 			"M\textensions/fleet-stats/ui/src/x.svelte\n", []string{"web", "extension:fleet-stats"},
 		},

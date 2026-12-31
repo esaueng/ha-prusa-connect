@@ -1,0 +1,106 @@
+# The one manifest for both halves of this module: the Go process in main.go
+# and the browser bundle under ui/.
+#
+# This file names no namespace. The host derives the namespace from the module
+# path the operator installed, so a module cannot take the address of another
+# module.
+
+name: spaghetti-detection
+# The two keys an extensions page prints on the card, beside the version.
+title: Spaghetti detection
+summary: Looks at the stored camera pictures of a running print and warns when it looks like it failed.
+codeowner: esaueng
+# The kind the one instance is declared under. It offers the service runtime,
+# which a module with a process half needs.
+kind: sink
+version: 0.1.0
+license: OCL v1.1 + Micro v1 + NoSaaS v1 + SWAtt v1
+# The major version of the protocol between this process and the host.
+contract_major: 1
+# Where the fragment describing the routes is, inside this repository.
+openapi: openapi.json
+
+# What this module cannot run without: the wire methods it calls. bus.subscribe
+# tells it that a camera stored a picture, and storage.read gives the picture.
+require:
+  core: ">=0.0.1-alpha.7"
+  core-device.get: "*"
+  core-device.jobs: "*"
+  core-device.command: "*"
+  core-bus.subscribe: "*"
+  core-storage.read: "*"
+  core-access.check: "*"
+
+# What the module does as itself. It follows the printers and cameras, and
+# reads the pictures the cameras store.
+#
+# An approved install does not give it operate. A person grants that on one
+# printer, with the switch on its Spaghetti tab, and the module asks for it
+# each time before it pauses that printer (ADR-20261119-fet).
+permissions:
+  - observe
+  - read_storage
+  - operate
+# Asked about a person before they may download or delete the model. The module
+# itself configures nothing.
+checks:
+  - configure_resource
+
+# A folder for the model, the alerts and the pictures behind them, and the
+# memory the host reserves for the process.
+#
+# 384 MiB is the model at work on a large picture. Measured on macOS with a
+# full HD picture the process peaks at 211 MiB, and a 4K picture takes about
+# 60 MiB more. The model leaves the memory ten minutes after the last picture.
+needs:
+  data: true
+  memory_mib: 384
+
+# What the rest of the server is told on the event stream: a print that looks
+# like it failed. An event sink, such as MQTT or a webhook, can pass it on. The
+# host writes the namespace in front of the type.
+events:
+  alert: alert
+
+# The settings this module reads, with the default of each.
+#
+# README.md has the same table. manifest_test.go fails when the two differ.
+options:
+  - key: threads
+    type: int
+    default: "0"
+    summary: The threads one look at a picture may use. 0 takes half the processor, and at most 4.
+
+# Every connection the process makes outside Prusa Connect. The operator
+# reads them at install, and the marketplace checks them against the code.
+egress:
+  - host: raw.githubusercontent.com
+    why: Downloads the PrintGuard model once, when an administrator asks for it.
+    sends: Only the requests for the three files.
+
+platforms:
+  - linux_amd64
+  - linux_arm64
+  - darwin_amd64
+  - darwin_arm64
+  - windows_amd64
+
+ui:
+  # The built bundle, relative to the bundle root.
+  entry: ui/index.js
+  # The range of @prusa/connect-ui this bundle was built against.
+  library: ">=0.0.1 <1.0.0"
+  contributes:
+    # The Spaghetti tab of the printer page: the switches, the scores of the
+    # running print and the last alerts.
+    device_tab:
+      - id: spaghetti
+        title: Spaghetti
+    # One line on the card of a printer while an alert stands.
+    device_card:
+      - id: alert
+        title: Spaghetti alert
+    # The model: its download, its license and who made it.
+    settings:
+      - id: detector
+        title: Spaghetti detection
