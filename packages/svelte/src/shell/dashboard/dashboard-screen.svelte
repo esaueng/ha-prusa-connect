@@ -110,6 +110,9 @@
     if (pick === undefined) {
       dashboards.close();
       fromFleet = true;
+      // The dashboard written from the fleet draws a camera only where a
+      // printer has one, so no card on it would read the list.
+      cameras.load();
 
       return;
     }

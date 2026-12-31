@@ -9,16 +9,19 @@ import {
   onTestFinished,
 } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { SvelteMap } from 'svelte/reactivity';
 import { render } from 'vitest-browser-svelte';
 
 import type { LeaveCheck } from '../../router';
 import { expectNoViolations } from '../../test/axe';
 import { fakeDevice } from '../../test/fakes';
+import { CameraFrames, type CameraStore } from './cameras.svelte';
 import DashboardScreen from './dashboard-screen.svelte';
 import {
   dashboardContextOver,
   fakeCore,
   type Grant,
+  heldCameras,
   storedDashboard,
 } from './fixtures';
 
@@ -60,6 +63,7 @@ const open = async ({
   kiosk = false,
   edit = false,
   printers = PRINTERS,
+  cameras,
 }: {
   dashboards?: Parameters<typeof fakeCore>[0];
   grants?: readonly Grant[];
@@ -68,12 +72,17 @@ const open = async ({
   kiosk?: boolean;
   edit?: boolean;
   printers?: Parameters<typeof dashboardContextOver>[1];
+  cameras?: CameraStore;
 } = {}) => {
   const { core, client } = fakeCore(dashboards, {
     defaultId,
     ...(grants === undefined ? {} : { grants }),
   });
-  const { context, moves } = dashboardContextOver(client, printers);
+  const { context: made, moves } = dashboardContextOver(client, printers);
+  const context =
+    cameras === undefined
+      ? made
+      : { ...made, cameras: new CameraFrames(cameras) };
   const screen = await render(DashboardScreen, {
     props: { context, id, kiosk, edit },
   });
@@ -158,6 +167,41 @@ describe('the dashboard screen', () => {
     expect(moves.opened).toEqual([]);
     expect(core.held.get(1)?.cards.map((card) => card.type)).toEqual(
       expect.arrayContaining(['core/summary', 'core/clock']),
+    );
+  });
+
+  // No card of that dashboard reads the cameras until one is on it, so the
+  // screen reads them.
+  it('puts the cameras under the dashboard of the fleet once they are read', async () => {
+    const store = heldCameras(PRINTERS);
+    const read = new SvelteMap<'read', true>();
+    await open({
+      dashboards: [],
+      cameras: {
+        ...store,
+        get items() {
+          return read.has('read') ? store.items : [];
+        },
+        get loaded() {
+          return read.has('read');
+        },
+        load: () => {
+          read.set('read', true);
+
+          return Promise.resolve();
+        },
+      },
+    });
+
+    await expect
+      .poll(
+        () => document.querySelectorAll('[data-part="camera-wall"] li').length,
+      )
+      .toBe(PRINTERS.length);
+    const wall = document.querySelector('[data-part="camera-wall"]')!;
+    const printers = document.querySelector('[data-part="printer-cards"]')!;
+    expect(wall.getBoundingClientRect().top).toBeGreaterThan(
+      printers.getBoundingClientRect().bottom,
     );
   });
 

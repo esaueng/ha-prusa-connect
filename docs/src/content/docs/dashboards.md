@@ -28,7 +28,8 @@ The home page shows the first of these that exists:
 2. the first dashboard you may see, by name
 3. a dashboard named **Overview** that the server writes from your printers:
    one printer large with its camera, or the whole fleet when you have more
-   than one printer
+   than one printer. The cameras of the fleet stand under the other cards,
+   with a new picture from each camera every 15 seconds
 
 The written dashboard is not stored. It is stored the first time somebody
 presses **Edit** on it.

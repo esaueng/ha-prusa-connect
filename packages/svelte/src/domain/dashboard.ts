@@ -4,7 +4,7 @@
 // The rules are the core's (ADR-20261008-sww rules 1 to 6). The page checks them
 // before anything is sent, so a person learns about a name that is too long
 // in the dialog and not as a refusal at Save. The core checks them again.
-import { clampTile, freeCell } from './dashboard-layout';
+import { clampTile, freeCell, rowsOf } from './dashboard-layout';
 
 /** Who sees a dashboard (ADR-20261008-sww rule 8). */
 export const DASHBOARD_VISIBILITIES = [
@@ -266,10 +266,17 @@ export const draftFromTemplate = (
   }),
 });
 
+/** How many pictures a camera wall as wide as the page draws side by side. */
+const WALL_ACROSS = 4;
+
+/** The height of a camera wall in cells: one row of pictures, or two. */
+const wallHeight = (cameras: number): number => (cameras > WALL_ACROSS ? 8 : 5);
+
 /**
  * The dashboard the home page draws when the person sees none: a page of the
- * one printer, or a farm of many (ADR-20261008-sww rule 12). It is drawn and never
- * stored until a person saves it.
+ * one printer, or a farm of many (ADR-20261008-sww rule 12). The cameras of a
+ * farm stand under it, when a printer has one. It is drawn and never stored
+ * until a person saves it.
  */
 export const dashboardForFleet = (
   printers: readonly string[],
@@ -281,5 +288,22 @@ export const dashboardForFleet = (
     return draftFromTemplate('printer', name, only, cameraOf(only));
   }
 
-  return draftFromTemplate('farm', name, undefined, undefined);
+  const farm = draftFromTemplate('farm', name, undefined, undefined);
+  const watched = printers.filter(
+    (printer) => cameraOf(printer) !== undefined,
+  ).length;
+  if (watched === 0) return farm;
+
+  const wall: DashboardCard = {
+    id: `t${String(farm.cards.length + 1)}`,
+    type: 'core/cameras',
+    x: 0,
+    y: rowsOf(farm.cards),
+    w: farm.columns,
+    h: wallHeight(watched),
+    title: '',
+    config: {},
+  };
+
+  return { ...farm, cards: [...farm.cards, wall] };
 };
