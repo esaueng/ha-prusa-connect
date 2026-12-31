@@ -75,12 +75,19 @@
     return secondsOf(held) === 0 ? '' : held;
   });
 
-  // What is typed, until the server holds another value. Each reads the held
-  // text and not the declaration: a refused save reads the camera again, and
-  // what was typed must outlast that, all of it together.
-  let snapshotUrl = $derived(heldSnapshotUrl);
-  let streamUrl = $derived(heldStreamUrl);
-  let every = $derived(heldEvery);
+  const type = $derived(declared === undefined ? '' : cameraTypeOf(declared));
+
+  // What is typed, as one draft: a save sends all of it or none. It reads the
+  // held texts and not the declaration, so it outlasts the read that follows a
+  // refused save. When somebody else changed one of them, or put a camera of
+  // another type under the name, all of it starts over from what the server
+  // holds.
+  let draft = $derived({
+    type,
+    snapshotUrl: heldSnapshotUrl,
+    streamUrl: heldStreamUrl,
+    every: heldEvery,
+  });
 
   // A select reads an empty value as nothing chosen, and the server may hold
   // any text, so an option's value is the interval behind a prefix.
@@ -97,7 +104,6 @@
     })),
   );
 
-  const type = $derived(declared === undefined ? '' : cameraTypeOf(declared));
   // A generic camera needs no address: with none it takes the pictures the
   // camera sends. An MJPEG camera reads at least one.
   const takesUrls = $derived(type === 'generic' || type === 'mjpeg');
@@ -105,12 +111,14 @@
 
   const changed = $derived(
     declared !== undefined &&
-      (every !== heldEvery ||
-        snapshotUrl.trim() !== heldSnapshotUrl ||
-        streamUrl.trim() !== heldStreamUrl),
+      (draft.every !== heldEvery ||
+        draft.snapshotUrl.trim() !== heldSnapshotUrl ||
+        draft.streamUrl.trim() !== heldStreamUrl),
   );
   const missingUrl = $derived(
-    needsUrl && snapshotUrl.trim() === '' && streamUrl.trim() === '',
+    needsUrl &&
+      draft.snapshotUrl.trim() === '' &&
+      draft.streamUrl.trim() === '',
   );
 
   const submit = (event: SubmitEvent): void => {
@@ -120,9 +128,9 @@
       name: declared.name,
       type: declared.type,
       printer: printerOf(declared) ?? deviceId,
-      snapshotUrl,
-      streamUrl,
-      snapshotEvery: every,
+      snapshotUrl: draft.snapshotUrl,
+      streamUrl: draft.streamUrl,
+      snapshotEvery: draft.every,
     });
   };
 
@@ -235,8 +243,8 @@
               ? t('printerCameras.form.missingUrl')
               : ''}
             control={Input}
-            controlProps={urlProps(snapshotUrl, (next) => {
-              snapshotUrl = next;
+            controlProps={urlProps(draft.snapshotUrl, (next) => {
+              draft = { ...draft, snapshotUrl: next };
             })}
           />
           <Field
@@ -245,8 +253,8 @@
               ? {}
               : { description: t('printerCameras.form.streamUrlNote') }}
             control={Input}
-            controlProps={urlProps(streamUrl, (next) => {
-              streamUrl = next;
+            controlProps={urlProps(draft.streamUrl, (next) => {
+              draft = { ...draft, streamUrl: next };
             })}
           />
         {/if}
@@ -254,11 +262,11 @@
         <div class="flex flex-col gap-2">
           <Label for={everyId}>{t('printerCameras.form.every')}</Label>
           <Select
-            value={`${PREFIX}${every}`}
+            value={`${PREFIX}${draft.every}`}
             items={everyOptions}
             disabled={busy}
             onValueChange={(next: string) => {
-              every = next.slice(PREFIX.length);
+              draft = { ...draft, every: next.slice(PREFIX.length) };
             }}
           >
             <SelectTrigger id={everyId} aria-describedby={`${everyId}-note`}>

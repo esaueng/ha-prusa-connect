@@ -517,6 +517,41 @@ describe('PrinterCamerasPanel', () => {
     ).toEqual([['http://cam/new.jpg', '30s']]);
   });
 
+  // Another person's change came first. Half of the draft over it would save
+  // something nobody chose.
+  it.each([
+    [
+      'another person changed the interval',
+      declaration('bed-cam', 'core/generic', { snapshot_every: '1m' }),
+      'Every 1 min',
+    ],
+    [
+      'the name now holds a camera of another type',
+      declaration('bed-cam', 'core/mjpeg', { snapshot_every: '10s' }),
+      'Every 10 sec',
+    ],
+  ])('starts the whole draft over when %s', async (_name, next, shown) => {
+    const { rerender } = await draw(
+      fakeSettings([
+        declaration('bed-cam', 'core/generic', { snapshot_every: '10s' }),
+      ]),
+    );
+    const address = page.getByLabelText('Snapshot address');
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await userEvent.fill(address, 'http://cam/new.jpg');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await expect.element(every).toHaveTextContent('Every 30 sec');
+
+    await rerender({ settings: fakeSettings([next]) });
+
+    await expect.element(every).toHaveTextContent(shown);
+    await expect.element(address).toHaveValue('');
+    await expect
+      .element(page.getByRole('button', { name: 'Save' }))
+      .toBeDisabled();
+  });
+
   it('shows an interval set elsewhere, and turns it off', async () => {
     const settings = fakeSettings([
       declaration('bed-cam', 'push', { snapshot_every: '1m30s' }),

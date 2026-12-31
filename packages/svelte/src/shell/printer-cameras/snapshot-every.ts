@@ -28,20 +28,28 @@ const SECONDS: Readonly<Record<string, number>> = {
 // One figure and its unit. Go takes a figure without the digits on one side of
 // its point.
 const PART = /(\d+\.?\d*|\.\d+)(h|ms|m|s|us|\u00b5s|\u03bcs|ns)/g;
-const WHOLE = new RegExp(`^\\+?(?:${PART.source})+$`);
+const WHOLE = new RegExp(`^(?:${PART.source})+$`);
 
-/** The seconds an interval lasts, or undefined for text that is none. */
+// Go counts whole nanoseconds, so anything shorter lasts no time.
+const SHORTEST = 1e-9;
+
+/**
+ * The seconds an interval lasts, or undefined for text that is none. The
+ * server refuses one below zero, so that is none either.
+ */
 export const secondsOf = (every: string): number | undefined => {
+  const unsigned = every.replace(/^[+-]/, '');
   // Zero is the one duration Go takes without a unit.
-  if (/^\+?0$/.test(every)) return 0;
-  if (!WHOLE.test(every)) return undefined;
+  if (unsigned === '0') return 0;
+  if (!WHOLE.test(unsigned)) return undefined;
 
   let seconds = 0;
-  for (const [, figure, unit] of every.matchAll(PART)) {
+  for (const [, figure, unit] of unsigned.matchAll(PART)) {
     seconds += Number(figure) * (SECONDS[unit ?? ''] ?? 0);
   }
+  if (seconds < SHORTEST) return 0;
 
-  return seconds;
+  return every.startsWith('-') ? undefined : seconds;
 };
 
 /** One choice of the field. */

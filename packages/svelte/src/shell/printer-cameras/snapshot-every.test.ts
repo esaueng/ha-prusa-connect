@@ -15,6 +15,10 @@ describe('secondsOf', () => {
     ['0', 0],
     ['0s', 0],
     ['0ns', 0],
+    ['.5ns', 0],
+    ['1ns', 1e-9],
+    ['-0', 0],
+    ['-0s', 0],
     ['0\u00b5s', 0],
   ])('reads %s as %d seconds', (every, seconds) => {
     expect(secondsOf(every)).toBe(seconds);
