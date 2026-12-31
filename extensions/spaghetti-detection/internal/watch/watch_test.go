@@ -32,9 +32,10 @@ type host struct {
 	mayPause bool
 	// started is when the print began. asked runs while the server is asked
 	// whether the printer may be paused, and noJobs is what it then answers
-	// about the prints.
+	// about the prints. sent runs while the pause is on its way.
 	started time.Time
 	asked   func()
+	sent    func()
 	noJobs  error
 	picture []byte
 	windows chan busapi.Window
@@ -98,6 +99,10 @@ func (h *host) Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, erro
 }
 
 func (h *host) Command(_ context.Context, p deviceapi.CommandParams) (deviceapi.Result, error) {
+	if h.sent != nil {
+		h.sent()
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -405,6 +410,99 @@ func TestAPauseThatIsNoLongerRightIsNotSent(t *testing.T) {
 
 		if a := w.deps.Store.Alerts("printer"); len(a) != 1 || a[0].Pause != c.pause || len(h.commands) != 0 {
 			t.Errorf("%s: the printer got %v, and the alerts are %+v", name, h.commands, a)
+		}
+	}
+}
+
+// A printer that takes long to pause holds up nobody at another printer. The
+// person at the same printer hears what became of the pause.
+func TestASlowPauseHoldsUpItsOwnPrinterOnly(t *testing.T) {
+	t.Parallel()
+
+	h := newHost(t)
+	h.scores, h.mayPause = []float64{0.9}, true
+	w := newWatcher(t, h)
+
+	if err := w.deps.Store.Raise(store.Alert{ID: "other-alert", Printer: "other", Job: "job-9"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	same := make(chan store.Alert, 1)
+	h.sent = func() {
+		other := make(chan error, 1)
+
+		go func() {
+			_, err := w.Dismiss("other", "other-alert")
+			other <- err
+		}()
+
+		select {
+		case err := <-other:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("the alert of another printer waits for this pause")
+		}
+
+		id := w.deps.Store.Alerts("printer")[0].ID
+
+		go func() {
+			a, err := w.Dismiss("printer", id)
+			if err != nil {
+				t.Error(err)
+			}
+
+			same <- a
+		}()
+	}
+
+	for range 3 {
+		taken(t, w, h)
+	}
+
+	if a := <-same; a.Pause != store.Paused || a.End != store.Dismissed {
+		t.Fatalf("the person was told %+v", a)
+	}
+}
+
+// A person may end the alert at any moment of a look, and the quiet holds.
+func TestAnAnswerDuringALookIsHeard(t *testing.T) {
+	t.Parallel()
+
+	for range 200 {
+		h := newHost(t)
+		h.scores = []float64{0.9}
+		w := newWatcher(t, h)
+
+		for range 3 {
+			taken(t, w, h)
+		}
+
+		id := w.deps.Store.Alerts("printer")[0].ID
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			if _, err := w.Dismiss("printer", id); err != nil {
+				t.Error(err)
+			}
+		}()
+
+		// One look after the other until the answer is kept. Without the
+		// scoring around them, one of them sometimes meets it halfway.
+		for looking := true; looking; {
+			select {
+			case <-done:
+				looking = false
+			default:
+			}
+
+			s := snapshot{Camera: "cam", Printer: "printer", Taken: h.clock()}
+			if _, alarming := w.add(s, 0.9, nil, badNormal); alarming {
+				t.Fatal("a print a person called fine calls for an alert at once")
+			}
 		}
 	}
 }

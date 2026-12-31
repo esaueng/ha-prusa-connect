@@ -160,12 +160,11 @@ type snapshot struct {
 type Watcher struct {
 	deps Deps
 
-	// acting is held from the last look at an alert until its pause is sent
-	// and noted, and while a person ends one. So a person who ended an alert
-	// never sees the print pause after that.
-	acting sync.Mutex
-
-	mu       sync.Mutex
+	mu sync.Mutex
+	// acting has one lock for each printer. It is held from the last look at
+	// an alert until its pause is sent and noted, and while a person ends one.
+	// So a person who ended an alert never sees the print pause after that.
+	acting   map[string]*sync.Mutex
 	printers map[string]*View
 	// waiting are the pictures not looked at yet, the newest of each camera.
 	waiting []snapshot
@@ -174,7 +173,9 @@ type Watcher struct {
 
 // New returns a watcher that has seen nothing yet.
 func New(deps Deps) *Watcher {
-	return &Watcher{deps: deps, printers: map[string]*View{}, wake: make(chan struct{}, 1)}
+	return &Watcher{
+		deps: deps, acting: map[string]*sync.Mutex{}, printers: map[string]*View{}, wake: make(chan struct{}, 1),
+	}
 }
 
 // View is what is known about a printer now.
@@ -213,8 +214,7 @@ func (w *Watcher) Dismiss(id, alert string) (store.Alert, error) {
 		return store.Alert{}, store.ErrNotFound
 	}
 
-	w.acting.Lock()
-	defer w.acting.Unlock()
+	defer w.act(id)()
 
 	return w.end(alert, store.Dismissed)
 }
@@ -235,17 +235,40 @@ func (w *Watcher) end(alert string, why store.End) (store.Alert, error) {
 	return a, nil
 }
 
-// answered is when a person last ended an alert of this print, and the zero
-// time when nobody did. The alerts are on the disk, so a restart changes
-// nothing about it.
-func (w *Watcher) answered(id, job string) time.Time {
-	for _, a := range w.deps.Store.Alerts(id) {
-		if a.Job == job && (a.End == store.Dismissed || a.End == store.Resumed) {
-			return a.Ended
+// act takes the lock of one printer and answers what gives it back. A printer
+// that is slow to pause keeps nobody from another one.
+func (w *Watcher) act(id string) (release func()) {
+	w.mu.Lock()
+
+	lock, ok := w.acting[id]
+	if !ok {
+		lock = &sync.Mutex{}
+		w.acting[id] = lock
+	}
+
+	w.mu.Unlock()
+	lock.Lock()
+
+	return lock.Unlock
+}
+
+// said is what the kept alerts of a printer say about a print: whether one
+// stands, and when a person last ended one of this print. The time is zero
+// when nobody did. The alerts are on the disk, so a restart changes nothing.
+//
+// It takes the alerts as they were at one moment. A person who ends an alert
+// between two readings would leave none that stands and no time of an answer.
+func said(alerts []store.Alert, job string) (standing bool, answered time.Time) {
+	for _, a := range alerts {
+		switch {
+		case a.End == store.Stands:
+			standing = true
+		case a.Job == job && a.End != store.PrintEnded && a.Ended.After(answered):
+			answered = a.Ended
 		}
 	}
 
-	return time.Time{}
+	return standing, answered
 }
 
 // printer is the entry of a printer. The caller holds the lock.
@@ -622,7 +645,7 @@ func (w *Watcher) add(s snapshot, score float64, shown []byte, bad float64) (beh
 		p.Readings = slices.Delete(p.Readings, 0, over)
 	}
 
-	answered := w.answered(s.Printer, p.Job)
+	standing, answered := said(w.deps.Store.Alerts(s.Printer), p.Job)
 	scores := []float64{}
 	held := 0
 
@@ -646,8 +669,6 @@ func (w *Watcher) add(s snapshot, score float64, shown []byte, bad float64) (beh
 
 	slices.Reverse(behind)
 	slices.Reverse(scores)
-
-	standing := slices.ContainsFunc(w.deps.Store.Standing(), func(a store.Alert) bool { return a.Printer == s.Printer })
 
 	return behind, suspicious(scores, bad) && !standing && !now.Before(answered.Add(quiet))
 }
@@ -741,8 +762,7 @@ func (w *Watcher) pause(ctx context.Context, alert store.Alert) store.Pause {
 		return store.NotAsked
 	}
 
-	w.acting.Lock()
-	defer w.acting.Unlock()
+	defer w.act(alert.Printer)()
 
 	if !slices.ContainsFunc(w.deps.Store.Standing(), func(a store.Alert) bool { return a.ID == alert.ID }) {
 		return store.NotAsked
