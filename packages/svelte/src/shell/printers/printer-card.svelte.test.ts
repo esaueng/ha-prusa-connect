@@ -124,6 +124,53 @@ describe('PrinterCard', () => {
     expect(container.textContent).not.toContain('Chamber');
   });
 
+  // The owner's rule for the fleet: the readings of every card stand at one
+  // height, whatever the card shows above them.
+  it.each([320, 480])(
+    'starts the readings at one height on every card of %ipx',
+    async (width) => {
+      const without = (away: string) => (field: string) => field !== away;
+      const idle = {
+        jobName: undefined,
+        progress: null,
+        state: 'IDLE',
+      } as const;
+      const cards = [
+        { row: row(), shows: everything },
+        { row: row(), shows: everything, actions: taking() },
+        { row: row({ removable: false }), shows: everything },
+        { row: row({ ...idle, name: 'MK4S' }), shows: without('state') },
+        {
+          row: row({ ...idle, name: 'MK4S', removable: false }),
+          shows: without('state'),
+        },
+        {
+          row: row({ ...idle, name: 'Farm', removable: false }),
+          shows: without('state'),
+        },
+        {
+          row: row({ ...idle, retired: { reason: 'retired', at: '' } }),
+          shows: everything,
+        },
+      ] as const;
+      const tops: number[] = [];
+      for (const props of cards) {
+        const { container, unmount } = await render(PrinterCard, { props });
+        container.style.inlineSize = `${String(width)}px`;
+        const card = container.querySelector('[data-slot="printer-card"]')!;
+        tops.push(
+          Math.round(
+            card.querySelector('dl')!.getBoundingClientRect().top -
+              card.getBoundingClientRect().top,
+          ),
+        );
+        await unmount();
+      }
+
+      expect([...new Set(tops)], tops.join(', ')).toHaveLength(1);
+    },
+  );
+
   it('drops a field the reader put away', async () => {
     const { container } = await render(PrinterCard, {
       props: { row: row(), shows: (field) => field !== 'job' },

@@ -81,7 +81,12 @@
   class="flex flex-wrap items-center justify-between gap-3"
 >
   <div
-    class="flex min-w-0 flex-1 basis-80 items-center gap-2 @max-xl/app-shell:basis-0"
+    class={[
+      'flex min-w-0 flex-1 basis-80 items-center gap-2',
+      // The acts go under a name that would be cut short beside them. A badge
+      // needs that line for itself and the name.
+      visibility === 'everyone' && '@max-xl/app-shell:basis-40',
+    ]}
   >
     <DashboardSwitcher {id} {name} {onNew} />
     {#if visibility !== 'everyone'}

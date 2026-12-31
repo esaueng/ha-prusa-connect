@@ -159,11 +159,13 @@
       {/if}
 
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div class="flex items-baseline justify-between gap-2">
+        <!-- One height whether or not the card shows a model, a state or a
+             menu here, so the readings below start level on every card. -->
+        <div class="flex h-7 items-center justify-between gap-2">
           <p class="min-w-0 truncate text-xs text-muted-foreground">
             {row.model === row.name ? '' : row.model}
           </p>
-          <span class="flex shrink-0 items-center gap-1 self-center">
+          <span class="flex shrink-0 items-center gap-1">
             {#if row.retired}
               <Badge mono size="md" variant="secondary" class="shrink-0">
                 {t('printers.retired')}

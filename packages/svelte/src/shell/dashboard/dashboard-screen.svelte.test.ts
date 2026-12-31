@@ -347,6 +347,42 @@ describe('the dashboard screen', () => {
       .not.toBeInTheDocument();
   });
 
+  // The name is a way to the other dashboards, so a phone never squeezes it to
+  // nothing: what does not fit beside it goes to a line of its own.
+  it.each([320, 360, 390])(
+    'keeps the name of a dashboard clear of its actions at %ipx',
+    async (width) => {
+      const { screen } = await open({
+        dashboards: [{ ...WALL, visibility: 'operators' }],
+        id: 4,
+      });
+      const shell = screen.container;
+      shell.style.container = 'app-shell / inline-size';
+      shell.style.inlineSize = `${String(width)}px`;
+      const header = shell.querySelector('[data-part="dashboard-header"]')!;
+      const name = header.querySelector('[data-part="dashboard-switcher"]')!;
+      const [title, acts] = [...header.children] as [Element, Element];
+
+      expect(name.getBoundingClientRect().width).toBeGreaterThan(100);
+      const boxes = [...title.children].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      const actions = [...acts.children].map((act) =>
+        act.getBoundingClientRect(),
+      );
+      for (const box of boxes) {
+        for (const act of actions) {
+          expect(
+            box.right <= act.left ||
+              box.bottom <= act.top ||
+              act.bottom <= box.top,
+          ).toBe(true);
+        }
+      }
+      expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth);
+    },
+  );
+
   it('offers the home page only to a person who may configure', async () => {
     const operator = await open({ id: 4, grants: ['operate_resource'] });
     await userEvent.click(page.getByRole('button', { name: 'More actions' }));

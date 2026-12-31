@@ -107,6 +107,21 @@ describe('Card', () => {
     );
   });
 
+  // The action takes its own width, and the title has the rest.
+  it.each(['366px', '480px'])(
+    'leaves the title the room beside a short action at %s',
+    async (width) => {
+      const card = await drawIn(width, { ...words, action: 'Edit' });
+
+      const columns = getComputedStyle(slot(card, 'card-header'))
+        .gridTemplateColumns.split(' ')
+        .map((column) => parseFloat(column));
+      const action = slot(card, 'card-action').getBoundingClientRect().width;
+      expect(columns).toHaveLength(2);
+      expect(columns[1]).toBeCloseTo(action, 0);
+    },
+  );
+
   // The card carries no role of its own. A caller that makes it a landmark
   // names it, and the name is the title.
   it('becomes a named landmark when the caller asks for one', async () => {

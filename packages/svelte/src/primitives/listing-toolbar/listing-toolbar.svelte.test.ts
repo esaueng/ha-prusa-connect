@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -109,6 +109,39 @@ describe('ListingToolbar', () => {
       b.bottom <= a.top;
     expect(apart).toBe(true);
   });
+
+  // A keyboard goes through the controls line by line, as they are seen.
+  it.each(['20rem', '24rem', '64rem'])(
+    'takes the focus through the toolbar in the order it is drawn at %s',
+    async (width) => {
+      const before = [window.innerWidth, window.innerHeight] as const;
+      onTestFinished(() => page.viewport(...before));
+      await page.viewport(1100, 800);
+      const { container } = await render(ListingToolbarProbe, {
+        withSearch: true,
+        withActions: true,
+        filtersActive: true,
+      });
+      container.style.width = width;
+      const filters = page.getByRole('button', { name: /^Filters/ });
+      if (filters.query() !== null) await filters.click();
+
+      const toolbar = container.querySelector('[data-slot="listing-toolbar"]')!;
+      const seen = [...toolbar.querySelectorAll('input, button')]
+        .map((control) => control.getBoundingClientRect())
+        .filter((box) => box.width > 0);
+      expect(seen.length).toBeGreaterThan(6);
+      for (const [index, box] of seen.entries()) {
+        const last = seen[index - 1];
+        if (last === undefined) continue;
+        const sameLine = box.top < last.bottom && last.top < box.bottom;
+        expect(
+          sameLine ? box.left >= last.left : box.top >= last.bottom,
+          `control ${String(index)}`,
+        ).toBe(true);
+      }
+    },
+  );
 
   it('offers Clear filters only while a filter is on', async () => {
     await render(ListingToolbarProbe, {});

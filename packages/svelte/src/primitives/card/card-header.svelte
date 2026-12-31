@@ -5,6 +5,9 @@
   20rem of header, which is a card on a 320px phone, a two-column split left
   the title a 40px column and wrapped `API tokens` one letter per line, so
   there the action drops to its own row underneath (see `card-action.svelte`).
+
+  The columns ask the card for its width and not the header, because an element
+  cannot query itself.
 -->
 <script lang="ts">
   import type { CardHeaderProps } from './types';
@@ -15,7 +18,7 @@
 <div
   data-slot="card-header"
   class={[
-    '@container/card-header grid auto-rows-min grid-rows-card-header items-start gap-2 px-4 @xs/card-header:has-slot-card-action:grid-cols-card-header-action @sm/card:px-6 [.border-b]:pb-6',
+    '@container/card-header grid auto-rows-min grid-rows-card-header items-start gap-2 px-4 @xs/card:has-slot-card-action:grid-cols-card-header-action @sm/card:px-6 [.border-b]:pb-6',
     className,
   ]}
   {...rest}

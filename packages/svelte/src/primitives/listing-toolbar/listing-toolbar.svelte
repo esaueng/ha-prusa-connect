@@ -9,10 +9,13 @@
   apart from them, at the end of the first line, and drop to a line of their
   own only when they would leave the filters too narrow to use.
 
-  A narrow toolbar draws two lines. The first is the search with the Filters button and
-  the field picker, the second the sort and the view switch. The wrappers are
+  A narrow toolbar draws two lines. The first is the search with the Filters
+  button and the field picker, the second the sort and the view switch. The
+  open filters and Clear filters stand under both. The wrappers are
   `display: contents` there, so every control is a child of the one row that
-  wraps, and `order` says which line it stands on.
+  wraps. The controls that stand elsewhere in a wide toolbar are written twice
+  and one of the two is not displayed: moving them with `order` would send the
+  keyboard focus back and forth between the lines.
 -->
 <script lang="ts">
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -35,6 +38,7 @@
   import FacetPopover from '../facet-popover/facet-popover.svelte';
   import { facetListSummary } from '../facet-popover/summary';
   import { CONTROL_ON } from '../facet-popover/variants';
+  import FieldPicker from '../field-picker/field-picker.svelte';
   import ListingControls from '../listing-controls/listing-controls.svelte';
   import type { FacetDimension } from '../listing-state/types';
   import SelectFacet from '../select-facet/select-facet.svelte';
@@ -45,6 +49,8 @@
   const SEARCHABLE_ABOVE = 8;
 
   const PANEL_WIDTH = 272;
+
+  const uid = $props.id();
 
   let {
     search,
@@ -92,6 +98,13 @@
       toggles.filter((flag) => flag.pressed).length +
       countsActive,
   );
+
+  const foldable = $derived(
+    facets.length > 0 || toggles.length > 0 || counts !== undefined,
+  );
+
+  // Whether the filters behind the Filters button are open.
+  let filtersOpen = $state(false);
 
   const narrowed = $derived(
     filtersActive ??
@@ -161,6 +174,12 @@
   {/each}
 {/snippet}
 
+{#snippet clearButton()}
+  <Button variant="ghost" size="sm" onclick={clearFilters}>
+    {t('primitives.listing.clearFilters')}
+  </Button>
+{/snippet}
+
 <!-- `items-start`: when the filters run onto further lines, `trailing` and
      the view switch stay level with the first one. -->
 <div
@@ -182,7 +201,7 @@
            takes the whole width this gives it. -->
       <div
         class={[
-          'max-w-sm min-w-40 grow basis-48 @max-xl/toolbar:order-1 @max-xl/toolbar:max-w-none @max-xl/toolbar:min-w-0',
+          'max-w-sm min-w-40 grow basis-48 @max-xl/toolbar:max-w-none @max-xl/toolbar:min-w-0',
           // Wide enough that a sort or an act goes to the second line, and
           // no wider where the view switch still fits on the first.
           (beforeControls ?? trailing)
@@ -197,60 +216,66 @@
       {@render facetControls()}
       {@render counts?.()}
     </div>
-    {#if facets.length > 0 || toggles.length > 0 || counts}
+    {#if foldable}
+      <!-- The filters of a wide toolbar whose own side is narrow, beside a
+           wide `trailing`: they open in place. -->
       <Collapsible
-        class="hidden @max-xl/toolbar:contents @max-md/listing:block"
+        bind:open={filtersOpen}
+        class="hidden @max-xl/toolbar:hidden @max-md/listing:block"
       >
         <CollapsibleTrigger
-          class="min-h-touch-target gap-2 rounded-sm bg-secondary px-control-inline @max-xl/toolbar:relative @max-xl/toolbar:order-2 @max-xl/toolbar:w-touch-target @max-xl/toolbar:shrink-0 @max-xl/toolbar:justify-center @max-xl/toolbar:p-0"
+          class="min-h-touch-target gap-2 rounded-sm bg-secondary px-control-inline"
         >
-          <ListFilterIcon
-            aria-hidden="true"
-            class="hidden size-icon-min @max-xl/toolbar:block"
-          />
-          <span class="@max-xl/toolbar:sr-only">
-            {t('primitives.listing.filters', { count: activeCount })}
-          </span>
-          {#if activeCount > 0}
-            <span
-              aria-hidden="true"
-              class="absolute -end-1 -top-1 hidden size-4 place-items-center rounded-full bg-primary font-mono text-xs leading-none text-primary-foreground tabular-nums @max-xl/toolbar:grid"
-            >
-              {formatNumber(activeCount)}
-            </span>
-          {/if}
+          {t('primitives.listing.filters', { count: activeCount })}
           <ChevronRightIcon
             aria-hidden="true"
-            class="size-4 group-aria-expanded/collapsible-trigger:rotate-90 @max-xl/toolbar:hidden"
+            class="size-4 group-aria-expanded/collapsible-trigger:rotate-90"
           />
         </CollapsibleTrigger>
-        <CollapsibleContent
-          class="@max-xl/toolbar:order-last @max-xl/toolbar:basis-full"
-        >
-          <div
-            class="flex flex-wrap items-center gap-2 pt-2 @max-xl/toolbar:pt-0"
-          >
+        <CollapsibleContent>
+          <div class="flex flex-wrap items-center gap-2 pt-2">
             {@render facetControls()}
             {@render counts?.()}
           </div>
         </CollapsibleContent>
       </Collapsible>
+      <div class="hidden shrink-0 @max-xl/toolbar:block">
+        <Button
+          variant="secondary"
+          size="icon-lg"
+          label={t('primitives.listing.filters', { count: activeCount })}
+          aria-expanded={filtersOpen}
+          aria-controls={filtersOpen ? `${uid}-filters` : undefined}
+          class="relative"
+          onclick={() => {
+            filtersOpen = !filtersOpen;
+          }}
+        >
+          <ListFilterIcon aria-hidden="true" class="size-icon-min" />
+          {#if activeCount > 0}
+            <span
+              aria-hidden="true"
+              class="absolute -end-1 -top-1 grid size-4 place-items-center rounded-full bg-primary font-mono text-xs leading-none text-primary-foreground tabular-nums"
+            >
+              {formatNumber(activeCount)}
+            </span>
+          {/if}
+        </Button>
+      </div>
     {/if}
     {@render afterFacets?.()}
+    {#if view && fields && fieldState}
+      <div class="hidden shrink-0 @max-xl/toolbar:block">
+        <FieldPicker {fields} state={fieldState} />
+      </div>
+    {/if}
     {#if narrowed}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="@max-xl/toolbar:order-last"
-        onclick={clearFilters}
-      >
-        {t('primitives.listing.clearFilters')}
-      </Button>
+      <div class="contents @max-xl/toolbar:hidden">{@render clearButton()}</div>
     {/if}
     {#if beforeControls}
       <div
         data-slot="listing-toolbar-actions"
-        class="ms-auto flex max-w-full flex-wrap items-center gap-2 @max-xl/toolbar:order-4 @max-xl/toolbar:ms-0 @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
+        class="ms-auto flex max-w-full flex-wrap items-center gap-2 @max-xl/toolbar:ms-0 @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
       >
         {@render beforeControls()}
       </div>
@@ -264,7 +289,7 @@
     >
       {#if trailing}
         <div
-          class="contents @max-xl/toolbar:order-4 @max-xl/toolbar:flex @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
+          class="contents @max-xl/toolbar:flex @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
         >
           {@render trailing()}
         </div>
@@ -272,6 +297,20 @@
       {#if view}
         <ListingControls {fields} {fieldState} {view} />
       {/if}
+    </div>
+  {/if}
+
+  {#if narrowed || (foldable && filtersOpen)}
+    <div
+      class="hidden basis-full flex-wrap items-center gap-2 @max-xl/toolbar:flex"
+    >
+      {#if foldable && filtersOpen}
+        <div id={`${uid}-filters`} class="contents">
+          {@render facetControls()}
+          {@render counts?.()}
+        </div>
+      {/if}
+      {#if narrowed}{@render clearButton()}{/if}
     </div>
   {/if}
 </div>
