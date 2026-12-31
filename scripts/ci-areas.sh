@@ -235,6 +235,13 @@ areas_of() {
 	extensions/server-slicing/*.go | extensions/server-slicing/go.* | extensions/server-slicing/module.yaml | \
 		extensions/server-slicing/*/package.json | extensions/server-slicing/*/pnpm-*.yaml)
 		echo image extension:server-slicing ;;
+	# The image packs spaghetti-detection too.
+	extensions/spaghetti-detection/*_test.go)
+		echo extension:spaghetti-detection ;;
+	extensions/spaghetti-detection/*.go | extensions/spaghetti-detection/go.* | \
+		extensions/spaghetti-detection/module.yaml | extensions/spaghetti-detection/*/package.json | \
+		extensions/spaghetti-detection/*/pnpm-*.yaml)
+		echo image extension:spaghetti-detection ;;
 	extensions/threemf/*_test.go)
 		echo extension:threemf extension:server-slicing ;;
 	extensions/threemf/*.go | extensions/threemf/go.*)

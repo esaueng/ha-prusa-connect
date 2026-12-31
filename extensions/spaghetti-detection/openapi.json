@@ -1,0 +1,1817 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "spaghetti-detection",
+    "version": "0.1.0",
+    "description": "The routes the spaghetti-detection module serves. Every path is relative to the mount the host assigns, and the host serves this document rebased under it at <mount>/openapi.json."
+  },
+  "security": [
+    {
+      "bearer": []
+    },
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/detector": {
+      "get": {
+        "operationId": "read-detector",
+        "summary": "The trained model this module looks with",
+        "description": "Whether the model is on this server, how far its download is, who made it and under which license. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.",
+        "responses": {
+          "200": {
+            "description": "The detector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detector"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL"
+        ]
+      },
+      "delete": {
+        "operationId": "remove-detector",
+        "summary": "Delete the model",
+        "description": "Deletes the model from this server. While a download runs, this stops the download instead. No picture is looked at until it is downloaded again. The host takes operate_resource on the module's instance before this is called. The module then asks the server whether the caller may configure modules, configure_resource on the sink kind, which only an administrator with a session or a credential with the administer scope reaches.",
+        "responses": {
+          "200": {
+            "description": "The detector as it is then.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detector"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  },
+                  "spaghetti-detection/NOT_ADMINISTRATOR": {
+                    "summary": "only an administrator may change the detector",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NOT_ADMINISTRATOR",
+                      "title": "only an administrator may change the detector",
+                      "detail": "only an administrator may change the detector",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/STORE_FAILED": {
+                    "summary": "the files of the module could not be read or written",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/STORE_FAILED",
+                      "title": "the files of the module could not be read or written",
+                      "detail": "the files of the module could not be read or written",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "administer",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/NOT_ADMINISTRATOR",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/STORE_FAILED"
+        ]
+      }
+    },
+    "/detector/download": {
+      "post": {
+        "operationId": "download-detector",
+        "summary": "Download the model",
+        "description": "Starts to download the model from its author onto this server and checks each file against the digest this module names. The answer comes at once, and GET /detector shows the progress. The host takes operate_resource on the module's instance before this is called. The module then asks the server whether the caller may configure modules, configure_resource on the sink kind, which only an administrator with a session or a credential with the administer scope reaches.",
+        "responses": {
+          "202": {
+            "description": "The download has started, or the model is already there.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detector"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  },
+                  "spaghetti-detection/NOT_ADMINISTRATOR": {
+                    "summary": "only an administrator may change the detector",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NOT_ADMINISTRATOR",
+                      "title": "only an administrator may change the detector",
+                      "detail": "only an administrator may change the detector",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  },
+                  "spaghetti-detection/DOWNLOAD_RUNNING": {
+                    "summary": "the detector is already being downloaded",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/DOWNLOAD_RUNNING",
+                      "title": "the detector is already being downloaded",
+                      "detail": "the detector is already being downloaded",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "administer",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/NOT_ADMINISTRATOR",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/DOWNLOAD_RUNNING"
+        ]
+      }
+    },
+    "/alerts": {
+      "get": {
+        "operationId": "list-alerts",
+        "summary": "The alerts that stand",
+        "description": "Every alert nobody ended yet, for the printers the caller may observe. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches.",
+        "responses": {
+          "200": {
+            "description": "The alerts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Standing"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN"
+        ]
+      }
+    },
+    "/printers/{printer}": {
+      "get": {
+        "operationId": "read-printer",
+        "summary": "What is watched on one printer",
+        "description": "The choices for the printer, the scores of the running print or the last one, and the last alerts. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches. The module then asks the server whether the caller may observe the printer, and answers NOT_FOUND when not.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "path",
+            "required": true,
+            "description": "The id of the printer, as the fleet listing reports it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The printer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Printer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_FOUND": {
+                    "summary": "there is nothing here with that id",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 404,
+                      "code": "spaghetti-detection/NOT_FOUND",
+                      "title": "there is nothing here with that id",
+                      "detail": "there is nothing here with that id",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/NOT_FOUND"
+        ]
+      },
+      "put": {
+        "operationId": "choose-printer",
+        "summary": "Change what is watched on one printer",
+        "description": "Turns the detection of one printer on or off, and sets how easily it raises an alert. The host takes operate_resource on the module's instance before this is called. The module then asks the server whether the caller may operate the printer.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "path",
+            "required": true,
+            "description": "The id of the printer, as the fleet listing reports it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Choices"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The printer as it is then.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Printer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  },
+                  "spaghetti-detection/NOT_OPERATOR": {
+                    "summary": "you may not operate this printer",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NOT_OPERATOR",
+                      "title": "you may not operate this printer",
+                      "detail": "you may not operate this printer",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_FOUND": {
+                    "summary": "there is nothing here with that id",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 404,
+                      "code": "spaghetti-detection/NOT_FOUND",
+                      "title": "there is nothing here with that id",
+                      "detail": "there is nothing here with that id",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/INVALID": {
+                    "summary": "the request could not be read",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 422,
+                      "code": "spaghetti-detection/INVALID",
+                      "title": "the request could not be read",
+                      "detail": "the request could not be read",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/STORE_FAILED": {
+                    "summary": "the files of the module could not be read or written",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/STORE_FAILED",
+                      "title": "the files of the module could not be read or written",
+                      "detail": "the files of the module could not be read or written",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "operate",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/NOT_FOUND",
+          "spaghetti-detection/NOT_OPERATOR",
+          "spaghetti-detection/INVALID",
+          "spaghetti-detection/STORE_FAILED"
+        ]
+      }
+    },
+    "/printers/{printer}/alerts/{alert}/dismiss": {
+      "post": {
+        "operationId": "dismiss-alert",
+        "summary": "Say that the print is fine",
+        "description": "Ends an alert. The print raises no other one for ten minutes, and only pictures from then on count. It does not resume a paused print. The host takes operate_resource on the module's instance before this is called. The module then asks the server whether the caller may operate the printer.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "path",
+            "required": true,
+            "description": "The id of the printer, as the fleet listing reports it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alert",
+            "in": "path",
+            "required": true,
+            "description": "The id of the alert.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The printer as it is then.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Printer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  },
+                  "spaghetti-detection/NOT_OPERATOR": {
+                    "summary": "you may not operate this printer",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NOT_OPERATOR",
+                      "title": "you may not operate this printer",
+                      "detail": "you may not operate this printer",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_FOUND": {
+                    "summary": "there is nothing here with that id",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 404,
+                      "code": "spaghetti-detection/NOT_FOUND",
+                      "title": "there is nothing here with that id",
+                      "detail": "there is nothing here with that id",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/STORE_FAILED": {
+                    "summary": "the files of the module could not be read or written",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/STORE_FAILED",
+                      "title": "the files of the module could not be read or written",
+                      "detail": "the files of the module could not be read or written",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "operate",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/NOT_FOUND",
+          "spaghetti-detection/NOT_OPERATOR",
+          "spaghetti-detection/STORE_FAILED"
+        ]
+      }
+    },
+    "/printers/{printer}/alerts/{alert}/pictures/{number}": {
+      "get": {
+        "operationId": "read-alert-picture",
+        "summary": "A picture behind an alert",
+        "description": "One of the pictures an alert was raised for, as a JPEG. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches. The module then asks the server whether the caller may observe the printer, and answers NOT_FOUND when not. It also takes observe on the camera.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "path",
+            "required": true,
+            "description": "The id of the printer, as the fleet listing reports it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alert",
+            "in": "path",
+            "required": true,
+            "description": "The id of the alert.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "Which picture, from 0 for the oldest.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_FOUND": {
+                    "summary": "there is nothing here with that id",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 404,
+                      "code": "spaghetti-detection/NOT_FOUND",
+                      "title": "there is nothing here with that id",
+                      "detail": "there is nothing here with that id",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/INVALID": {
+                    "summary": "the request could not be read",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 422,
+                      "code": "spaghetti-detection/INVALID",
+                      "title": "the request could not be read",
+                      "detail": "the request could not be read",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/STORE_FAILED": {
+                    "summary": "the files of the module could not be read or written",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/STORE_FAILED",
+                      "title": "the files of the module could not be read or written",
+                      "detail": "the files of the module could not be read or written",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/NOT_FOUND",
+          "spaghetti-detection/INVALID",
+          "spaghetti-detection/STORE_FAILED"
+        ]
+      }
+    },
+    "/printers/{printer}/readings/{reading}/picture": {
+      "get": {
+        "operationId": "read-reading-picture",
+        "summary": "A picture of the running print",
+        "description": "The picture of one reading, as a JPEG. The module holds the last three of each camera. The host takes view_resource on the module's instance before this is called, which a credential with the read scope reaches. The module then asks the server whether the caller may observe the printer, and answers NOT_FOUND when not. It also takes observe on the camera.",
+        "parameters": [
+          {
+            "name": "printer",
+            "in": "path",
+            "required": true,
+            "description": "The id of the printer, as the fleet listing reports it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reading",
+            "in": "path",
+            "required": true,
+            "description": "The id of the reading.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture.",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_PRINCIPAL": {
+                    "summary": "the request carries no signed-in person",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 403,
+                      "code": "spaghetti-detection/NO_PRINCIPAL",
+                      "title": "the request carries no signed-in person",
+                      "detail": "the request carries no signed-in person",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_FOUND": {
+                    "summary": "there is nothing here with that id",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 404,
+                      "code": "spaghetti-detection/NOT_FOUND",
+                      "title": "there is nothing here with that id",
+                      "detail": "there is nothing here with that id",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NO_DATA": {
+                    "summary": "the module was given no folder to keep its files in",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 409,
+                      "code": "spaghetti-detection/NO_DATA",
+                      "title": "the module was given no folder to keep its files in",
+                      "detail": "the module was given no folder to keep its files in",
+                      "params": {},
+                      "retryable": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                },
+                "examples": {
+                  "spaghetti-detection/NOT_READY": {
+                    "summary": "the module is still starting",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/NOT_READY",
+                      "title": "the module is still starting",
+                      "detail": "the module is still starting",
+                      "params": {},
+                      "retryable": true
+                    }
+                  },
+                  "spaghetti-detection/ACCESS_UNKNOWN": {
+                    "summary": "the server could not say what you may do",
+                    "value": {
+                      "type": "about:blank",
+                      "status": 503,
+                      "code": "spaghetti-detection/ACCESS_UNKNOWN",
+                      "title": "the server could not say what you may do",
+                      "detail": "the server could not say what you may do",
+                      "params": {},
+                      "retryable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-scope": "read",
+        "x-codes": [
+          "spaghetti-detection/NOT_READY",
+          "spaghetti-detection/NO_DATA",
+          "spaghetti-detection/NO_PRINCIPAL",
+          "spaghetti-detection/ACCESS_UNKNOWN",
+          "spaghetti-detection/NOT_FOUND"
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Refusal": {
+        "type": "object",
+        "description": "One refusal, as RFC 9457 names it. The client SDK reads this shape: code reaches ApiError.code and detail reaches ApiError.message.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "about:blank, because this module publishes no page per code."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status, repeated in the body."
+          },
+          "code": {
+            "type": "string",
+            "description": "The module's own code. It is outside the core's registry, so it starts with the module's short name.",
+            "enum": [
+              "spaghetti-detection/ACCESS_UNKNOWN",
+              "spaghetti-detection/DOWNLOAD_RUNNING",
+              "spaghetti-detection/INVALID",
+              "spaghetti-detection/NOT_ADMINISTRATOR",
+              "spaghetti-detection/NOT_FOUND",
+              "spaghetti-detection/NOT_OPERATOR",
+              "spaghetti-detection/NOT_READY",
+              "spaghetti-detection/NO_DATA",
+              "spaghetti-detection/NO_PRINCIPAL",
+              "spaghetti-detection/STORE_FAILED"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "What went wrong, in one English phrase that never varies."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What went wrong this time."
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the code fills in."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Whether sending the same request again could work."
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "code",
+          "title",
+          "detail",
+          "params",
+          "retryable"
+        ]
+      },
+      "Detector": {
+        "type": "object",
+        "description": "The trained model, with its author and license.",
+        "required": [
+          "phase",
+          "done",
+          "total",
+          "name",
+          "version",
+          "author",
+          "license",
+          "home",
+          "terms"
+        ],
+        "properties": {
+          "phase": {
+            "type": "string",
+            "description": "missing: not on this server. downloading: on its way. ready: in use.",
+            "enum": [
+              "missing",
+              "downloading",
+              "ready"
+            ]
+          },
+          "done": {
+            "type": "integer",
+            "description": "The bytes downloaded so far."
+          },
+          "total": {
+            "type": "integer",
+            "description": "The bytes of the whole download."
+          },
+          "failed": {
+            "type": "string",
+            "description": "Why the last download failed: download when the server of the author did not answer, digest when a file is not the one named, disk when this server could not write it.",
+            "enum": [
+              "download",
+              "digest",
+              "disk"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the model."
+          },
+          "version": {
+            "type": "string",
+            "description": "The release of the model."
+          },
+          "author": {
+            "type": "string",
+            "description": "Who made the model."
+          },
+          "license": {
+            "type": "string",
+            "description": "The SPDX name of the license of the model."
+          },
+          "home": {
+            "type": "string",
+            "description": "The page of the project."
+          },
+          "terms": {
+            "type": "string",
+            "description": "The page with the text of the license."
+          }
+        }
+      },
+      "Choices": {
+        "type": "object",
+        "description": "What a person chooses for one printer.",
+        "required": [
+          "enabled",
+          "sensitivity"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the pictures of this printer are looked at."
+          },
+          "sensitivity": {
+            "type": "string",
+            "description": "How easily the printer raises an alert.",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        }
+      },
+      "Reading": {
+        "type": "object",
+        "description": "One picture that was looked at.",
+        "required": [
+          "id",
+          "camera",
+          "taken",
+          "score",
+          "picture"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the reading."
+          },
+          "camera": {
+            "type": "string",
+            "description": "The id of the camera."
+          },
+          "taken": {
+            "type": "string",
+            "description": "When the server stored the picture.",
+            "format": "date-time"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How likely the picture shows a failed print."
+          },
+          "picture": {
+            "type": "boolean",
+            "description": "Whether the picture can still be read."
+          }
+        }
+      },
+      "AlertPicture": {
+        "type": "object",
+        "description": "One picture behind an alert.",
+        "required": [
+          "camera",
+          "taken",
+          "score"
+        ],
+        "properties": {
+          "camera": {
+            "type": "string",
+            "description": "The id of the camera."
+          },
+          "taken": {
+            "type": "string",
+            "description": "When the server stored the picture.",
+            "format": "date-time"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How likely the picture shows a failed print."
+          }
+        }
+      },
+      "Alert": {
+        "type": "object",
+        "description": "One print that looked like it failed.",
+        "required": [
+          "id",
+          "printer",
+          "job",
+          "raised",
+          "score",
+          "pictures"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the alert."
+          },
+          "printer": {
+            "type": "string",
+            "description": "The id of the printer."
+          },
+          "job": {
+            "type": "string",
+            "description": "The id of the print."
+          },
+          "job_name": {
+            "type": "string",
+            "description": "The name of the print."
+          },
+          "raised": {
+            "type": "string",
+            "description": "When the alert was raised.",
+            "format": "date-time"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The score of the newest picture."
+          },
+          "pause": {
+            "type": "string",
+            "description": "What became of the pause: paused, or failed when the printer did not take it. Absent when this module may not pause the printer.",
+            "enum": [
+              "paused",
+              "failed"
+            ]
+          },
+          "end": {
+            "type": "string",
+            "description": "Why the alert is over: a person dismissed it, a person resumed the paused print, or the print ended. Absent while it stands.",
+            "enum": [
+              "dismissed",
+              "resumed",
+              "print_ended"
+            ]
+          },
+          "ended": {
+            "type": "string",
+            "description": "When the alert ended.",
+            "format": "date-time"
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertPicture"
+            },
+            "description": "The pictures behind the alert, oldest first."
+          }
+        }
+      },
+      "Printer": {
+        "type": "object",
+        "description": "What this module knows about one printer.",
+        "required": [
+          "enabled",
+          "sensitivity",
+          "threshold",
+          "may_change",
+          "pauses",
+          "detector",
+          "readings",
+          "alerts"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the pictures of this printer are looked at."
+          },
+          "sensitivity": {
+            "type": "string",
+            "description": "How easily the printer raises an alert.",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "The score from which a picture counts as bad."
+          },
+          "may_change": {
+            "type": "boolean",
+            "description": "Whether the caller may change the choices."
+          },
+          "pauses": {
+            "type": "boolean",
+            "description": "Whether this module may pause the printer by itself. A person allows it with a grant of operator on the printer."
+          },
+          "detector": {
+            "type": "string",
+            "description": "missing: not on this server. downloading: on its way. ready: in use.",
+            "enum": [
+              "missing",
+              "downloading",
+              "ready"
+            ]
+          },
+          "job": {
+            "type": "string",
+            "description": "The id of the print the readings are of."
+          },
+          "job_name": {
+            "type": "string",
+            "description": "The name of that print."
+          },
+          "readings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reading"
+            },
+            "description": "The pictures looked at, oldest first, at most 240."
+          },
+          "pictured": {
+            "type": "string",
+            "description": "When a camera of the printer last stored a picture. Absent when none did since the module started.",
+            "format": "date-time"
+          },
+          "problem": {
+            "type": "string",
+            "description": "Why the last picture was not looked at: server when the server did not give it, picture when it is no readable picture, failed for anything else.",
+            "enum": [
+              "server",
+              "picture",
+              "failed"
+            ]
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            },
+            "description": "The last alerts, newest first."
+          }
+        }
+      },
+      "StandingAlert": {
+        "type": "object",
+        "description": "One alert nobody ended yet.",
+        "required": [
+          "printer",
+          "alert",
+          "raised"
+        ],
+        "properties": {
+          "printer": {
+            "type": "string",
+            "description": "The id of the printer."
+          },
+          "alert": {
+            "type": "string",
+            "description": "The id of the alert."
+          },
+          "raised": {
+            "type": "string",
+            "description": "When the alert was raised.",
+            "format": "date-time"
+          },
+          "pause": {
+            "type": "string",
+            "description": "What became of the pause: paused, or failed when the printer did not take it. Absent when this module may not pause the printer.",
+            "enum": [
+              "paused",
+              "failed"
+            ]
+          }
+        }
+      },
+      "Standing": {
+        "type": "object",
+        "description": "The alerts that stand.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StandingAlert"
+            },
+            "description": "The alerts, oldest first."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API credential this server issued, sent as a bearer token. Its scope decides which routes it reaches: read for a GET, operate for anything else, and administer for the routes that change the detector."
+      },
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "pcl_session",
+        "description": "The session a browser holds after it signs in to this server."
+      }
+    }
+  }
+}

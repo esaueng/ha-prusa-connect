@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
 
 	"github.com/prusa3d/prusa-connect/internal/codegen/openapidoc"
@@ -28,8 +29,8 @@ const (
 	// extIndexName is the page that lists every extension.
 	extIndexName = "index.md"
 
-	// extModulePrefix plus the folder name is an official extension's
-	// module path.
+	// extModulePrefix plus the folder name is the module path of an
+	// extension that is a browser bundle alone, with no go.mod to name it.
 	extModulePrefix = "github.com/prusa3d/"
 
 	manifestName = "module.yaml"
@@ -88,7 +89,10 @@ func readExtension(dir, folder string, document []byte) (officialExtension, erro
 		return officialExtension{}, fmt.Errorf("%s: %w", folder, err)
 	}
 
-	module := extModulePrefix + folder
+	module, err := modulePathOf(dir, folder)
+	if err != nil {
+		return officialExtension{}, fmt.Errorf("%s: %w", folder, err)
+	}
 
 	namespace, err := extension.NamespaceOf(module)
 	if err != nil {
@@ -115,6 +119,28 @@ func readExtension(dir, folder string, document []byte) (officialExtension, erro
 	})
 
 	return ext, nil
+}
+
+// modulePathOf is the module path of the extension in dir: the one its go.mod
+// declares.
+func modulePathOf(dir, folder string) (string, error) {
+	path := filepath.Join(dir, "go.mod")
+
+	document, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return extModulePrefix + folder, nil
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+
+	module := modfile.ModulePath(document)
+	if module == "" {
+		return "", fmt.Errorf("%s declares no module path", path)
+	}
+
+	return module, nil
 }
 
 func extPageName(folder string) string { return folder + ".md" }
@@ -151,7 +177,7 @@ func extensionPages(referenceDir string, exts []officialExtension) []page {
 	region := regionOf("every folder under extensions/", extFix, renderExtensionIndex(exts))
 	front := frontMatter{
 		title:         "Official extensions",
-		description:   "The extensions Prusa Research ships with the server, and what each adds.",
+		description:   "The extensions kept in the server's own repository, and what each adds.",
 		audience:      "run",
 		order:         1,
 		implementedBy: []string{"extensions", generatorPath},

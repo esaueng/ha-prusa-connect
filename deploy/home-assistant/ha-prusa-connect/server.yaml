@@ -1,5 +1,6 @@
 core:
   modules_local:
+    github.com/esaueng/spaghetti-detection: /opt/modules/spaghetti-detection
     github.com/prusa3d/buddy3d-camera: /opt/modules/buddy3d-camera
     github.com/prusa3d/server-slicing: /opt/modules/server-slicing
   discovery:

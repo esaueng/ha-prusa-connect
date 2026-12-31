@@ -3,11 +3,14 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
 import { expectNoViolations } from '../../test/axe';
+import { SlotRegistry } from '../../slots';
 import PrinterCard from './printer-card.svelte';
 // Not exported from the package: the test reaches for the fixture under
 // `src/test`, which `package.json` keeps out of the published files.
 import PrinterCardWithEmptyLine from '../../test/printer-card-with-empty-line.svelte';
 import PrinterCardWithLine from '../../test/printer-card-with-line.svelte';
+import PrinterCardWithModuleLine from '../../test/printer-card-with-module-line.svelte';
+import SilentLine from '../../test/silent-line.svelte';
 import type { PrinterRow } from './types';
 
 const row = (over: Partial<PrinterRow> = {}): PrinterRow => ({
@@ -321,5 +324,40 @@ describe('PrinterCard', () => {
       ?.getBoundingClientRect().height;
 
     expect(withEmptyHeight).toBe(withoutHeight);
+  });
+
+  // A module draws its line only on the printers it has something to say about.
+  it('adds no space for a module that draws nothing on this printer', async () => {
+    const registry = new SlotRegistry();
+    registry.declare('watcher', {
+      device_card: [{ id: 'alert', title: 'Alert' }],
+    });
+    registry.registerSection('watcher', 'device-card', 'alert', SilentLine);
+    const heightOf = (container: Element) =>
+      container
+        .querySelector('[data-slot="printer-card"]')
+        ?.getBoundingClientRect().height;
+
+    const without = await render(PrinterCard, {
+      props: { row: row(), shows: everything },
+    });
+    const silent = await render(PrinterCardWithModuleLine, {
+      props: { row: row(), shows: everything, registry },
+    });
+    expect(
+      silent.container.querySelector('[data-slot="device-card"]'),
+    ).not.toBeNull();
+    expect(heightOf(silent.container)).toBe(heightOf(without.container));
+
+    const spoken = await render(PrinterCardWithModuleLine, {
+      props: {
+        row: { ...row(), id: 'spoken-of' },
+        shows: everything,
+        registry,
+      },
+    });
+    expect(heightOf(spoken.container)).toBeGreaterThan(
+      heightOf(without.container) ?? Infinity,
+    );
   });
 });

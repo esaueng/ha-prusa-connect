@@ -1,6 +1,6 @@
 ---
 title: "Official extensions"
-description: "The extensions Prusa Research ships with the server, and what each adds."
+description: "The extensions kept in the server's own repository, and what each adds."
 audience: run
 sidebar:
   order: 1
@@ -11,11 +11,12 @@ rewrite:
     - cmd/generate-sdk-reference
 ---
 
-Prusa Research writes these extensions and keeps them in the server's own repository, under `extensions/`. Each one is versioned and released on its own, apart from the server.
+These extensions are in the server's own repository, under `extensions/`. Prusa Research writes them, except Spaghetti detection, which this project adds. Each one is versioned and released on its own, apart from the server.
 
-There are two ways to get one:
+There are three ways to get one:
 
 - **The Extensions page.** Settings, Extensions lists the extensions on the Prusa marketplace and installs one with one click. The install dialog shows what the extension asks for before anything runs. [Extensions in the configuration](../../config/extensions.md) says how to turn the listing off or point it at a marketplace of your own.
+- **The Home Assistant app.** It carries Server slicing and Spaghetti detection. Settings, Extensions offers both, with the marketplace on or off.
 - **The command line.** `prusa-connect module add <module path>@<version> -from <release directory>` installs a release you built or downloaded. Without `-approve` it writes the extension switched off and prints what it asks for.
 
 Each page below says what the extension adds to the app, what it needs from the server, its settings and its routes. That part is generated from the extension's `module.yaml` and `openapi.json`, so it always matches the release in this repository. The extension's README under `extensions/<folder>/` has the details a developer needs.
@@ -27,6 +28,7 @@ Each page below says what the extension adds to the app, what it needs from the 
 - **[Fleet stats](./fleet-stats.md)** 0.3.7. Job KPIs, a daily trend, the most printed files, a utilization heatmap and failures for the fleet, with dashboard cards.
 - **[Materials](./materials.md)** 0.2.12. A catalogue of filament materials, and the spools a person has of them.
 - **[Server slicing](./server-slicing.md)** 0.27.1. Slices 3MF projects and STL models into G-code on this server with the PrusaSlicer command line.
+- **[Spaghetti detection](./spaghetti-detection.md)** 0.1.0. Looks at the stored camera pictures of a running print and warns when it looks like it failed.
 - **[3MF projects](./threemf.md)** 0.1.20. Shows a 3MF project on the page of its file, with its beds, objects and settings, and reads 3MF files for the server.
 
 <!-- end generated -->

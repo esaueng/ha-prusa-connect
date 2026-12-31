@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -65,5 +67,39 @@ func TestAppPlacesSayWhatAnEntryIsLimitedTo(t *testing.T) {
 		if !slices.Contains(got, line) {
 			t.Errorf("the places do not hold %q; they are %q", line, got)
 		}
+	}
+}
+
+// An extension page names the module path a person installs the extension
+// under. That is the path in its go.mod, whoever owns it. A bundle with no
+// go.mod gets the path of the folder.
+func TestTheModulePathIsTheOneGoModDeclares(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	got, err := modulePathOf(dir, "display")
+	if err != nil || got != "github.com/prusa3d/display" {
+		t.Errorf("a bundle alone is %q, %v", got, err)
+	}
+
+	file := filepath.Join(dir, "go.mod")
+	declared := []byte("// A module.\nmodule github.com/someone/display\n\ngo 1.26\n")
+
+	if err = os.WriteFile(file, declared, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = modulePathOf(dir, "display")
+	if err != nil || got != "github.com/someone/display" {
+		t.Errorf("a Go module is %q, %v", got, err)
+	}
+
+	if err = os.WriteFile(file, []byte("go 1.26\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err = modulePathOf(dir, "display"); err == nil {
+		t.Errorf("a go.mod with no module path is %q", got)
 	}
 }

@@ -397,10 +397,12 @@
     {/if}
 
     {#if line}
-      <!-- empty:hidden: no module registers a line for most cards, and a
-           card with none must match a card with no `line` prop at all
-           (I3, "no layout shift"). -->
-      <div class="flex flex-col gap-1 empty:hidden">{@render line(row.id)}</div>
+      <!-- Hidden without a line that has a text: no module says anything
+           about most printers, and such a card must match a card with no
+           `line` prop at all (I3, "no layout shift"). -->
+      <div data-part="card-lines" class="flex flex-col gap-1">
+        {@render line(row.id)}
+      </div>
     {/if}
   </CardContent>
 </Card>
@@ -439,8 +441,17 @@
   }
 
   /* A card with nothing to add under its print ends there, without the gap
-     an empty part would take. */
-  :global([data-part='card-note']:not(:has(> :not(:empty)))) {
+     an empty part would take. The lines of the modules hold an empty element
+     for each module that says nothing, so they are looked into. */
+  :global([data-part='card-lines']:not(:has(> :not(:empty)))),
+  :global(
+    [data-part='card-note']:not(
+      :has(
+        > :not(:empty, [data-part='card-lines']),
+        > [data-part='card-lines'] > :not(:empty)
+      )
+    )
+  ) {
     display: none;
   }
 </style>

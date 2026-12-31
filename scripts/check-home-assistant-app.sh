@@ -47,6 +47,9 @@ chmod 0600 "$buddy3d_bundle"/buddy3d-camera_linux_*
 slicing_bundle="$work/ha-prusa-connect/rootfs/opt/modules/server-slicing"
 chmod -R u=rwX,go= "$slicing_bundle"
 chmod 0600 "$slicing_bundle"/server-slicing_linux_*
+spaghetti_bundle="$work/ha-prusa-connect/rootfs/opt/modules/spaghetti-detection"
+chmod -R u=rwX,go= "$spaghetti_bundle"
+chmod 0600 "$spaghetti_bundle"/spaghetti-detection_linux_*
 cat > "$work/compose.yaml" <<'YAML'
 services:
   ha-prusa-connect:
@@ -220,6 +223,23 @@ check_slicing() {
   }
 }
 check_slicing
+
+# The app carries the failed print detection without its model, and offers the
+# download with the name of the model's author. The check downloads nothing.
+spaghetti_namespace=com.github.aux.esaueng.spaghetti-detection
+curl -fsS -b "$work/cookies" "$origin/api/v1/modules/index" |
+  jq -ec '.items[] | select(.module == "github.com/esaueng/spaghetti-detection" and
+    .source == "/opt/modules/spaghetti-detection" and .installed == false) |
+    {module,version,from:.source,approve:true}' |
+  curl -fsS -b "$work/cookies" -H 'Content-Type: application/json' \
+    --data-binary @- "$origin/api/v1/modules" |
+  jq -ec 'select(.running == true and .state == "ready") | {namespace,version,state}'
+curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
+  "$origin/api/v1/modules/$spaghetti_namespace/ui/ui/index.js" -o "$work/spaghetti.js"
+test -s "$work/spaghetti.js"
+curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
+  "$origin/api/v1/modules/$spaghetti_namespace/detector" |
+  jq -ec 'select(.state == "missing" and (.model.author | length > 0)) | {state,model:.model.name}'
 
 state_url=/api/v1/modules/$buddy3d_namespace/state
 curl -fsS -b "$work/cookies" "$origin$state_url" |

@@ -33,6 +33,8 @@ updates:
       - /extensions/materials/client
       - /extensions/server-slicing/ui
       - /extensions/server-slicing/client
+      - /extensions/spaghetti-detection/ui
+      - /extensions/spaghetti-detection/client
       - /extensions/threemf/ui
       - /extensions/threemf/client
       - /packages/typescript/testdata/consumers/browser-vite
