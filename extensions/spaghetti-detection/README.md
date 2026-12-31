@@ -39,7 +39,8 @@ Spaghetti tab of a printer, the line on its card and the settings.
 | what a score is | how likely the picture shows a failure, from 0 to 1 |
 | what a bad score is | 0.85 and up. **Fewer alerts** makes it 0.93 and **More alerts** 0.70 |
 | when it warns | the newest picture is bad, one of the two before it is bad, and a second look at the whole picture agrees |
-| how often it warns | once for a print, until a person says that the print is fine. It then waits ten minutes |
+| how often it warns | once for a print, until a person says that the print is fine or resumes it. It then waits ten minutes |
+| when it pauses | with the first alert of a print, on a printer a person allowed it for. A later alert of that print only warns |
 
 In the test its author published, the model found 26 of 47 failed prints and
 warned on 7 of 221 good ones. A warning can be wrong and a failure can be

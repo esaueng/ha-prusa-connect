@@ -40,6 +40,9 @@ filament. The server already stores camera pictures of a print. The extension
 7. Pause a printer only with a grant on that printer, which a person writes
    from the Spaghetti tab as ADR-20261119-fet says. Ask the server for it
    before each pause. No printer has the grant after an install.
+   Pause a print with its first alert only, while that alert stands and the
+   server says that the same print still runs. A person who let a print go on
+   is not overruled, also after a restart.
 8. Say on the tab why nothing is looked at: the model is missing, no camera
    stores pictures, the last picture is old, or a picture could not be read.
    Never show an old result as the present one.
@@ -53,7 +56,8 @@ filament. The server already stores camera pictures of a print. The extension
 | 3 | `TestWhoMayChangeWhat`, and "name the author and the license before the download" in `detector-settings.svelte.test.ts` |
 | 4 | `TestAFailedDownloadSaysWhyAndKeepsNothing`, `TestAChangedFileIsMissing` |
 | 6 | `TestTheRule`, `TestTheSecondOpinionCanCallItOff`, `TestAFailedPrintRaisesOneAlertAndIsNotPaused` |
-| 7 | `TestAFailedPrintRaisesOneAlertAndIsNotPaused`, `TestAGrantedPrinterIsPaused` |
+| 7, the grant | `TestAFailedPrintRaisesOneAlertAndIsNotPaused`, `TestAGrantedPrinterIsPaused` |
+| 7, the print | `TestAPauseThatIsNoLongerRightIsNotSent`, `TestARestartKeepsWhatAPersonSaid` |
 | 8 | `spaghetti-tab.svelte.test.ts`, `TestAnOldPictureSaysNothing` |
 | 9 | the Home Assistant archive test installs it from the app and reads its state |
 
@@ -64,7 +68,7 @@ Rules 1, 2 and 5 are held by review.
 | option | why not |
 |---|---|
 | the model of Obico | its code is AGPL-3.0, it runs as a server of its own, and it takes a container beside the app |
-| the smaller PrintGuard models | in the author's test of 47 failed prints, Legacy found none and Light 17. Standard found 26 and warned on 7 of 221 good ones |
+| the smaller PrintGuard models | in the author's test of 47 failed prints, Legacy found none, Light found 17 and Standard found 26 |
 | ONNX Runtime through cgo | the image builds with no C compiler, and the library has no build for each platform an extension ships |
 | a service on the internet that looks at the pictures | the pictures show a person's home, and the server works with no internet |
 | pause on by default | the model is wrong on some good prints, and a pause can ruin one |

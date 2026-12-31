@@ -239,7 +239,7 @@ curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
 test -s "$work/spaghetti.js"
 curl -fsS --retry 10 --retry-delay 1 -b "$work/cookies" \
   "$origin/api/v1/modules/$spaghetti_namespace/detector" |
-  jq -ec 'select(.state == "missing" and (.model.author | length > 0)) | {state,model:.model.name}'
+  jq -ec 'select(.phase == "missing" and (.author | length > 0)) | {phase,name,author}'
 
 state_url=/api/v1/modules/$buddy3d_namespace/state
 curl -fsS -b "$work/cookies" "$origin$state_url" |

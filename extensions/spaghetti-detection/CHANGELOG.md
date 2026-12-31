@@ -9,5 +9,5 @@ What changed in this module, newest first. The top heading is the version
 ### Added
 
 - The Spaghetti tab of a printer shows how likely each stored camera picture of the running print shows a failure. Several bad pictures raise an alert, on the tab and on the printer's card.
-- A printer is paused on an alert when a person turned that on for it. It is off by default.
+- The first alert of a print also pauses it, when a person turned that on for the printer. It is off by default. A print that a person let go on is not paused again.
 - An administrator downloads the PrintGuard model by Oliver Bravery from Settings, onto this server. No picture leaves the server.

@@ -12,7 +12,7 @@ reader in threemf. Each one builds against the in-repo `sdk/` and the packages u
 | `fleet-stats/` | job KPIs, a utilization heatmap and a failure breakdown read from history: a browser bundle alone. See [its README](fleet-stats/README.md) | Storybook and the web app's dev server serve its bundle on the module page |
 | `materials/` | OpenPrintTag materials and the spools kept of them: a Go half and a browser half. See [its README](materials/README.md) | the web app's stories type their materials fixtures with its client's generated types |
 | `server-slicing/` | the Slicing page, which slices with PrusaSlicer on the server: a Go half and a browser half. See [its README](server-slicing/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
-| `spaghetti-detection/` | the Spaghetti tab of a printer, which warns of a failed print from the stored camera pictures: a Go half and a browser half. See [its README](spaghetti-detection/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
+| `spaghetti-detection/` | a warning of a failed print, from the stored camera pictures: a Go half and a browser half. See [its README](spaghetti-detection/README.md) | the Home Assistant app's image, built by `docker/server/Dockerfile` |
 | `threemf/` | 3MF projects: a reader other modules import, file reads for the core, and the project view. See [its README](threemf/README.md) | server-slicing reads and rewrites projects with its reader |
 
 The Home Assistant app ships three extensions. `docker/server/Dockerfile` builds

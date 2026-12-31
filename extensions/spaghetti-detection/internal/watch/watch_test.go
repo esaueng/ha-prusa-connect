@@ -30,8 +30,14 @@ type host struct {
 	job      string
 	retired  bool
 	mayPause bool
-	picture  []byte
-	windows  chan busapi.Window
+	// started is when the print began. asked runs while the server is asked
+	// whether the printer may be paused, and noJobs is what it then answers
+	// about the prints.
+	started time.Time
+	asked   func()
+	noJobs  error
+	picture []byte
+	windows chan busapi.Window
 
 	// scores are given one after the other, and the last one again. second is
 	// the second opinion.
@@ -82,11 +88,13 @@ func (h *host) Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, erro
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if h.job == "" {
-		return deviceapi.Jobs{}, nil
+	if h.job == "" || h.noJobs != nil {
+		return deviceapi.Jobs{}, h.noJobs
 	}
 
-	return deviceapi.Jobs{Current: &deviceapi.Job{ID: h.job, Path: "usb/PART~1.BGC", DisplayName: "part.bgcode"}}, nil
+	return deviceapi.Jobs{Current: &deviceapi.Job{
+		ID: h.job, Path: "usb/PART~1.BGC", DisplayName: "part.bgcode", Started: h.started,
+	}}, nil
 }
 
 func (h *host) Command(_ context.Context, p deviceapi.CommandParams) (deviceapi.Result, error) {
@@ -115,6 +123,10 @@ func (h *host) Read(_ context.Context, p storageapi.ReadParams) (storageapi.Chun
 }
 
 func (h *host) Check(_ context.Context, p accessapi.CheckParams) (accessapi.Decision, error) {
+	if h.asked != nil {
+		h.asked()
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -183,7 +195,14 @@ func (h *host) clock() time.Time {
 func newWatcher(t *testing.T, h *host) *Watcher {
 	t.Helper()
 
-	kept, err := store.Open(t.TempDir())
+	return restarted(t, h, t.TempDir())
+}
+
+// restarted is a watcher with nothing in memory over what dir keeps.
+func restarted(t *testing.T, h *host, dir string) *Watcher {
+	t.Helper()
+
+	kept, err := store.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +326,105 @@ func TestAGrantedPrinterIsPaused(t *testing.T) {
 	h.with(func() { h.now = h.now.Add(quiet) })
 	taken(t, w, h)
 
-	if a := w.deps.Store.Alerts("printer"); len(a) != 2 {
-		t.Fatalf("a print that still looks bad after the quiet has %d alerts", len(a))
+	if a := w.deps.Store.Alerts("printer"); len(a) != 2 || a[0].Pause != store.NotAsked {
+		t.Fatalf("a print that still looks bad after the quiet has %+v", a)
+	}
+
+	// The person let it go on, so the second alert only warns.
+	if len(h.commands) != 1 {
+		t.Fatalf("a resumed print got %v", h.commands)
+	}
+}
+
+// What a person said about a print holds over a restart: the quiet, and that
+// this print is not paused.
+func TestARestartKeepsWhatAPersonSaid(t *testing.T) {
+	t.Parallel()
+
+	h := newHost(t)
+	h.scores = []float64{0.9}
+	dir := t.TempDir()
+	w := restarted(t, h, dir)
+
+	for range 3 {
+		taken(t, w, h)
+	}
+
+	if _, err := w.Dismiss("printer", w.deps.Store.Alerts("printer")[0].ID); err != nil {
+		t.Fatal(err)
+	}
+
+	h.with(func() { h.mayPause = true })
+	w = restarted(t, h, dir)
+
+	for range 19 {
+		taken(t, w, h)
+	}
+
+	if a := w.deps.Store.Alerts("printer"); len(a) != 1 {
+		t.Fatalf("within the quiet there are %d alerts", len(a))
+	}
+
+	taken(t, w, h)
+
+	if a := w.deps.Store.Alerts("printer"); len(a) != 2 || len(h.commands) != 0 {
+		t.Fatalf("after the quiet there are %d alerts, and the printer got %v", len(a), h.commands)
+	}
+}
+
+// What happens while the server is asked for the right to pause counts.
+func TestAPauseThatIsNoLongerRightIsNotSent(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		meanwhile func(t *testing.T, w *Watcher, h *host)
+		pause     store.Pause
+	}{
+		"a person said the print is fine": {func(t *testing.T, w *Watcher, _ *host) {
+			t.Helper()
+
+			if _, err := w.Dismiss("printer", w.deps.Store.Alerts("printer")[0].ID); err != nil {
+				t.Error(err)
+			}
+		}, store.NotAsked},
+		"the next print started": {func(_ *testing.T, _ *Watcher, h *host) {
+			h.with(func() { h.job = "job-2" })
+		}, store.NotAsked},
+		"the server cannot name the print": {func(_ *testing.T, _ *Watcher, h *host) {
+			h.with(func() { h.job, h.noJobs = "job-2", context.DeadlineExceeded })
+		}, store.PauseFailed},
+	} {
+		h := newHost(t)
+		h.scores, h.mayPause = []float64{0.9}, true
+		w := newWatcher(t, h)
+		h.asked = func() { c.meanwhile(t, w, h) }
+
+		for range 3 {
+			taken(t, w, h)
+		}
+
+		if a := w.deps.Store.Alerts("printer"); len(a) != 1 || a[0].Pause != c.pause || len(h.commands) != 0 {
+			t.Errorf("%s: the printer got %v, and the alerts are %+v", name, h.commands, a)
+		}
+	}
+}
+
+// A picture that waited while one print ended and the next began shows the
+// end of the first.
+func TestAPictureFromBeforeThePrintDoesNotCount(t *testing.T) {
+	t.Parallel()
+
+	h := newHost(t)
+	h.scores = []float64{0.9, 0.1, 0.9}
+	w := newWatcher(t, h)
+	h.started = h.now.Add(45 * time.Second)
+
+	for range 3 {
+		taken(t, w, h)
+	}
+
+	if v := w.View("printer"); h.looks != 2 || len(v.Readings) != 2 || v.Job != "job-1" {
+		t.Fatalf("%d looks and %+v", h.looks, v)
 	}
 }
 

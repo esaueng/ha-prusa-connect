@@ -19,7 +19,7 @@ An administrator sets it up:
 
 The **Spaghetti** tab then shows the latest score, the pictures behind it and the alerts of earlier prints. A score says how likely the picture shows a failure. When you press **The print is fine** on an alert, the printer gets no new one for ten minutes.
 
-**Pause the print** is off for every printer. A person who administers the printer turns it on in the tab. That gives the extension the right to operate this one printer, and turning it off takes the right back.
+**Pause the print** is off for every printer. A person who administers the printer turns it on in the tab. That gives the extension the right to operate this one printer, and turning it off takes the right back. Only the first alert of a print pauses it. When you say that the print is fine or resume it, later alerts of that print only warn.
 
 An alert needs a bad newest picture, another bad one among the two before it, and a second look that agrees. It can still be wrong, and a failed print can be missed. In the test its author published, the model found 26 of 47 failed prints and warned on 7 of 221 good ones.
 

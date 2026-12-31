@@ -145,16 +145,6 @@ type View struct {
 // HasPicture answers whether the picture of the reading is still held.
 func (r Reading) HasPicture() bool { return r.shown != nil }
 
-// printer is what is held about one printer while the process runs.
-type printer struct {
-	View
-
-	// calm is until when no alert is raised.
-	calm time.Time
-	// since is from when on the readings count for an alert.
-	since time.Time
-}
-
 // snapshot is the payload of the event for one stored picture.
 type snapshot struct {
 	Camera  string `json:"camera"`
@@ -170,8 +160,13 @@ type snapshot struct {
 type Watcher struct {
 	deps Deps
 
+	// acting is held from the last look at an alert until its pause is sent
+	// and noted, and while a person ends one. So a person who ended an alert
+	// never sees the print pause after that.
+	acting sync.Mutex
+
 	mu       sync.Mutex
-	printers map[string]*printer
+	printers map[string]*View
 	// waiting are the pictures not looked at yet, the newest of each camera.
 	waiting []snapshot
 	wake    chan struct{}
@@ -179,7 +174,7 @@ type Watcher struct {
 
 // New returns a watcher that has seen nothing yet.
 func New(deps Deps) *Watcher {
-	return &Watcher{deps: deps, printers: map[string]*printer{}, wake: make(chan struct{}, 1)}
+	return &Watcher{deps: deps, printers: map[string]*View{}, wake: make(chan struct{}, 1)}
 }
 
 // View is what is known about a printer now.
@@ -192,7 +187,7 @@ func (w *Watcher) View(id string) View {
 		return View{}
 	}
 
-	v := p.View
+	v := *p
 	v.Readings = slices.Clone(v.Readings)
 
 	return v
@@ -210,12 +205,16 @@ func (w *Watcher) Picture(id, reading string) (camera string, data []byte, err e
 }
 
 // Dismiss ends an alert because a person says the print is fine. The print
-// is left alone for a while, and only pictures from now on count.
+// is left alone for a while, and only pictures from now on count. An alert
+// whose pause is on its way to the printer ends once the printer answered.
 func (w *Watcher) Dismiss(id, alert string) (store.Alert, error) {
 	held := slices.ContainsFunc(w.deps.Store.Alerts(id), func(a store.Alert) bool { return a.ID == alert })
 	if !held {
 		return store.Alert{}, store.ErrNotFound
 	}
+
+	w.acting.Lock()
+	defer w.acting.Unlock()
 
 	return w.end(alert, store.Dismissed)
 }
@@ -233,20 +232,27 @@ func (w *Watcher) end(alert string, why store.End) (store.Alert, error) {
 		return store.Alert{}, fmt.Errorf("end the alert: %w", err)
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	p := w.printer(a.Printer)
-	p.calm, p.since = now.Add(quiet), now
-
 	return a, nil
 }
 
+// answered is when a person last ended an alert of this print, and the zero
+// time when nobody did. The alerts are on the disk, so a restart changes
+// nothing about it.
+func (w *Watcher) answered(id, job string) time.Time {
+	for _, a := range w.deps.Store.Alerts(id) {
+		if a.Job == job && (a.End == store.Dismissed || a.End == store.Resumed) {
+			return a.Ended
+		}
+	}
+
+	return time.Time{}
+}
+
 // printer is the entry of a printer. The caller holds the lock.
-func (w *Watcher) printer(id string) *printer {
+func (w *Watcher) printer(id string) *View {
 	p, ok := w.printers[id]
 	if !ok {
-		p = &printer{}
+		p = &View{}
 		w.printers[id] = p
 	}
 
@@ -470,6 +476,11 @@ func (w *Watcher) check(ctx context.Context, s snapshot) error {
 
 	w.begin(ctx, s.Printer, job)
 
+	// A picture that waited may show the bed as the print before left it.
+	if s.Taken.Before(job.Started) {
+		return nil
+	}
+
 	data, err := w.read(ctx, s)
 	if err != nil {
 		return err
@@ -545,8 +556,7 @@ func (w *Watcher) begin(ctx context.Context, id string, job deviceapi.Job) {
 	w.mu.Lock()
 
 	if p := w.printer(id); p.Job != job.ID {
-		pictured := p.Pictured
-		*p = printer{View: View{Job: job.ID, JobName: nameOf(job), Pictured: pictured}}
+		*p = View{Job: job.ID, JobName: nameOf(job), Pictured: p.Pictured}
 	}
 
 	w.mu.Unlock()
@@ -556,22 +566,12 @@ func (w *Watcher) begin(ctx context.Context, id string, job deviceapi.Job) {
 		case a.Printer != id:
 		case a.Job != job.ID:
 			w.over(ctx, a)
-			w.awake(id)
 		case a.Pause == store.Paused && w.deps.Now().Sub(a.Raised) > pausing:
 			if _, err := w.end(a.ID, store.Resumed); err != nil {
 				w.deps.Log.WarnContext(ctx, "an alert could not be ended", "alert", a.ID, "error", err)
 			}
 		}
 	}
-}
-
-// awake lets a new print raise an alert at once.
-func (w *Watcher) awake(id string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	p := w.printer(id)
-	p.calm, p.since = time.Time{}, time.Time{}
 }
 
 func nameOf(job deviceapi.Job) string {
@@ -622,6 +622,7 @@ func (w *Watcher) add(s snapshot, score float64, shown []byte, bad float64) (beh
 		p.Readings = slices.Delete(p.Readings, 0, over)
 	}
 
+	answered := w.answered(s.Printer, p.Job)
 	scores := []float64{}
 	held := 0
 
@@ -637,7 +638,7 @@ func (w *Watcher) add(s snapshot, score float64, shown []byte, bad float64) (beh
 			continue
 		}
 
-		if r.Taken.After(p.since) {
+		if r.Taken.After(answered) {
 			behind = append(behind, *r)
 			scores = append(scores, r.Score)
 		}
@@ -648,7 +649,7 @@ func (w *Watcher) add(s snapshot, score float64, shown []byte, bad float64) (beh
 
 	standing := slices.ContainsFunc(w.deps.Store.Standing(), func(a store.Alert) bool { return a.Printer == s.Printer })
 
-	return behind, suspicious(scores, bad) && !standing && !now.Before(p.calm)
+	return behind, suspicious(scores, bad) && !standing && !now.Before(answered.Add(quiet))
 }
 
 // raise keeps the alert, pauses the printer when a person allowed that, and
@@ -672,12 +673,7 @@ func (w *Watcher) raise(ctx context.Context, id string, job deviceapi.Job, behin
 		return fmt.Errorf("raise the alert: %w", err)
 	}
 
-	alert.Pause = w.pause(ctx, id, job.ID)
-	if alert.Pause != store.NotAsked {
-		if _, err := w.deps.Store.Change(alert.ID, func(a *store.Alert) { a.Pause = alert.Pause }); err != nil {
-			w.deps.Log.WarnContext(ctx, "the outcome of a pause could not be kept", "alert", alert.ID, "error", err)
-		}
-	}
+	alert.Pause = w.pause(ctx, alert)
 
 	w.deps.Log.InfoContext(ctx, "a print looks like it failed",
 		"printer", id, "job", job.ID, "score", last.Score, "pause", alert.Pause)
@@ -704,17 +700,26 @@ type Raised struct {
 	Raised  time.Time `json:"raised"`
 }
 
-// pause pauses the print, when a person gave this module the right to operate
-// the printer. That grant is the switch. Nothing else records it.
-func (w *Watcher) pause(ctx context.Context, id, job string) store.Pause {
+// pause pauses the print of an alert, when a person gave this module the right
+// to operate the printer. That grant is the switch. Nothing else records it.
+//
+// Only the first alert of a print does it. A later one means that a person
+// looked at the print and let it go on, so it warns and leaves the print alone.
+func (w *Watcher) pause(ctx context.Context, alert store.Alert) store.Pause {
+	if slices.ContainsFunc(w.deps.Store.Alerts(alert.Printer), func(a store.Alert) bool {
+		return a.Job == alert.Job && a.ID != alert.ID
+	}) {
+		return store.NotAsked
+	}
+
 	decision, err := w.deps.Access.Check(ctx, accessapi.CheckParams{
-		Action: actionOperate, ObjectType: typeDevice, ObjectID: id,
+		Action: actionOperate, ObjectType: typeDevice, ObjectID: alert.Printer,
 	})
 	if err != nil {
 		w.deps.Log.WarnContext(ctx, "the server did not say whether the printer may be paused",
-			"printer", id, "error", err)
+			"printer", alert.Printer, "error", err)
 
-		return store.PauseFailed
+		return w.noted(ctx, alert.ID, store.PauseFailed)
 	}
 
 	if !decision.Allowed {
@@ -722,18 +727,43 @@ func (w *Watcher) pause(ctx context.Context, id, job string) store.Pause {
 	}
 
 	// The looks took a while. A print that ended or that a person paused in
-	// the meantime is left alone.
-	if now, printing, wrong := w.printing(ctx, id); wrong == nil && (!printing || now.ID != job) {
+	// the meantime is left alone, and so is one the server cannot name: the
+	// next print may be running by now.
+	now, printing, err := w.printing(ctx, alert.Printer)
+	if err != nil {
+		w.deps.Log.WarnContext(ctx, "the server did not say what is printed, so it is not paused",
+			"printer", alert.Printer, "error", err)
+
+		return w.noted(ctx, alert.ID, store.PauseFailed)
+	}
+
+	if !printing || now.ID != alert.Job {
 		return store.NotAsked
 	}
 
-	result, err := w.deps.Devices.Command(ctx, deviceapi.CommandParams{ID: id, Verb: pauseVerb})
-	if err != nil || !result.OK {
-		w.deps.Log.WarnContext(ctx, "the printer did not pause",
-			"printer", id, "reason", result.MachineReason, "error", err)
+	w.acting.Lock()
+	defer w.acting.Unlock()
 
-		return store.PauseFailed
+	if !slices.ContainsFunc(w.deps.Store.Standing(), func(a store.Alert) bool { return a.ID == alert.ID }) {
+		return store.NotAsked
 	}
 
-	return store.Paused
+	result, err := w.deps.Devices.Command(ctx, deviceapi.CommandParams{ID: alert.Printer, Verb: pauseVerb})
+	if err != nil || !result.OK {
+		w.deps.Log.WarnContext(ctx, "the printer did not pause",
+			"printer", alert.Printer, "reason", result.MachineReason, "error", err)
+
+		return w.noted(ctx, alert.ID, store.PauseFailed)
+	}
+
+	return w.noted(ctx, alert.ID, store.Paused)
+}
+
+// noted keeps what became of a pause with its alert.
+func (w *Watcher) noted(ctx context.Context, alert string, outcome store.Pause) store.Pause {
+	if _, err := w.deps.Store.Change(alert, func(a *store.Alert) { a.Pause = outcome }); err != nil {
+		w.deps.Log.WarnContext(ctx, "the outcome of a pause could not be kept", "alert", alert, "error", err)
+	}
+
+	return outcome
 }
