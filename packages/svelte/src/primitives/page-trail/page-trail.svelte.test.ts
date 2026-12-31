@@ -37,6 +37,34 @@ describe('PageTrail', () => {
     ).toHaveLength(0);
   });
 
+  // The heading under the trail names the page, so a phone draws one way back.
+  it('is the way back to the nearest parent alone on a phone', async () => {
+    const shell = document.createElement('div');
+    shell.style.container = 'app-shell / inline-size';
+    shell.style.inlineSize = '390px';
+    document.body.append(shell);
+    try {
+      await render(PageTrail, {
+        target: shell,
+        props: { trail, page: 'left-bracket-v4.bgcode' },
+      });
+
+      const drawn = [...shell.querySelectorAll('a')].filter(
+        (link) => link.getClientRects().length > 0,
+      );
+      expect(drawn.map((link) => link.textContent.trim())).toEqual([
+        'production',
+      ]);
+      // Out of sight, and still read out.
+      const marker = shell.querySelector('[data-slot="breadcrumb-page"]')!;
+      expect(marker.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+      expect(getComputedStyle(marker).display).not.toBe('none');
+      await expectNoViolations(shell);
+    } finally {
+      shell.remove();
+    }
+  });
+
   // Going up is a state change on this screen, not a navigation, so the crumb
   // must not announce itself as a link or offer "open in new tab".
   it('draws a crumb that changes state as a button', async () => {

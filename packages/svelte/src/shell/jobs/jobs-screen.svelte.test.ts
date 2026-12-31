@@ -256,7 +256,7 @@ describe('JobsScreen', () => {
     expect(lines()).toBe(1);
 
     // The smallest phone, a tablet and a small laptop.
-    for (const width of [360, 560, 1100]) {
+    for (const width of [360, 560, 1060]) {
       await page.viewport(width, 900);
       const scroller = container.querySelector('table')!.parentElement!;
 

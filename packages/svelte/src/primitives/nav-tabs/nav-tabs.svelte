@@ -16,16 +16,16 @@
 
 <nav aria-label={label} class={className}>
   <ScrollStrip {active} {tabs}>
-    <ul class="flex gap-6 border-b border-border">
+    <ul class="flex min-w-full gap-6 border-b border-border">
       {#each tabs as tab (tab.id)}
         <li>
           <a
             href={tab.href}
             aria-current={active === tab.id ? 'page' : undefined}
             class={[
-              'inline-flex min-h-11 items-center justify-center gap-2 border-b-2 px-1 pb-2 text-sm font-medium tracking-wider whitespace-nowrap uppercase transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+              'inline-flex min-h-11 items-center justify-center gap-2 border-b-2 px-1 pb-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
               active === tab.id
-                ? 'border-selected text-foreground'
+                ? 'border-control-on text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             ]}
           >

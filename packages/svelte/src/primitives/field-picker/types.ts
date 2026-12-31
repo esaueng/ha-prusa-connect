@@ -36,5 +36,7 @@ export interface FieldPickerProps {
    * two sit as one cluster.
    */
   size?: ControlSize;
+  /** Whether the panel is open. Bind it to open or close the panel from outside. */
+  open?: boolean;
   class?: ClassValue | undefined;
 }

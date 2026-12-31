@@ -411,11 +411,25 @@ describe('PrintersScreen', () => {
     });
     await render(PrintersScreen, { props: propsOf(4, listing) });
 
+    // The test page is as narrow as a phone, where the counts stand with the
+    // facets behind the Filters button, and the button counts the pressed one.
+    await page
+      .getByRole('button', {
+        name: t('primitives.listing.filters', { count: 0 }),
+      })
+      .click();
     await page
       .getByRole('button', { name: t('printers.issues.error', { count: 2 }) })
       .click();
 
     expect(lastAsked(listing)?.filters?.severity).toEqual(['error']);
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: t('primitives.listing.filters', { count: 1 }),
+        }),
+      )
+      .toBeVisible();
   });
 
   it('lets go of a severity from the no-match state in the hero shape', async () => {

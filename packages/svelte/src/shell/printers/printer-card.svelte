@@ -33,7 +33,6 @@
     PrinterIcon,
     Progress,
     RowActions,
-    Separator,
     SpoolIcon,
     TemperatureReading,
   } from '../../primitives';
@@ -72,9 +71,8 @@
   const canResume = $derived(available('resume_print'));
   const canStop = $derived(available('stop_print'));
 
-  // One telemetry box and its reading.
-  const BOX =
-    'flex min-w-0 items-center justify-center rounded-sm border border-border px-1.5 py-1';
+  // One reading's cell in the strip, and the reading.
+  const BOX = 'flex min-w-0 items-center justify-center px-1.5 py-1';
   const VALUE = 'flex min-w-0 items-center truncate tabular-nums';
 
   // Only a printer with a chamber gets its box, so an MK4 shows no dash.
@@ -103,6 +101,16 @@
   const stateLabel = $derived(t(PRINTER_STATE_LABEL_KEY[row.state]));
 
   const noJobLine = $derived(jobFallbackOf(row));
+
+  // An idle printer's state already says there is no print, and a printer
+  // that has nothing to say about one leaves no empty line.
+  const showsPrint = $derived.by(() => {
+    if (showProgressBar) return true;
+    if (!shows('job')) return false;
+    if (row.jobName !== undefined) return true;
+    if (row.state === 'IDLE' && !row.retired && shows('state')) return false;
+    return noJobLine !== undefined;
+  });
 
   // The bar names the print it measures.
   const progressLabel = $derived(
@@ -151,25 +159,22 @@
       {/if}
 
       <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div class="flex items-baseline justify-between gap-2">
+        <!-- One height whether or not the card shows a model, a state or a
+             menu here, so the readings below start level on every card. -->
+        <div class="flex h-7 items-center justify-between gap-2">
           <p class="min-w-0 truncate text-xs text-muted-foreground">
             {row.model === row.name ? '' : row.model}
           </p>
-          <span class="flex shrink-0 items-center gap-1 self-center">
+          <span class="flex shrink-0 items-center gap-1">
             {#if row.retired}
-              <Badge
-                mono
-                size="md"
-                variant="secondary"
-                class="min-w-28 shrink-0"
-              >
+              <Badge mono size="md" variant="secondary" class="shrink-0">
                 {t('printers.retired')}
               </Badge>
             {:else if shows('state')}
               <Badge
                 size="md"
                 variant={stateBadgeVariant(row.state)}
-                class="min-w-28 shrink-0"
+                class="shrink-0"
               >
                 {stateLabel}
               </Badge>
@@ -242,89 +247,15 @@
     </div>
   </CardHeader>
 
-  <div
-    class={[
-      row.state === 'IDLE' &&
-      !row.retired &&
-      shows('state') &&
-      row.jobName === undefined &&
-      !showProgressBar
-        ? 'hidden'
-        : 'flex',
-      'flex-col',
-      showProgressBar ? 'gap-2' : 'gap-1',
-      (showProgressBar || (shows('job') && row.jobName !== undefined)) &&
-        !row.retired &&
-        'mt-3',
-    ]}
-  >
-    <div
-      class="flex h-4 items-baseline justify-between gap-3 px-4 font-mono text-xs leading-4 text-muted-foreground @[24rem]/card:px-6"
-    >
-      {#if shows('job')}
-        {#if row.jobName === undefined}
-          {#if noJobLine !== undefined}<span class="min-w-0 truncate"
-              >{noJobLine}</span
-            >{/if}
-        {:else}
-          <div class="flex min-w-0 items-baseline gap-2">
-            <ClippedName name={row.jobName} class="min-w-0" />
-            {#if row.remaining !== undefined && !row.retired}
-              <span
-                class="shrink-0 whitespace-nowrap"
-                title={t('dashboard.printer.left', {
-                  time: formatDuration(row.remaining),
-                })}
-              >
-                {formatRemainingCompact(row.remaining)}
-              </span>
-            {/if}
-          </div>
-        {/if}
-      {:else}
-        <span></span>
-      {/if}
-      {#if progress !== null && shows('progress')}
-        <span class="ms-auto shrink-0 tabular-nums">{progress}%</span>
-      {/if}
-    </div>
-
-    <div
-      class={[
-        'items-center px-4 @[24rem]/card:px-6',
-        showProgressBar ? 'h-1' : 'h-0.5',
-        !showProgressBar &&
-        row.jobName === undefined &&
-        (noJobLine === t('printers.printStatusUnavailable') ||
-          noJobLine === t('printers.noJob'))
-          ? 'hidden'
-          : 'flex',
-      ]}
-    >
-      {#if showProgressBar}
-        <Progress
-          value={progress}
-          aria-label={progressLabel}
-          tone={PRINTER_STATE_PROGRESS_TONE[row.state]}
-          size="sm"
-          class={[
-            row.state === 'PRINTING' &&
-              '[&>[data-slot=progress-indicator]]:bg-primary',
-          ]}
-        />
-      {:else}
-        <Separator />
-      {/if}
-    </div>
-  </div>
-
-  <CardContent class="flex flex-1 flex-col gap-4">
-    {#if shows('nozzle') || shows('bed') || showChamber || shows('material')}
-      <!-- Four boxes in a row are too narrow for a reading and its target
-           until the card is wide, so they wrap two by two before that. -->
+  {#if shows('nozzle') || shows('bed') || showChamber || shows('material')}
+    <CardContent>
+      <!-- Directly under the name, so the readings of every card on a line
+           stand at one height whatever each printer is doing. Four in a row
+           are too narrow for a reading and its target until the card is wide,
+           so they wrap two by two before that. -->
       <dl
         class={[
-          'order-last mbs-auto grid gap-2 font-mono text-xs',
+          'grid rounded-sm bg-surface font-mono text-xs',
           showChamber
             ? 'grid-cols-2 @[28rem]/printer-card:grid-cols-4'
             : 'grid-cols-3',
@@ -384,8 +315,52 @@
           </div>
         {/if}
       </dl>
-    {/if}
+    </CardContent>
+  {/if}
 
+  {#if showsPrint}
+    <CardContent class="mt-1 flex flex-col gap-2">
+      <div
+        class="flex h-4 items-baseline justify-between gap-3 font-mono text-xs leading-4 text-muted-foreground"
+      >
+        {#if shows('job')}
+          {#if row.jobName === undefined}
+            <span class="min-w-0 truncate">{noJobLine}</span>
+          {:else}
+            <ClippedName name={row.jobName} class="min-w-0" />
+          {/if}
+        {/if}
+        <span class="ms-auto flex shrink-0 gap-2 whitespace-nowrap">
+          {#if shows('job') && row.jobName !== undefined && row.remaining !== undefined && !row.retired}
+            <span
+              title={t('dashboard.printer.left', {
+                time: formatDuration(row.remaining),
+              })}
+            >
+              {formatRemainingCompact(row.remaining)}
+            </span>
+          {/if}
+          {#if progress !== null && shows('progress')}
+            <span class="text-foreground tabular-nums">{progress}%</span>
+          {/if}
+        </span>
+      </div>
+      {#if showProgressBar}
+        <Progress
+          value={progress}
+          aria-label={progressLabel}
+          tone={PRINTER_STATE_PROGRESS_TONE[row.state]}
+          size="sm"
+          class={[
+            row.state === 'PRINTING' &&
+              '[&>[data-slot=progress-indicator]]:bg-primary',
+          ]}
+        />
+      {/if}
+    </CardContent>
+  {/if}
+
+  <CardContent data-part="card-note" class="flex flex-1 flex-col gap-4">
     {#if row.retired}
       <p class="text-sm text-muted-foreground">
         {retiredReasonOf(row.retired.reason)}
@@ -394,12 +369,12 @@
       <div class="flex flex-col gap-1">
         <p
           class={[
-            'flex items-start gap-2',
-            row.tier === 'critical' && 'text-base text-destructive-text',
-            row.tier === 'attention' && 'text-base text-warning-text',
+            'flex items-start gap-2 text-sm',
+            row.tier === 'critical' && 'text-destructive-text',
+            row.tier === 'attention' && 'text-warning-text',
             row.tier !== 'critical' &&
               row.tier !== 'attention' &&
-              'text-sm text-muted-foreground',
+              'text-muted-foreground',
           ]}
         >
           {#if row.severity !== undefined}
@@ -461,5 +436,11 @@
      card's own root, and covers nothing outside it. */
   :global([data-slot='printer-card']) {
     --card: var(--card-raised);
+  }
+
+  /* A card with nothing to add under its print ends there, without the gap
+     an empty part would take. */
+  :global([data-part='card-note']:not(:has(> :not(:empty)))) {
+    display: none;
   }
 </style>

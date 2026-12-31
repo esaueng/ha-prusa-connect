@@ -16,7 +16,7 @@
   data-slot="breadcrumb-list"
   class={[
     'flex min-w-0 flex-wrap break-words text-muted-foreground',
-    'items-baseline gap-form-gap text-lg font-normal',
+    'items-baseline gap-form-gap text-base font-normal',
     className,
   ]}
   {...rest}

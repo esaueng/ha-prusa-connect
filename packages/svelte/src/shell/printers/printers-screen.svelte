@@ -68,9 +68,10 @@
 
   type SortField = FleetListingSource['sorts'][number]['field'];
 
-  const GRID = 'grid auto-rows-fr gap-6 grid-cols-printers';
+  const GRID = 'grid gap-6 grid-cols-printers @max-xl/app-shell:gap-3';
 
-  const FRAME_GRID = 'grid auto-rows-fr grid-cols-frames gap-6';
+  const FRAME_GRID =
+    'grid auto-rows-fr grid-cols-frames gap-6 @max-xl/app-shell:gap-3';
 
   const SEARCH_DEBOUNCE_MS = 250;
 
@@ -344,7 +345,8 @@
     }}
   >
     <ArchiveIcon aria-hidden="true" />
-    {t('printers.retired.only')}
+    <!-- A phone's title line has room for the glyph and the add button. -->
+    <span class="@max-xl/app-shell:sr-only">{t('printers.retired.only')}</span>
   </Toggle>
 {/snippet}
 
@@ -396,8 +398,6 @@
 {/snippet}
 
 {#snippet beforeControls()}
-  {@render issueStrip()}
-
   {#if listing.sorts.length > 0 && listingState.view.value !== 'table'}
     <div class="flex items-center gap-1">
       <Select
@@ -469,13 +469,13 @@
     actions={fleetIsEmpty ? retiredToggle : headerActions}
   />
 
-  <Card density="flush" radius="md">
-    <div
-      class="flex min-w-0 flex-col gap-section-inline p-panel-padding-mobile @lg/card:p-panel-padding @lg/card:pt-section-block"
-    >
+  <Card density="listing" radius="md">
+    <CardContent class="flex min-w-0 flex-col gap-section-inline">
       {#if listing.loaded && listing.error === undefined && !fleetIsEmpty && listingState.shape === 'fleet'}
         <ListingToolbar
           search={searchFilter === undefined ? undefined : searchBox}
+          counts={issueStrip}
+          countsActive={selection.severity?.length ?? 0}
           {beforeControls}
           facets={listingState.facets}
           fields={FIELDS}
@@ -593,7 +593,7 @@
           <Pager {...listingState.pager} total={listing.total} />
         {/if}
       {/if}
-    </div>
+    </CardContent>
   </Card>
 
   {@render nearby?.()}

@@ -31,19 +31,11 @@
     : 'automatic'}
   class={['w-full gap-6', className]}
 >
-  {#if segmented}
-    <div
-      class="segmented-strip"
-      style:--tab-count={tabs.length}
-      data-dense={tabs.length > 7 ? '' : undefined}
-    >
-      {@render tabList()}
-    </div>
-  {:else}
+  <div class="tab-strip" data-segmented={segmented || undefined}>
     <ScrollStrip {active} {tabs}>
       {@render tabList()}
     </ScrollStrip>
-  {/if}
+  </div>
 
   <!-- The primitive mounts a panel per tab and hides the closed ones, so the
        body is drawn only for the open tab: a closed panel would otherwise
@@ -68,7 +60,7 @@
 </Tabs>
 
 {#snippet tabList()}
-  <TabsList class="h-auto gap-6">
+  <TabsList class="h-auto min-w-full gap-6">
     {#each tabs as tab (tab.id)}
       <TabsTrigger value={tab.id} class="min-h-11">
         {#if segmented && tab.icon}
@@ -84,98 +76,29 @@
 {/snippet}
 
 <style>
-  .segmented-strip {
-    container-type: inline-size;
+  .tab-strip {
+    container: tab-strip / inline-size;
   }
 
-  .segmented-strip :global([data-slot='tabs-list']) {
-    display: grid;
-    inline-size: 100%;
-    grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr));
-    align-items: stretch;
-    gap: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--color-surface);
+  .tab-strip :global([data-slot='tabs-list']) {
+    justify-content: flex-start;
   }
 
-  .segmented-strip :global([data-slot='tabs-trigger']) {
-    position: relative;
-    min-inline-size: 0;
-    min-block-size: var(--spacing-detail-tab-height);
-    padding: calc(var(--spacing) * 2);
-    border: 0;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    text-transform: none;
-    letter-spacing: normal;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .segmented-strip :global([data-slot='tabs-trigger'][data-state='active']) {
-    background: color-mix(
-      in oklab,
-      var(--color-card) 60%,
-      var(--color-secondary)
-    );
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .segmented-strip :global([data-slot='tabs-trigger']:focus-visible) {
-    outline: 2px solid var(--color-ring);
-    outline-offset: -2px;
-    box-shadow: none;
-  }
-
-  .segmented-strip :global([data-slot='tabs-trigger']:not(:last-child))::after {
-    content: '';
-    position: absolute;
-    inset-block: 27%;
-    inset-inline-end: 0;
-    inline-size: 1px;
-    background: var(--color-border);
-  }
-
-  .segmented-strip
-    :global([data-slot='tabs-trigger'][data-state='active'])::after,
-  .segmented-strip
-    :global([data-slot='tabs-trigger']:has(+ [data-state='active']))::after {
-    content: none;
-  }
-
-  @container (width <= 46rem) {
-    .segmented-strip :global([data-slot='tabs-list']) {
-      grid-template-columns: repeat(min(var(--tab-count), 4), minmax(0, 1fr));
+  /* In a narrow strip the words alone carry the tabs, so more of them stand on
+     the first screen. */
+  @container tab-strip (width < 36rem) {
+    .tab-strip :global([data-slot='tabs-list']) {
+      gap: calc(var(--spacing) * 5);
     }
-  }
 
-  /* Many tabs in one row leave a label no room beside its icon, so the label
-     would break inside a word. */
-  @container (46rem < width <= 64rem) {
-    .segmented-strip[data-dense]
+    .tab-strip[data-segmented]
       :global([data-slot='tabs-trigger'] > svg:first-child) {
       display: none;
     }
   }
 
-  @container (28rem < width <= 46rem) {
-    .segmented-strip :global([data-slot='tabs-trigger']:nth-child(4n))::after {
-      content: none;
-    }
-  }
-
-  @container (width <= 28rem) {
-    .segmented-strip :global([data-slot='tabs-list']) {
-      grid-template-columns: repeat(min(var(--tab-count), 3), minmax(0, 1fr));
-    }
-
-    .segmented-strip :global([data-slot='tabs-trigger']:nth-child(3n))::after {
-      content: none;
-    }
-  }
-
   @media (pointer: coarse) {
-    .segmented-strip :global([data-slot='tabs-trigger']) {
+    .tab-strip :global([data-slot='tabs-trigger']) {
       min-block-size: var(--spacing-touch-target);
     }
   }

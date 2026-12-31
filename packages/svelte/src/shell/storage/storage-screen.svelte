@@ -481,10 +481,8 @@
   {:else}
     <FaultAlert {fault} />
 
-    <Card density="panel">
-      <CardContent
-        class={[SPLIT_ROW, 'pt-section-block pb-panel-padding-mobile']}
-      >
+    <Card density="listing" radius="md">
+      <CardContent class={SPLIT_ROW}>
         <div class={SPLIT_LEADING}>
           {#if writable}
             <h2 class="mb-3 text-sm font-medium">
@@ -729,7 +727,7 @@
 
 {#snippet narrowing()}
   {@render afterFacets()}
-  <div class="min-w-0 grow basis-28">
+  <div class="min-w-0 grow basis-28 @max-xl/toolbar:basis-1/2">
     {@render searchBox()}
   </div>
 {/snippet}

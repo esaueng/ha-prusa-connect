@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -25,6 +25,35 @@ const openFacet = async (name: string): Promise<HTMLElement> => {
   const surface = panel();
   if (surface === null) throw new Error('no panel opened');
   return surface;
+};
+
+/** Draws the toolbar in the app's own container, and gives the way to turn the
+ * device: from one width straight to another. */
+const drawInShell = async (width: string) => {
+  const before = [window.innerWidth, window.innerHeight] as const;
+  onTestFinished(() => page.viewport(...before));
+  await page.viewport(1100, 800);
+  const { container, rerender } = await render(ListingToolbarProbe, {
+    withSearch: true,
+    withActions: true,
+    filtersActive: true,
+  });
+  container.classList.add('@container/app-shell');
+  const turn = async (to: string): Promise<void> => {
+    container.style.width = to;
+    for (let frame = 0; frame < 3; frame += 1) {
+      await new Promise((drawn) => requestAnimationFrame(drawn));
+    }
+  };
+  await turn(width);
+  const seen = (): string[] =>
+    [...container.querySelectorAll('input, button')]
+      .filter((control) => control.getBoundingClientRect().width > 0)
+      .map(
+        (control) =>
+          control.getAttribute('aria-label') ?? control.textContent.trim(),
+      );
+  return { turn, seen, rerender };
 };
 
 describe('ListingToolbar', () => {
@@ -109,6 +138,109 @@ describe('ListingToolbar', () => {
       b.bottom <= a.top;
     expect(apart).toBe(true);
   });
+
+  // A keyboard goes through the controls line by line, as they are seen.
+  it.each(['20rem', '24rem', '64rem'])(
+    'takes the focus through the toolbar in the order it is drawn at %s',
+    async (width) => {
+      const before = [window.innerWidth, window.innerHeight] as const;
+      onTestFinished(() => page.viewport(...before));
+      await page.viewport(1100, 800);
+      const { container } = await render(ListingToolbarProbe, {
+        withSearch: true,
+        withActions: true,
+        filtersActive: true,
+      });
+      container.style.width = width;
+      const filters = page.getByRole('button', { name: /^Filters/ });
+      if (filters.query() !== null) await filters.click();
+
+      const toolbar = container.querySelector('[data-slot="listing-toolbar"]')!;
+      const seen = [...toolbar.querySelectorAll('input, button')]
+        .map((control) => control.getBoundingClientRect())
+        .filter((box) => box.width > 0);
+      expect(seen.length).toBeGreaterThan(6);
+      for (const [index, box] of seen.entries()) {
+        const last = seen[index - 1];
+        if (last === undefined) continue;
+        const sameLine = box.top < last.bottom && last.top < box.bottom;
+        expect(
+          sameLine ? box.left >= last.left : box.top >= last.bottom,
+          `control ${String(index)}`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it.each([
+    ['320px', '1024px'],
+    ['1024px', '320px'],
+    ['390px', '844px'],
+  ])(
+    'draws the same controls at a width it came to from %s',
+    async (from, to) => {
+      const { turn, seen } = await drawInShell(to);
+      const fresh = seen();
+      expect(fresh.filter((name) => name === 'Fields')).toHaveLength(1);
+
+      await turn(from);
+      expect(seen()).not.toEqual(fresh);
+      await turn(to);
+
+      expect(seen()).toEqual(fresh);
+    },
+  );
+
+  it.each([
+    ['1024px', '320px'],
+    ['320px', '1024px'],
+    // The two sides of the breakpoint, which round to one whole pixel.
+    ['576.25px', '575.75px'],
+    ['575.75px', '576.25px'],
+  ])(
+    'keeps the field picker open and focused from %s to %s',
+    async (from, to) => {
+      const { turn } = await drawInShell(from);
+      const fields = page.getByRole('button', { name: 'Fields' });
+      await fields.click();
+      await expect
+        .poll(() => panel()?.contains(document.activeElement))
+        .toBe(true);
+
+      await turn(to);
+
+      await expect
+        .poll(
+          () =>
+            document.querySelectorAll('[data-slot="popover-content"]').length,
+        )
+        .toBe(1);
+      await expect
+        .poll(() => panel()?.contains(document.activeElement))
+        .toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(panel).toBeNull();
+      await expect.element(fields).toHaveFocus();
+    },
+  );
+
+  it.each(['320px', '1024px'])(
+    'closes the field picker of a listing that takes its fields away at %s',
+    async (width) => {
+      const { turn, rerender } = await drawInShell(width);
+      const fields = page.getByRole('button', { name: 'Fields' });
+      await fields.click();
+      await expect.poll(panel).not.toBeNull();
+
+      await rerender({ withFields: false });
+      await expect.element(fields).not.toBeInTheDocument();
+      await turn('700px');
+      await rerender({ withFields: true });
+
+      await expect.element(fields).toBeVisible();
+      await expect.poll(panel).toBeNull();
+    },
+  );
 
   it('offers Clear filters only while a filter is on', async () => {
     await render(ListingToolbarProbe, {});

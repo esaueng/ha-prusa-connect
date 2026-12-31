@@ -1,10 +1,9 @@
 <!--
   How far along a print is, as a bar in the colour of the printer's state.
 
-  A printer that reports no progress has no print to measure, so it draws the
-  empty track at the same height and no bar: the library's bar with no value
-  pulses as "still loading", which would read as a print on its way. The
-  core's printer cards draw a plain rule for the same reason.
+  A printer that reports no progress has no print to measure, so it keeps the
+  height of the bar and draws nothing: the library's bar with no value pulses
+  as "still loading", and an empty track reads as a print at zero.
 -->
 <script lang="ts">
   import { Progress } from '../../../primitives';
@@ -17,11 +16,7 @@
 </script>
 
 {#if view.progress === null}
-  <div
-    data-part="job-bar"
-    aria-hidden="true"
-    class="h-1.5 rounded-sm bg-border"
-  ></div>
+  <div data-part="job-bar" aria-hidden="true" class="h-1.5"></div>
 {:else}
   <Progress
     data-part="job-bar"

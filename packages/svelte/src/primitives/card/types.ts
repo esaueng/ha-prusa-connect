@@ -15,9 +15,11 @@ export type CardTone = 'default' | 'critical' | 'attention' | 'surface';
  * 8px between the parts), and `flush` has none for a card
  * whose content draws to the edge. `panel` is a page's own panel: the card
  * leaves the block padding to its content and insets it by the panel padding.
+ * `listing` is the panel a listing stands in: as `panel`, and on a phone it
+ * draws no frame, so the rows are as wide as the page.
  */
 export type CardDensity =
-  'default' | 'compact' | 'snug' | 'tight' | 'flush' | 'panel';
+  'default' | 'compact' | 'snug' | 'tight' | 'flush' | 'panel' | 'listing';
 
 /** The corner. `md` is the panel a screen stands its content in. */
 export type CardRadius = 'sm' | 'md';

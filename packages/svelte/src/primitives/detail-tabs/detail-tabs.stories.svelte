@@ -1,6 +1,11 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
+  import CameraIcon from '@lucide/svelte/icons/camera';
+  import FolderIcon from '@lucide/svelte/icons/folder';
+  import HistoryIcon from '@lucide/svelte/icons/history';
+  import SlidersIcon from '@lucide/svelte/icons/sliders-horizontal';
+
   import DetailTabs from './detail-tabs.svelte';
 
   const { Story } = defineMeta({
@@ -38,6 +43,38 @@
       { id: 'info', label: 'Info' },
     ]}
   />
+</Story>
+
+<!-- A printer's tabs. The icons stand where there is room, and a narrow strip
+     drops them so more of the names fit. -->
+<Story name="With Icons" asChild>
+  <div class="grid gap-6">
+    {#each ['w-3xl', 'w-90'] as width (width)}
+      <div class={width}>
+        <DetailTabs
+          segmented
+          active="status"
+          onChange={() => undefined}
+          tabs={[
+            {
+              id: 'status',
+              label: 'Now',
+              icon: CameraIcon,
+              panel: statusPanel,
+            },
+            { id: 'controls', label: 'Controls', icon: SlidersIcon },
+            {
+              id: 'files',
+              label: 'Files',
+              icon: FolderIcon,
+              panel: filesPanel,
+            },
+            { id: 'history', label: 'History', icon: HistoryIcon },
+          ]}
+        />
+      </div>
+    {/each}
+  </div>
 </Story>
 
 <!-- More tabs than the room holds: the strip scrolls and the edges fade. -->

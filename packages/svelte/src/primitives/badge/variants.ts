@@ -6,7 +6,7 @@ import type { BadgeSize, BadgeVariant } from './types';
 // The focus ring is Button's recipe. A bare span never takes focus, and the
 // ring is here because the `child` snippet can draw an anchor or a button.
 export const base =
-  'inline-flex w-fit shrink-0 items-center justify-center gap-2 overflow-hidden rounded-sm whitespace-nowrap transition-colors outline-none [button&]:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&>svg]:pointer-events-none';
+  'inline-flex w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-xs whitespace-nowrap transition-colors outline-none [button&]:cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&>svg]:pointer-events-none';
 
 // `[a&]` narrows a rule to the badge drawn as an anchor. A badge that is only
 // a label has nothing to hover, so the hover fills apply to the link form

@@ -23,7 +23,7 @@ it('measures the account form', async () => {
   const header = pane.firstElementChild as HTMLElement;
   expect(input.getBoundingClientRect().height).toBe(36);
   expect(getComputedStyle(input).fontSize).toBe('13.9994px');
-  expect(getComputedStyle(input).borderRadius).toBe('3px');
+  expect(getComputedStyle(input).borderRadius).toBe('6px');
   expect(getComputedStyle(label).fontSize).toBe('13.9994px');
   expect(header.getBoundingClientRect().height).toBe(36);
   expect(getComputedStyle(input.closest('form')!).gap).toBe('20px');
@@ -105,7 +105,7 @@ it('uses the flat Figma fill in dark and preserves keyboard focus', async () => 
     const style = getComputedStyle(input);
     expect(style.backgroundColor).toBe('rgb(42, 42, 42)');
     expect(style.borderColor).toBe(style.backgroundColor);
-    expect(style.borderRadius).toBe('3px');
+    expect(style.borderRadius).toBe('6px');
     expect(input.getBoundingClientRect().height).toBe(36);
     input.focus();
     expect(input.matches(':focus-visible')).toBe(true);

@@ -107,6 +107,21 @@ describe('Card', () => {
     );
   });
 
+  // The action takes its own width, and the title has the rest.
+  it.each(['366px', '480px'])(
+    'leaves the title the room beside a short action at %s',
+    async (width) => {
+      const card = await drawIn(width, { ...words, action: 'Edit' });
+
+      const columns = getComputedStyle(slot(card, 'card-header'))
+        .gridTemplateColumns.split(' ')
+        .map((column) => parseFloat(column));
+      const action = slot(card, 'card-action').getBoundingClientRect().width;
+      expect(columns).toHaveLength(2);
+      expect(columns[1]).toBeCloseTo(action, 0);
+    },
+  );
+
   // The card carries no role of its own. A caller that makes it a landmark
   // names it, and the name is the title.
   it('becomes a named landmark when the caller asks for one', async () => {
@@ -137,4 +152,32 @@ describe('Card tone', () => {
     ].map((card) => getComputedStyle(card).borderColor);
     expect(critical).not.toBe(plain);
   });
+});
+
+// A listing on a phone stands in the page's own inset. A frame around it would
+// take a tenth of the screen from every row.
+describe('Card density', () => {
+  it.each([
+    ['390px', '0px', '0px'],
+    ['900px', '1px', '24px'],
+  ])(
+    'frames a listing in a shell of %s with a border of %s and an inset of %s',
+    async (width, border, inset) => {
+      const shell = document.createElement('div');
+      shell.style.container = 'app-shell / inline-size';
+      shell.style.inlineSize = width;
+      document.body.append(shell);
+      hosts.push(shell);
+      await render(CardProbe, {
+        target: shell,
+        props: { ...words, density: 'listing' },
+      });
+
+      const card = shell.querySelector<HTMLElement>('[data-slot="card"]')!;
+      expect(getComputedStyle(card).borderTopWidth).toBe(border);
+      expect(getComputedStyle(slot(card, 'card-content')).paddingLeft).toBe(
+        inset,
+      );
+    },
+  );
 });
