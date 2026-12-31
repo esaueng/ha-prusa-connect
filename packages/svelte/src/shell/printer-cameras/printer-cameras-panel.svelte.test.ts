@@ -432,7 +432,8 @@ describe('PrinterCamerasPanel', () => {
         snapshotUrl: 'http://192.168.1.42/snap.jpg',
         streamUrl: '',
         snapshotEvery: '',
-        snapshotKeep: '',
+        // Not changed here, so the camera keeps what it has.
+        snapshotKeep: undefined,
       },
     ]);
   });
@@ -504,6 +505,29 @@ describe('PrinterCamerasPanel', () => {
         snapshotKeep,
       ]),
     ).toEqual([['', '0']]);
+  });
+
+  // The server deletes nothing for an age it cannot read. Without the setting
+  // it would delete after a week.
+  it('leaves an age it cannot write alone when something else is saved', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_keep: 0 }),
+    ]);
+    await draw(settings);
+
+    await expect
+      .element(page.getByRole('combobox', { name: 'Delete the pictures' }))
+      .toHaveTextContent('Never');
+    await page.getByRole('combobox', { name: 'Keep a picture' }).click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(
+      settings.saved.map(({ snapshotEvery, snapshotKeep }) => [
+        snapshotEvery,
+        snapshotKeep,
+      ]),
+    ).toEqual([['30s', undefined]]);
   });
 
   it.each([

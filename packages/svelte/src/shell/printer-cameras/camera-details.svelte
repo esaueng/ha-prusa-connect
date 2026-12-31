@@ -76,7 +76,15 @@
 
     return secondsOf(held) === 0 ? '' : held;
   });
-  const heldKeep = $derived(textOf(declared?.config.snapshot_keep));
+  // The API takes a number here too. The server cannot read one and deletes
+  // nothing, so the field shows it rather than the server's own age.
+  const heldKeep = $derived.by(() => {
+    const held = declared?.config.snapshot_keep;
+
+    return held === undefined || typeof held === 'string'
+      ? textOf(held)
+      : JSON.stringify(held);
+  });
 
   const type = $derived(declared === undefined ? '' : cameraTypeOf(declared));
 
@@ -152,7 +160,9 @@
       snapshotUrl: draft.snapshotUrl,
       streamUrl: draft.streamUrl,
       snapshotEvery: draft.every,
-      snapshotKeep: draft.keep,
+      // Left out unless it was changed here: a value this form cannot write
+      // must not turn into the server's own age.
+      snapshotKeep: draft.keep === heldKeep ? undefined : draft.keep,
     });
   };
 

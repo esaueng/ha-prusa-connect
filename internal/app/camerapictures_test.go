@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -14,7 +15,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/prusa3d/prusa-connect/internal/app/builtin"
 	"github.com/prusa3d/prusa-connect/internal/app/resource"
 	"github.com/prusa3d/prusa-connect/internal/extension/supervisor"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
@@ -130,6 +130,11 @@ func TestOldCameraPicturesAreDeletedAndNothingElseIs(t *testing.T) {
 type fewStores struct {
 	entries []storageapi.FileInfo
 	refuse  error
+	// now is what the storage holds under a name by the time it is looked at
+	// again, for a name that changed since the listing.
+	now map[string]storageapi.FileInfo
+	// onDelete runs with each deletion.
+	onDelete func()
 
 	mu      sync.Mutex
 	batches []int
@@ -147,7 +152,26 @@ func (s *fewStores) DeleteMany(_ context.Context, _ string, paths []string) erro
 
 	s.batches = append(s.batches, len(paths))
 
+	if s.onDelete != nil {
+		s.onDelete()
+	}
+
 	return s.refuse
+}
+
+func (s *fewStores) Stat(_ context.Context, _, name string) (storageapi.FileInfo, error) {
+	name = path.Base(name)
+	if changed, ok := s.now[name]; ok {
+		return changed, nil
+	}
+
+	for _, entry := range s.entries {
+		if entry.Name == name {
+			return entry, nil
+		}
+	}
+
+	return storageapi.FileInfo{}, os.ErrNotExist
 }
 
 // deleted is how many pictures each call so far was to delete.
@@ -161,10 +185,82 @@ func (s *fewStores) deleted() []int {
 func oldPictures(count int) []storageapi.FileInfo {
 	out := make([]storageapi.FileInfo, 0, count)
 	for i := range count {
-		out = append(out, storageapi.FileInfo{Name: cameraPictureName(time.Unix(int64(i), 0))})
+		out = append(out, storageapi.FileInfo{Name: cameraPictureName(time.Unix(int64(i), 0)), MTime: int64(i) + 1})
 	}
 
 	return out
+}
+
+// sweepBedCam sweeps the one camera these tests declare, as its settings say.
+func sweepBedCam(t *testing.T, cameras declaredCameras, held *fewStores) (int, error) {
+	t.Helper()
+
+	bedCam, err := ref.New(ref.KindCamera, "bed-cam")
+	require.NoError(t, err)
+
+	sweep := newCameraPictures(cameras, held, discard())
+	keep, err := sweep.keepOf(bedCam)
+	require.NoError(t, err)
+
+	return sweep.sweepOne(t.Context(), bedCam, keep)
+}
+
+// A person who chooses Never while a long sweep runs keeps what is left. A
+// setting that became unreadable, and a camera that was removed, end it too.
+func TestASweepEndsWhenTheCameraKeepsItsPicturesLonger(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(declaredCameras){
+		"never":      func(c declaredCameras) { c["bed-cam"] = `{"snapshot_keep":"0"}` },
+		"unreadable": func(c declaredCameras) { c["bed-cam"] = `{"snapshot_keep":"30d"}` },
+		"removed":    func(c declaredCameras) { delete(c, "bed-cam") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cameras := declaredCameras{"bed-cam": `{}`}
+			held := &fewStores{
+				entries:  oldPictures(3 * cameraPicturesBatch),
+				onDelete: func() { change(cameras) },
+			}
+
+			deleted, err := sweepBedCam(t, cameras, held)
+			require.Equal(t, name == "unreadable", err != nil)
+			require.Equal(t, cameraPicturesBatch, deleted)
+			require.Equal(t, []int{cameraPicturesBatch}, held.deleted())
+		})
+	}
+}
+
+// The storage deletes a folder with everything in it, so a name is looked at
+// again before it goes. One that is gone is no failure.
+func TestANameThatChangedSinceTheListingIsNotDeleted(t *testing.T) {
+	t.Parallel()
+
+	entries := oldPictures(4)
+	folder, again := entries[0], entries[1]
+	folder.IsDir = true
+	again.MTime = time.Now().Unix()
+
+	held := &fewStores{entries: entries, now: map[string]storageapi.FileInfo{folder.Name: folder, again.Name: again}}
+	deleted, err := sweepBedCam(t, declaredCameras{"bed-cam": `{}`}, held)
+	require.NoError(t, err)
+	require.Equal(t, 2, deleted)
+	require.Equal(t, []int{2}, held.deleted())
+}
+
+// The name alone may come from a camera with a wrong clock.
+func TestAPictureOfUnknownAgeStays(t *testing.T) {
+	t.Parallel()
+
+	entries := oldPictures(1)
+	entries[0].MTime = 0
+
+	held := &fewStores{entries: entries}
+	deleted, err := sweepBedCam(t, declaredCameras{"bed-cam": `{}`}, held)
+	require.NoError(t, err)
+	require.Zero(t, deleted)
+	require.Empty(t, held.deleted())
 }
 
 // A first sweep may find years of pictures. Each call to the storage has a time
@@ -173,9 +269,7 @@ func TestManyOldPicturesAreDeletedInBatches(t *testing.T) {
 	t.Parallel()
 
 	held := &fewStores{entries: oldPictures(2*cameraPicturesBatch + 1)}
-	sweep := newCameraPictures(declaredCameras{}, held, discard())
-
-	deleted, err := sweep.sweepOne(t.Context(), "bed-cam", builtin.CameraKeep{For: time.Hour, Storage: "local"})
+	deleted, err := sweepBedCam(t, declaredCameras{"bed-cam": `{}`}, held)
 	require.NoError(t, err)
 	require.Equal(t, 2*cameraPicturesBatch+1, deleted)
 	require.Equal(t, []int{cameraPicturesBatch, cameraPicturesBatch, 1}, held.deleted())
@@ -188,9 +282,7 @@ func TestARefusedDeletionStopsTheSweepOfThatCamera(t *testing.T) {
 
 	full := errors.New("read only")
 	held := &fewStores{entries: oldPictures(3 * cameraPicturesBatch), refuse: full}
-	sweep := newCameraPictures(declaredCameras{}, held, discard())
-
-	deleted, err := sweep.sweepOne(t.Context(), "bed-cam", builtin.CameraKeep{For: time.Hour, Storage: "local"})
+	deleted, err := sweepBedCam(t, declaredCameras{"bed-cam": `{}`}, held)
 	require.ErrorIs(t, err, full)
 	require.Zero(t, deleted)
 	require.Len(t, held.deleted(), 1)

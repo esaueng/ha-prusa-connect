@@ -240,8 +240,9 @@ pictures** in the same settings changes that for one camera, and the API takes i
 as `snapshot_keep`, for example `24h`. A duration has no unit for days, so 30
 days are `720h`. `0` keeps every picture, and then a short interval fills the
 disk over time. The server looks for old pictures once an hour, in the storage
-the camera's settings name now. It deletes no other file, and it leaves the
-pictures of a camera that was removed.
+the camera's settings name now. It goes by the name, so a file you put into that
+folder under a name of this form counts as a picture. Every other file stays, and
+so do the pictures of a camera that was removed.
 
 ```yaml
 resources:
