@@ -25,10 +25,12 @@
     onSelectedChange,
     withSearch = false,
     withActions = false,
+    withFields = true,
   }: {
     mode?: 'multiple' | 'single';
     withSearch?: boolean;
     withActions?: boolean;
+    withFields?: boolean;
     filtersActive?: boolean;
     onClearFilters?: () => void;
     onSelectedChange?: (next: string[]) => void;
@@ -82,7 +84,7 @@
   ]}
   {filtersActive}
   {onClearFilters}
-  fields={FIELDS}
+  fields={withFields ? FIELDS : undefined}
   fieldState={{
     visible,
     onToggle: (id: string) => {

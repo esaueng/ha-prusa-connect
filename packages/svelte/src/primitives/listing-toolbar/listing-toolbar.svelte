@@ -109,8 +109,12 @@
   // hands its open panel to the other, so a phone turned on its side keeps the
   // panel and the keyboard focus in it.
   let openPicker = $state<'narrow' | 'wide'>();
-  let widePicker = $state<HTMLElement>();
-  let width = $state(0);
+  // Zero while it is not displayed. The toolbar's own width would not tell: it
+  // is read in whole pixels, and the breakpoint can fall inside one.
+  let widePickerWidth = $state(0);
+  const hasPicker = $derived(
+    view !== undefined && fields !== undefined && fieldState !== undefined,
+  );
 
   const setPicker = (which: 'narrow' | 'wide', open: boolean): void => {
     if (open) openPicker = which;
@@ -118,9 +122,9 @@
   };
 
   $effect(() => {
-    if (width === 0 || widePicker === undefined) return;
-    const drawn = widePicker.offsetWidth > 0 ? 'wide' : 'narrow';
-    if (untrack(() => openPicker) !== undefined) openPicker = drawn;
+    const drawn = widePickerWidth > 0 ? 'wide' : 'narrow';
+    if (!hasPicker) openPicker = undefined;
+    else if (untrack(() => openPicker) !== undefined) openPicker = drawn;
   });
 
   const narrowed = $derived(
@@ -200,7 +204,6 @@
 <!-- `items-start`: when the filters run onto further lines, `trailing` and
      the view switch stay level with the first one. -->
 <div
-  bind:clientWidth={width}
   data-slot="listing-toolbar"
   class={['@container/toolbar flex flex-wrap items-start gap-2', className]}
 >
@@ -299,7 +302,10 @@
       {#if view}
         <ListingControls {view} class="@max-xl/toolbar:ms-auto">
           {#if fields && fieldState}
-            <div bind:this={widePicker} class="shrink-0 @max-xl/toolbar:hidden">
+            <div
+              bind:offsetWidth={widePickerWidth}
+              class="shrink-0 @max-xl/toolbar:hidden"
+            >
               <FieldPicker
                 {fields}
                 state={fieldState}

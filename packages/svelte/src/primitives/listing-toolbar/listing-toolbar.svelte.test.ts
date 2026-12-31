@@ -33,7 +33,7 @@ const drawInShell = async (width: string) => {
   const before = [window.innerWidth, window.innerHeight] as const;
   onTestFinished(() => page.viewport(...before));
   await page.viewport(1100, 800);
-  const { container } = await render(ListingToolbarProbe, {
+  const { container, rerender } = await render(ListingToolbarProbe, {
     withSearch: true,
     withActions: true,
     filtersActive: true,
@@ -53,7 +53,7 @@ const drawInShell = async (width: string) => {
         (control) =>
           control.getAttribute('aria-label') ?? control.textContent.trim(),
       );
-  return { turn, seen };
+  return { turn, seen, rerender };
 };
 
 describe('ListingToolbar', () => {
@@ -194,6 +194,9 @@ describe('ListingToolbar', () => {
   it.each([
     ['1024px', '320px'],
     ['320px', '1024px'],
+    // The two sides of the breakpoint, which round to one whole pixel.
+    ['576.25px', '575.75px'],
+    ['575.75px', '576.25px'],
   ])(
     'keeps the field picker open and focused from %s to %s',
     async (from, to) => {
@@ -218,6 +221,24 @@ describe('ListingToolbar', () => {
       await userEvent.keyboard('{Escape}');
       await expect.poll(panel).toBeNull();
       await expect.element(fields).toHaveFocus();
+    },
+  );
+
+  it.each(['320px', '1024px'])(
+    'closes the field picker of a listing that takes its fields away at %s',
+    async (width) => {
+      const { turn, rerender } = await drawInShell(width);
+      const fields = page.getByRole('button', { name: 'Fields' });
+      await fields.click();
+      await expect.poll(panel).not.toBeNull();
+
+      await rerender({ withFields: false });
+      await expect.element(fields).not.toBeInTheDocument();
+      await turn('700px');
+      await rerender({ withFields: true });
+
+      await expect.element(fields).toBeVisible();
+      await expect.poll(panel).toBeNull();
     },
   );
 
