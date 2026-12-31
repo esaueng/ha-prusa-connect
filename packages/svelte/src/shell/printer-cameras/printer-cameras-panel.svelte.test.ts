@@ -431,8 +431,40 @@ describe('PrinterCamerasPanel', () => {
         printer: PRINTER,
         snapshotUrl: 'http://192.168.1.42/snap.jpg',
         streamUrl: '',
+        snapshotEvery: '',
       },
     ]);
+  });
+
+  it.each([
+    ['generic', 'core/generic'],
+    ["a module's", 'com.github.aux.acme.cams/buddy3d'],
+  ])('sets how often a picture of %s camera is kept', async (_name, type) => {
+    const settings = fakeSettings([declaration('bed-cam', type, {})]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Never');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['30s']);
+  });
+
+  it('shows an interval set elsewhere, and turns it off', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_every: '1m30s' }),
+    ]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Every 1m30s');
+    await every.click();
+    await page.getByRole('option', { name: 'Never' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['']);
   });
 
   it('holds every control while a change is on its way', async () => {

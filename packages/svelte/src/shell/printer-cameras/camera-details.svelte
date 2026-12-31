@@ -1,8 +1,9 @@
 <!--
   What sits beside a camera's picture in the Cameras tab: what the camera
-  serves and where it is sent its pictures. A person who may change a generic
-  or MJPEG camera also changes the addresses it is read from here. A module's
-  camera gets its own section below.
+  serves and where it is sent its pictures. A person who may change the camera
+  also sets how often the server keeps a picture of it, and the addresses a
+  generic or MJPEG camera is read from. A module's camera gets its own section
+  below.
 -->
 <script lang="ts">
   import {
@@ -12,7 +13,7 @@
     type CameraDraft,
     printerOf,
   } from '../../data';
-  import { t, type FaultText } from '../../i18n';
+  import { formatDuration, t, type FaultText } from '../../i18n';
   import {
     Button,
     FaultAlert,
@@ -20,11 +21,18 @@
     Input,
     KeyValueList,
     type KeyValueRow,
+    Label,
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
     Tabs,
     TabsContent,
     TabsList,
     TabsTrigger,
   } from '../../primitives';
+  import { everyChoices, secondsOf } from './snapshot-every';
 
   let {
     camera,
@@ -51,6 +59,9 @@
     onSave: (draft: CameraDraft) => void;
   } = $props();
 
+  const uid = $props.id();
+  const everyId = `${uid}-every`;
+
   // A setting the server holds as anything but text fills nothing.
   const textOf = (value: unknown): string =>
     typeof value === 'string' ? value : '';
@@ -58,6 +69,29 @@
   // What is typed, until the camera is read again after a save.
   let snapshotUrl = $derived(textOf(declared?.config.snapshot_url));
   let streamUrl = $derived(textOf(declared?.config.stream_url));
+
+  // A select reads an empty value as nothing chosen, so no pictures has a
+  // value of its own.
+  const NEVER = 'never';
+
+  // An interval of no length keeps no pictures, as an absent one does.
+  const heldEvery = $derived.by(() => {
+    const held = textOf(declared?.config.snapshot_every);
+
+    return secondsOf(held) === 0 ? '' : held;
+  });
+  let every = $derived(heldEvery);
+  const everyOptions = $derived(
+    everyChoices(heldEvery).map(({ value, seconds }) => ({
+      value: value || NEVER,
+      label:
+        value === ''
+          ? t('printerCameras.form.everyNone')
+          : t('printerCameras.form.everyTime', {
+              time: seconds === undefined ? value : formatDuration(seconds),
+            }),
+    })),
+  );
 
   const type = $derived(declared === undefined ? '' : cameraTypeOf(declared));
   // A generic camera needs no address: with none it takes the pictures the
@@ -67,7 +101,8 @@
 
   const changed = $derived(
     declared !== undefined &&
-      (snapshotUrl.trim() !== textOf(declared.config.snapshot_url) ||
+      (every !== heldEvery ||
+        snapshotUrl.trim() !== textOf(declared.config.snapshot_url) ||
         streamUrl.trim() !== textOf(declared.config.stream_url)),
   );
   const missingUrl = $derived(
@@ -83,6 +118,7 @@
       printer: printerOf(declared) ?? deviceId,
       snapshotUrl,
       streamUrl,
+      snapshotEvery: every,
     });
   };
 
@@ -170,7 +206,7 @@
   <KeyValueList {rows} />
 {/snippet}
 
-{#if writable && takesUrls}
+{#if writable}
   <Tabs value="settings">
     <TabsList>
       <TabsTrigger value="settings">
@@ -185,29 +221,57 @@
         {#if fault}
           <FaultAlert {fault} />
         {/if}
-        <Field
-          label={t('printerCameras.form.snapshotUrl')}
-          {...needsUrl
-            ? {}
-            : { description: t('printerCameras.form.snapshotUrlNote') }}
-          error={changed && missingUrl
-            ? t('printerCameras.form.missingUrl')
-            : ''}
-          control={Input}
-          controlProps={urlProps(snapshotUrl, (next) => {
-            snapshotUrl = next;
-          })}
-        />
-        <Field
-          label={t('printerCameras.form.streamUrl')}
-          {...needsUrl
-            ? {}
-            : { description: t('printerCameras.form.streamUrlNote') }}
-          control={Input}
-          controlProps={urlProps(streamUrl, (next) => {
-            streamUrl = next;
-          })}
-        />
+        {#if takesUrls}
+          <Field
+            label={t('printerCameras.form.snapshotUrl')}
+            {...needsUrl
+              ? {}
+              : { description: t('printerCameras.form.snapshotUrlNote') }}
+            error={changed && missingUrl
+              ? t('printerCameras.form.missingUrl')
+              : ''}
+            control={Input}
+            controlProps={urlProps(snapshotUrl, (next) => {
+              snapshotUrl = next;
+            })}
+          />
+          <Field
+            label={t('printerCameras.form.streamUrl')}
+            {...needsUrl
+              ? {}
+              : { description: t('printerCameras.form.streamUrlNote') }}
+            control={Input}
+            controlProps={urlProps(streamUrl, (next) => {
+              streamUrl = next;
+            })}
+          />
+        {/if}
+        <!-- Not a `Field`: a select's name belongs on its trigger. -->
+        <div class="flex flex-col gap-2">
+          <Label for={everyId}>{t('printerCameras.form.every')}</Label>
+          <Select
+            value={every || NEVER}
+            items={everyOptions}
+            disabled={busy}
+            onValueChange={(next: string) => {
+              every = next === NEVER ? '' : next;
+            }}
+          >
+            <SelectTrigger id={everyId} aria-describedby={`${everyId}-note`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {#each everyOptions as option (option.value)}
+                <SelectItem value={option.value} label={option.label}>
+                  {option.label}
+                </SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+          <p id={`${everyId}-note`} class="text-sm text-muted-foreground">
+            {t('printerCameras.form.everyNote')}
+          </p>
+        </div>
         <div>
           <Button
             type="submit"

@@ -30,7 +30,7 @@ export const declaration = (
 });
 
 export const CAMERAS: readonly CameraDeclaration[] = [
-  declaration('bed-cam', 'push', {}),
+  declaration('bed-cam', 'push', { snapshot_every: '30s' }),
   declaration('door-cam', 'mjpeg', {
     snapshot_url: 'http://192.168.1.40/snap.jpg',
   }),

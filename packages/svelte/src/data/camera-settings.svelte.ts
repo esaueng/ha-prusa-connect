@@ -24,6 +24,11 @@ export interface CameraDraft {
   readonly snapshotUrl?: string | undefined;
   /** The stream: rtsp:// for H.264, or http:// for MJPEG. */
   readonly streamUrl?: string | undefined;
+  /**
+   * How often the server keeps a picture, as a duration such as 30s. Empty
+   * keeps none, and a draft that does not name it changes nothing.
+   */
+  readonly snapshotEvery?: string | undefined;
 }
 
 /** Each act this store sends is a save or a removal. */
@@ -49,6 +54,11 @@ export const printerOf = (camera: CameraDeclaration): string | undefined => {
 export const cameraTypeOf = (camera: CameraDeclaration): string =>
   camera.type.replace(/^core\//, '');
 
+// The types whose addresses a person fills in. Any other camera's addresses
+// are its module's, or were written through the API.
+const takesAddresses = (type: string): boolean =>
+  type === 'generic' || type === 'mjpeg';
+
 // The settings a draft writes for a camera of one type. A URL left empty is
 // left out, so the driver declares no such endpoint rather than one it cannot
 // fetch.
@@ -57,7 +67,8 @@ const configOf = (
   type: string,
 ): Record<string, unknown> => {
   const config: Record<string, unknown> = { [PRINTER_KEY]: draft.printer };
-  if (type !== 'generic' && type !== 'mjpeg') return config;
+  if (draft.snapshotEvery) config.snapshot_every = draft.snapshotEvery;
+  if (!takesAddresses(type)) return config;
 
   const snapshot = draft.snapshotUrl?.trim();
   const stream = draft.streamUrl?.trim();
@@ -157,8 +168,9 @@ export class CameraSettings {
 
   /**
    * Adds a camera, or changes the one the list holds under the draft's name.
-   * A change keeps the settings the draft does not name, such as a snapshot
-   * history, and keeps the type, which only a removal changes.
+   * A change keeps the settings the draft does not name, such as the storage
+   * its pictures are kept in, and keeps the type, which only a removal
+   * changes.
    */
   save(draft: CameraDraft): Promise<boolean> {
     const held = this.#items.find((camera) => camera.name === draft.name);
@@ -175,7 +187,10 @@ export class CameraSettings {
             this.#client,
             held.name,
             held.type,
-            { ...this.#keptOf(held), ...configOf(draft, cameraTypeOf(held)) },
+            {
+              ...this.#keptOf(held, draft),
+              ...configOf(draft, cameraTypeOf(held)),
+            },
             held.version,
           ),
     );
@@ -188,12 +203,19 @@ export class CameraSettings {
     );
   }
 
-  // The settings a change keeps. The endpoints are the draft's to set, so an
-  // endpoint the draft clears is cleared rather than kept.
-  #keptOf(camera: CameraDeclaration): Record<string, unknown> {
+  // The settings a change keeps. An endpoint that is the draft's to set and
+  // that the draft clears is cleared rather than kept. So is the interval, for
+  // a draft that names one.
+  #keptOf(
+    camera: CameraDeclaration,
+    draft: CameraDraft,
+  ): Record<string, unknown> {
     const kept = { ...camera.config };
-    delete kept.snapshot_url;
-    delete kept.stream_url;
+    if (takesAddresses(cameraTypeOf(camera))) {
+      delete kept.snapshot_url;
+      delete kept.stream_url;
+    }
+    if (draft.snapshotEvery !== undefined) delete kept.snapshot_every;
 
     return kept;
   }
