@@ -187,7 +187,14 @@
 
   /* The wall view leaves no one to scroll. */
   :global([data-part='kiosk']) .camera-wall {
-    grid-template-columns: repeat(var(--across), minmax(0, 1fr));
     overflow-y: hidden;
+  }
+
+  /* Narrower than this the cards stack and grow with what they hold
+     (board-grid.svelte), so every picture is in sight without help. */
+  @container board (width >= 40rem) {
+    :global([data-part='kiosk']) .camera-wall {
+      grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    }
   }
 </style>

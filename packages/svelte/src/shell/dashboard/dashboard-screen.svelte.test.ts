@@ -253,6 +253,49 @@ describe('the dashboard screen', () => {
     },
   );
 
+  // On a narrow wall screen the card grows with its pictures, so the pictures
+  // must not follow its height as well.
+  it('reports no resize loop on a narrow wall screen that changes its width', async () => {
+    const before = [window.innerWidth, window.innerHeight] as const;
+    onTestFinished(() => page.viewport(...before));
+    await page.viewport(390, 844);
+    const errors: string[] = [];
+    const note = (event: Event): void => {
+      // A picture that does not load is an event of the same name.
+      if (!(event instanceof ErrorEvent)) return;
+      errors.push(event.message);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('error', note, { capture: true });
+    onTestFinished(() => {
+      window.removeEventListener('error', note, { capture: true });
+    });
+    const printers = Array.from({ length: 5 }, (_, index) =>
+      fakeDevice(`p${String(index)}`, `Printer ${String(index)}`),
+    );
+    await open({
+      dashboards: [],
+      printers,
+      cameras: heldCameras(printers),
+      kiosk: true,
+    });
+    await expect
+      .poll(
+        () => document.querySelectorAll('[data-part="camera-wall"] li').length,
+      )
+      .toBe(5);
+
+    for (const width of [320, 460, 550]) {
+      await page.viewport(width, 844);
+      for (let frame = 0; frame < 4; frame += 1) {
+        await new Promise((drawn) => requestAnimationFrame(drawn));
+      }
+    }
+
+    expect(errors).toEqual([]);
+  });
+
   it('draws each card, a placeholder for a type no module declares, and the note', async () => {
     await open({ id: 4 });
 
