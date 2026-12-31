@@ -16,19 +16,18 @@
   wraps. The controls that stand elsewhere in a wide toolbar are written twice
   and one of the two is not displayed: moving them with `order` would send the
   keyboard focus back and forth between the lines.
+
+  No wrapper is a size container of its own. Where one stops being a container
+  because the toolbar got narrow, Chromium keeps the old answer to the
+  toolbar's queries inside it when the toolbar gets wide again.
 -->
 <script lang="ts">
-  import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import ListFilterIcon from '@lucide/svelte/icons/list-filter';
   import { Toggle as TogglePrimitive } from 'bits-ui';
+  import { untrack } from 'svelte';
 
   import { formatNumber, t } from '../../i18n';
   import Button from '../button/button.svelte';
-  import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-  } from '../collapsible';
   import {
     CONTROL_FILL,
     CONTROL_RING,
@@ -105,6 +104,24 @@
 
   // Whether the filters behind the Filters button are open.
   let filtersOpen = $state(false);
+
+  // Which of the two field pickers is open. One that is not displayed any more
+  // hands its open panel to the other, so a phone turned on its side keeps the
+  // panel and the keyboard focus in it.
+  let openPicker = $state<'narrow' | 'wide'>();
+  let widePicker = $state<HTMLElement>();
+  let width = $state(0);
+
+  const setPicker = (which: 'narrow' | 'wide', open: boolean): void => {
+    if (open) openPicker = which;
+    else if (openPicker === which) openPicker = undefined;
+  };
+
+  $effect(() => {
+    if (width === 0 || widePicker === undefined) return;
+    const drawn = widePicker.offsetWidth > 0 ? 'wide' : 'narrow';
+    if (untrack(() => openPicker) !== undefined) openPicker = drawn;
+  });
 
   const narrowed = $derived(
     filtersActive ??
@@ -183,16 +200,16 @@
 <!-- `items-start`: when the filters run onto further lines, `trailing` and
      the view switch stay level with the first one. -->
 <div
+  bind:clientWidth={width}
   data-slot="listing-toolbar"
   class={['@container/toolbar flex flex-wrap items-start gap-2', className]}
 >
-  <!-- The basis is room for one facet or picker. As a size container the
-       side has no content minimum, so with a search it takes the search's
-       own: narrower than that, the other side wraps under this one rather
-       than the search running under it. -->
+  <!-- The basis is room for one facet or picker. With a search the side is
+       never narrower than the search's own minimum: the other side wraps
+       under this one rather than the search running under it. -->
   <div
     class={[
-      '@container/listing flex grow basis-24 flex-wrap items-center gap-2 @max-xl/toolbar:contents',
+      'flex grow basis-24 flex-wrap items-center gap-2 @max-xl/toolbar:contents',
       search && 'min-w-40',
     ]}
   >
@@ -212,33 +229,11 @@
         {@render search()}
       </div>
     {/if}
-    <div class="contents @max-xl/toolbar:hidden @max-md/listing:hidden">
+    <div class="contents @max-xl/toolbar:hidden">
       {@render facetControls()}
       {@render counts?.()}
     </div>
     {#if foldable}
-      <!-- The filters of a wide toolbar whose own side is narrow, beside a
-           wide `trailing`: they open in place. -->
-      <Collapsible
-        bind:open={filtersOpen}
-        class="hidden @max-xl/toolbar:hidden @max-md/listing:block"
-      >
-        <CollapsibleTrigger
-          class="min-h-touch-target gap-2 rounded-sm bg-secondary px-control-inline"
-        >
-          {t('primitives.listing.filters', { count: activeCount })}
-          <ChevronRightIcon
-            aria-hidden="true"
-            class="size-4 group-aria-expanded/collapsible-trigger:rotate-90"
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div class="flex flex-wrap items-center gap-2 pt-2">
-            {@render facetControls()}
-            {@render counts?.()}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
       <div class="hidden shrink-0 @max-xl/toolbar:block">
         <Button
           variant="secondary"
@@ -266,7 +261,14 @@
     {@render afterFacets?.()}
     {#if view && fields && fieldState}
       <div class="hidden shrink-0 @max-xl/toolbar:block">
-        <FieldPicker {fields} state={fieldState} />
+        <FieldPicker
+          {fields}
+          state={fieldState}
+          bind:open={
+            () => openPicker === 'narrow',
+            (open: boolean) => setPicker('narrow', open)
+          }
+        />
       </div>
     {/if}
     {#if narrowed}
@@ -295,7 +297,20 @@
         </div>
       {/if}
       {#if view}
-        <ListingControls {fields} {fieldState} {view} />
+        <ListingControls {view} class="@max-xl/toolbar:ms-auto">
+          {#if fields && fieldState}
+            <div bind:this={widePicker} class="shrink-0 @max-xl/toolbar:hidden">
+              <FieldPicker
+                {fields}
+                state={fieldState}
+                bind:open={
+                  () => openPicker === 'wide',
+                  (open: boolean) => setPicker('wide', open)
+                }
+              />
+            </div>
+          {/if}
+        </ListingControls>
       {/if}
     </div>
   {/if}

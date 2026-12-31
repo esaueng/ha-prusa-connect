@@ -32,12 +32,11 @@
 
 <div
   data-slot="listing-controls"
-  class={['flex items-center gap-2 @max-xl/toolbar:ms-auto', className]}
+  class={['flex items-center gap-2', className]}
 >
   {@render children?.()}
   {#if fields && fieldState}
-    <!-- A narrow toolbar draws the picker on its first line instead. -->
-    <FieldPicker {fields} state={fieldState} class="@max-xl/toolbar:hidden" />
+    <FieldPicker {fields} state={fieldState} />
   {/if}
   <ViewModeToggle
     value={view.value}

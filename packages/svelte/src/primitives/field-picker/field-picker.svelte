@@ -44,8 +44,11 @@
     state: fieldState,
     label,
     size = 'sm',
+    open = $bindable(false),
     class: className,
   }: FieldPickerProps = $props();
+
+  let trigger = $state<HTMLElement | null>(null);
 
   const triggerSize = $derived<ButtonIconSize>(`icon-${size}`);
 
@@ -81,8 +84,8 @@
   );
 </script>
 
-<Popover>
-  <PopoverTrigger>
+<Popover bind:open>
+  <PopoverTrigger bind:ref={trigger}>
     {#snippet child({ props })}
       <Button
         {...props}
@@ -113,6 +116,12 @@
     align="end"
     sideOffset={6}
     collisionPadding={12}
+    onCloseAutoFocus={(event: Event) => {
+      // The panel can be opened from outside while the focus is elsewhere, and
+      // bits-ui would send it back there.
+      event.preventDefault();
+      trigger?.focus();
+    }}
     class="w-60 p-2"
   >
     {#each fields as field (field.id)}
