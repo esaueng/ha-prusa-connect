@@ -63,9 +63,8 @@
 
   const { clock } = dashboardContext();
 
-  // One heater box and its reading, as the core's printer card draws them.
-  const BOX =
-    'flex min-w-0 items-center justify-center rounded-sm border border-border px-1.5 py-1';
+  // One reading's cell in the strip, as the core's printer card draws them.
+  const BOX = 'flex min-w-0 items-center justify-center px-1.5 py-1';
   const VALUE = 'flex min-w-0 items-center truncate tabular-nums';
 
   // The words of an issue take the tint of how loud it is. Only the two
@@ -253,12 +252,12 @@
   {/if}
 
   {#if showsHeat}
-    <!-- In a tile of many the boxes go last, under the print. -->
+    <!-- In a tile of many the readings go last, under the print. -->
     <dl
       class={[
-        'grid gap-2 font-mono text-xs',
-        // A tile of many is narrow, and a box per line would make each
-        // printer tall, so its boxes go two by two from the start. Four in a
+        'grid rounded-sm bg-surface font-mono text-xs',
+        // A tile of many is narrow, and a reading per line would make each
+        // printer tall, so they go two by two from the start. Four in a
         // row are too narrow for a reading and its target until the face is
         // wide.
         dense ? 'grid-cols-2' : 'grid-cols-1',

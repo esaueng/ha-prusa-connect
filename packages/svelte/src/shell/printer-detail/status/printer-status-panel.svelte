@@ -314,7 +314,7 @@
          narrower than that plus the controls, the controls move to a line of
          their own, so they never draw over the name. Stacked over the bar,
          the same basis would be a height. -->
-    <div class={['flex min-w-0 flex-1 items-center gap-3', row && 'basis-56']}>
+    <div class={['flex min-w-0 flex-1 items-center gap-3', row && 'basis-72']}>
       {@render plate(job.name)}
       <ClippedName name={job.name} class="min-w-0 flex-1 font-mono text-base" />
     </div>

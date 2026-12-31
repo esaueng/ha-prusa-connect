@@ -138,3 +138,31 @@ describe('Card tone', () => {
     expect(critical).not.toBe(plain);
   });
 });
+
+// A listing on a phone stands in the page's own inset. A frame around it would
+// take a tenth of the screen from every row.
+describe('Card density', () => {
+  it.each([
+    ['390px', '0px', '0px'],
+    ['900px', '1px', '24px'],
+  ])(
+    'frames a listing in a shell of %s with a border of %s and an inset of %s',
+    async (width, border, inset) => {
+      const shell = document.createElement('div');
+      shell.style.container = 'app-shell / inline-size';
+      shell.style.inlineSize = width;
+      document.body.append(shell);
+      hosts.push(shell);
+      await render(CardProbe, {
+        target: shell,
+        props: { ...words, density: 'listing' },
+      });
+
+      const card = shell.querySelector<HTMLElement>('[data-slot="card"]')!;
+      expect(getComputedStyle(card).borderTopWidth).toBe(border);
+      expect(getComputedStyle(slot(card, 'card-content')).paddingLeft).toBe(
+        inset,
+      );
+    },
+  );
+});

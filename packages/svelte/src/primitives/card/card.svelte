@@ -34,7 +34,10 @@
     density === 'snug' && 'gap-2 py-4',
     density === 'tight' && 'gap-1 py-2',
     density === 'flush' && 'gap-0 py-0',
-    density === 'panel' && 'gap-4 py-0 @[24rem]/card:gap-6',
+    (density === 'panel' || density === 'listing') &&
+      'gap-4 py-0 @[24rem]/card:gap-6',
+    density === 'listing' &&
+      '@max-xl/app-shell:border-0 @max-xl/app-shell:bg-transparent',
     tone === 'default' &&
       'border border-border bg-card not-dark:border-panel-outline',
     tone === 'critical' && 'border border-destructive bg-destructive/5',
@@ -86,5 +89,17 @@
 
   [data-density='panel'] > :global([data-slot='card-content']) {
     @apply px-panel-padding-mobile @lg/card:px-panel-padding;
+  }
+
+  [data-density='listing'] > :global([data-slot='card-content']) {
+    @apply p-panel-padding-mobile @lg/card:p-panel-padding;
+  }
+
+  /* A phone has no room for a frame inside the page inside another frame, so
+     the page's own inset is the only one a listing keeps there. */
+  @container app-shell (width < 36rem) {
+    [data-density='listing'] > :global([data-slot='card-content']) {
+      padding: 0;
+    }
   }
 </style>

@@ -246,9 +246,37 @@
     white-space: normal;
   }
 
-  @container dashboard-tile (14rem <= width < 40rem) {
+  @container dashboard-tile (14rem <= width < 20rem) {
     .summary-group[data-pickup] {
       grid-column: span 2;
+    }
+  }
+
+  /* A phone: the five counts share one row, the figure over its name, with
+     the accent line at one height under all of them. */
+  @container dashboard-tile (20rem <= width < 40rem) {
+    .summary-counts {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: calc(var(--spacing) * 2);
+    }
+
+    .summary-group {
+      grid-template: 'icon figure' auto 'label label' 1fr 'line line' auto / auto minmax(
+          0,
+          1fr
+        );
+      align-content: stretch;
+      column-gap: var(--spacing);
+      border-inline-start: 0;
+      padding-inline-start: 0;
+    }
+
+    .summary-label {
+      align-self: start;
+    }
+
+    .summary-group::before {
+      inline-size: calc(var(--spacing) * 5);
     }
   }
 

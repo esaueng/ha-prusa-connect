@@ -117,6 +117,20 @@
   </Card>
 </Story>
 
+<!-- The panel of a listing. On a phone it draws no frame and no inset. -->
+<Story name="Listing" asChild>
+  <div class="grid gap-6">
+    <Card class="w-4xl" density="listing" radius="md">
+      <CardContent>Three printers</CardContent>
+    </Card>
+    <div class="@container/app-shell w-90">
+      <Card density="listing" radius="md">
+        <CardContent>Three printers</CardContent>
+      </Card>
+    </div>
+  </div>
+</Story>
+
 <!-- A page's own panel: the content carries the block padding. -->
 <Story name="Panel" asChild>
   <Card class="w-80" density="panel" radius="md">

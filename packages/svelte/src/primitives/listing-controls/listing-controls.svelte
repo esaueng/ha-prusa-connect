@@ -32,16 +32,17 @@
 
 <div
   data-slot="listing-controls"
-  class={['flex items-center gap-2', className]}
+  class={['flex items-center gap-2 @max-xl/toolbar:contents', className]}
 >
   {@render children?.()}
   {#if fields && fieldState}
-    <FieldPicker {fields} state={fieldState} />
+    <FieldPicker {fields} state={fieldState} class="@max-xl/toolbar:order-3" />
   {/if}
   <ViewModeToggle
     value={view.value}
     onValueChange={view.onValueChange}
     options={view.options}
     label={view.label}
+    class="@max-xl/toolbar:order-5 @max-xl/toolbar:ms-auto"
   />
 </div>

@@ -75,7 +75,9 @@ describe('PrinterCard', () => {
       props: { row: idle, shows: everything },
     });
     await expect.element(page.getByText('Idle', { exact: true })).toBeVisible();
-    await expect.element(page.getByText('No print running')).not.toBeVisible();
+    await expect
+      .element(page.getByText('No print running'))
+      .not.toBeInTheDocument();
     await shown.unmount();
 
     await render(PrinterCard, {

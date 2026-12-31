@@ -11,7 +11,7 @@
   import CardFooter from '../primitives/card/card-footer.svelte';
   import CardHeader from '../primitives/card/card-header.svelte';
   import CardTitle from '../primitives/card/card-title.svelte';
-  import type { CardTone } from '../primitives/card/types';
+  import type { CardDensity, CardTone } from '../primitives/card/types';
   import Card from '../primitives/card/card.svelte';
 
   interface Props {
@@ -24,6 +24,7 @@
     /** Names the card as a landmark region, the way a page section does. */
     landmark?: boolean;
     tone?: CardTone;
+    density?: CardDensity;
   }
 
   let {
@@ -34,11 +35,13 @@
     action,
     landmark = false,
     tone = 'default',
+    density = 'default',
   }: Props = $props();
 </script>
 
 <Card
   {tone}
+  {density}
   role={landmark ? 'region' : undefined}
   aria-labelledby={landmark ? 'card-probe-title' : undefined}
 >

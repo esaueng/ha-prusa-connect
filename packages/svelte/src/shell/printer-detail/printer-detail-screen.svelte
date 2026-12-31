@@ -218,7 +218,6 @@
     {#if prompt}{@render prompt()}{/if}
 
     <DetailTabs
-      class={device && !retired ? 'mt-section-gap' : undefined}
       segmented
       {tabs}
       {active}
@@ -233,7 +232,7 @@
     <PrinterIcon
       model={printerArtworkOf(device)}
       reported={device.model}
-      class="size-32"
+      class="size-14 @[40rem]/detail-header:size-32"
     />
   {/if}
 {/snippet}

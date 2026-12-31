@@ -71,8 +71,8 @@
 </script>
 
 <div class="relative">
-  <div bind:this={viewport} class="overflow-x-auto">
-    <div bind:this={strip} class="w-max">
+  <div bind:this={viewport} class="strip-viewport overflow-x-auto">
+    <div bind:this={strip} class="w-max min-w-full">
       {@render children()}
     </div>
   </div>
@@ -80,14 +80,26 @@
     <div
       data-slot="tab-strip-edge"
       aria-hidden="true"
-      class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-background to-transparent"
+      class="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-background to-transparent not-dark:from-shell-canvas"
     ></div>
   {/if}
   {#if after}
     <div
       data-slot="tab-strip-edge"
       aria-hidden="true"
-      class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-background to-transparent"
+      class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-background to-transparent not-dark:from-shell-canvas"
     ></div>
   {/if}
 </div>
+
+<style>
+  /* The fading edge says that there is more, so the strip draws no bar under
+     its own rule. */
+  .strip-viewport {
+    scrollbar-width: none;
+  }
+
+  .strip-viewport::-webkit-scrollbar {
+    display: none;
+  }
+</style>

@@ -8,12 +8,18 @@
   longer fit beside it. `trailing` and the field picker and view switch sit
   apart from them, at the end of the first line, and drop to a line of their
   own only when they would leave the filters too narrow to use.
+
+  A narrow toolbar draws two lines. The first is the search with the Filters button and
+  the field picker, the second the sort and the view switch. The wrappers are
+  `display: contents` there, so every control is a child of the one row that
+  wraps, and `order` says which line it stands on.
 -->
 <script lang="ts">
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+  import ListFilterIcon from '@lucide/svelte/icons/list-filter';
   import { Toggle as TogglePrimitive } from 'bits-ui';
 
-  import { t } from '../../i18n';
+  import { formatNumber, t } from '../../i18n';
   import Button from '../button/button.svelte';
   import {
     Collapsible,
@@ -43,6 +49,8 @@
   let {
     search,
     afterFacets,
+    counts,
+    countsActive = 0,
     beforeControls,
     trailing,
     facets = [],
@@ -81,7 +89,8 @@
 
   const activeCount = $derived(
     facets.reduce((sum, facet) => sum + facet.selected.length, 0) +
-      toggles.filter((flag) => flag.pressed).length,
+      toggles.filter((flag) => flag.pressed).length +
+      countsActive,
   );
 
   const narrowed = $derived(
@@ -164,48 +173,84 @@
        than the search running under it. -->
   <div
     class={[
-      '@container/listing flex grow basis-24 flex-wrap items-center gap-2',
-      search && 'min-w-40 @max-sm/toolbar:basis-full',
+      '@container/listing flex grow basis-24 flex-wrap items-center gap-2 @max-xl/toolbar:contents',
+      search && 'min-w-40',
     ]}
   >
     {#if search}
       <!-- A block, so the search's own box (which holds its clear button)
            takes the whole width this gives it. -->
       <div
-        class="max-w-sm min-w-40 grow basis-48 @max-sm/toolbar:max-w-none @max-sm/toolbar:basis-full"
+        class={[
+          'max-w-sm min-w-40 grow basis-48 @max-xl/toolbar:order-1 @max-xl/toolbar:max-w-none @max-xl/toolbar:min-w-0',
+          // Wide enough that a sort or an act goes to the second line, and
+          // no wider where the view switch still fits on the first.
+          (beforeControls ?? trailing)
+            ? '@max-xl/toolbar:basis-1/2'
+            : '@max-xl/toolbar:basis-2/5',
+        ]}
       >
         {@render search()}
       </div>
     {/if}
-    <div class="contents @max-md/listing:hidden">
+    <div class="contents @max-xl/toolbar:hidden @max-md/listing:hidden">
       {@render facetControls()}
+      {@render counts?.()}
     </div>
-    {#if facets.length > 0 || toggles.length > 0}
-      <Collapsible class="hidden @max-md/listing:block">
+    {#if facets.length > 0 || toggles.length > 0 || counts}
+      <Collapsible
+        class="hidden @max-xl/toolbar:contents @max-md/listing:block"
+      >
         <CollapsibleTrigger
-          class="min-h-touch-target gap-2 rounded-sm border border-input px-control-inline"
+          class="min-h-touch-target gap-2 rounded-sm bg-secondary px-control-inline @max-xl/toolbar:relative @max-xl/toolbar:order-2 @max-xl/toolbar:w-touch-target @max-xl/toolbar:shrink-0 @max-xl/toolbar:justify-center @max-xl/toolbar:p-0"
         >
-          {t('primitives.listing.filters', { count: activeCount })}
+          <ListFilterIcon
+            aria-hidden="true"
+            class="hidden size-icon-min @max-xl/toolbar:block"
+          />
+          <span class="@max-xl/toolbar:sr-only">
+            {t('primitives.listing.filters', { count: activeCount })}
+          </span>
+          {#if activeCount > 0}
+            <span
+              aria-hidden="true"
+              class="absolute -end-1 -top-1 hidden size-4 place-items-center rounded-full bg-primary font-mono text-xs leading-none text-primary-foreground tabular-nums @max-xl/toolbar:grid"
+            >
+              {formatNumber(activeCount)}
+            </span>
+          {/if}
           <ChevronRightIcon
             aria-hidden="true"
-            class="size-4 group-aria-expanded/collapsible-trigger:rotate-90"
+            class="size-4 group-aria-expanded/collapsible-trigger:rotate-90 @max-xl/toolbar:hidden"
           />
         </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div class="flex flex-wrap gap-2 pt-2">{@render facetControls()}</div>
+        <CollapsibleContent
+          class="@max-xl/toolbar:order-last @max-xl/toolbar:basis-full"
+        >
+          <div
+            class="flex flex-wrap items-center gap-2 pt-2 @max-xl/toolbar:pt-0"
+          >
+            {@render facetControls()}
+            {@render counts?.()}
+          </div>
         </CollapsibleContent>
       </Collapsible>
     {/if}
     {@render afterFacets?.()}
     {#if narrowed}
-      <Button variant="ghost" size="sm" onclick={clearFilters}>
+      <Button
+        variant="ghost"
+        size="sm"
+        class="@max-xl/toolbar:order-last"
+        onclick={clearFilters}
+      >
         {t('primitives.listing.clearFilters')}
       </Button>
     {/if}
     {#if beforeControls}
       <div
         data-slot="listing-toolbar-actions"
-        class="ms-auto flex max-w-full flex-wrap items-center gap-2"
+        class="ms-auto flex max-w-full flex-wrap items-center gap-2 @max-xl/toolbar:order-4 @max-xl/toolbar:ms-0 @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
       >
         {@render beforeControls()}
       </div>
@@ -215,9 +260,15 @@
   {#if trailing !== undefined || view !== undefined}
     <div
       data-slot="listing-toolbar-actions"
-      class="ms-auto flex shrink-0 items-center gap-2"
+      class="ms-auto flex shrink-0 items-center gap-2 @max-xl/toolbar:contents"
     >
-      {@render trailing?.()}
+      {#if trailing}
+        <div
+          class="contents @max-xl/toolbar:order-4 @max-xl/toolbar:flex @max-xl/toolbar:grow @max-xl/toolbar:basis-2/5"
+        >
+          {@render trailing()}
+        </div>
+      {/if}
       {#if view}
         <ListingControls {fields} {fieldState} {view} />
       {/if}

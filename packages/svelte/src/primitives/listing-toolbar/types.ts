@@ -19,6 +19,13 @@ export interface ListingToolbarProps {
   search?: Snippet | undefined;
   /** Drawn after the facets and toggles, in the left group: a summary strip. */
   afterFacets?: Snippet | undefined;
+  /**
+   * Counts that filter when pressed, drawn after the facets. In a narrow
+   * toolbar they stand with the facets behind the Filters button.
+   */
+  counts?: Snippet | undefined;
+  /** How many of `counts` are pressed: the Filters button adds them to its number. */
+  countsActive?: number | undefined;
   /** Drawn last among the filters, at the end of their line: a sort. */
   beforeControls?: Snippet | undefined;
   /**

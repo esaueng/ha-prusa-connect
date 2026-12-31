@@ -258,14 +258,14 @@
      on the grey page; this is the same hue dark enough to clear 4.5:1 on it
      and on a card. */
   --link: #b63100;
-  --secondary: oklch(96.415349% 0 0);
+  --secondary: oklch(95% 0.0035 277.7);
   --secondary-foreground: oklch(22.212874% 0 0);
-  --secondary-hovered: oklch(90.365199% 0 0);
+  --secondary-hovered: oklch(91% 0.0077 277.7);
   --muted: oklch(93.402524% 0 0);
   --muted-foreground: oklch(52.080655% 0 0);
   --accent: oklch(93.402524% 0 0);
   /* A filled, quieter panel for a container that groups other things, so the hairline border can mean "interactive or alarming" elsewhere. No --surface-foreground: text on it stays --foreground / --muted-foreground, which contrast.test.ts measures on it. */
-  --surface: oklch(96.415349% 0 0);
+  --surface: oklch(97% 0.003 277.7);
   /* Step 11 rather than the scale's step 9, so --destructive-foreground clears 4.5:1 on it and on its hover step; contrast.test.ts measures each pair. */
   --destructive: var(--color-red-light-11);
   /* A tinted plane for a toned notice, one per tone, rather than laying every
@@ -280,7 +280,7 @@
   --destructive-pressed: var(--color-red-light-12);
   /* One step darker than --destructive, so it clears 4.5:1 on the grey page as well as on a card. */
   --destructive-text: var(--color-red-light-12);
-  --border: oklch(78.260371% 0 0);
+  --border: oklch(88.8% 0.0093 277.7);
   --input: var(--color-gray-light-10);
   /* Opaque, so it clears WCAG 1.4.11's 3:1 on every surface it is offset from. */
   --ring: oklch(59.842125% 0.147407 264.655225);
@@ -496,8 +496,8 @@
 /* @shape */
 :root {
   --corner-xs: 2px;
-  --corner-sm: 3px;
-  --corner-md: 5px;
+  --corner-sm: 6px;
+  --corner-md: 6px;
 
   /* One multiplier over the spacing unit and the type scale rather than a size
      per step, so the ratios between the steps cannot drift. Deliberately not
@@ -995,10 +995,10 @@ body {
   --spacing-dashboard-panel-padding: 1.25rem;
   --spacing-dashboard-padding-block: 1rem;
   --spacing-dashboard-heading-gap: 0.75rem;
-  --spacing-panel-padding: 2.5rem;
-  --spacing-panel-padding-mobile: 1.875rem;
+  --spacing-panel-padding: 1.5rem;
+  --spacing-panel-padding-mobile: 1rem;
   --spacing-section-inline: 1.25rem;
-  --spacing-section-block: 1.875rem;
+  --spacing-section-block: 1.5rem;
   --spacing-form-indent: 2.5rem;
   --spacing-profile-avatar: 6rem;
   --spacing-profile-edit-icon: 1rem;

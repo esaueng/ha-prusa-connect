@@ -37,6 +37,13 @@
   }}
 />
 
+<!-- On a phone the trail is the way back to the nearest parent alone. -->
+<Story name="On A Phone" asChild>
+  <div class="@container/app-shell w-90">
+    <PageTrail trail={folders} page="left-bracket-v4.bgcode" />
+  </div>
+</Story>
+
 <!-- A detail whose parent is the same screen with the listing back in place,
      not another page. The crumb is a button and reads like the links above. -->
 <Story

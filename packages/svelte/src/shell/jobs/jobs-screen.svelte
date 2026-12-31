@@ -211,20 +211,16 @@
     <!-- As tall as the window: the list's rows are taller than the
          skeleton's, and a shorter card leaves the footer on screen for the
          arriving list to push down. -->
-    <Card density="panel" class="min-h-svh">
-      <CardContent
-        class="flex flex-col gap-section-inline pt-section-block pb-panel-padding-mobile @lg/card:pb-panel-padding"
-      >
+    <Card density="listing" radius="md" class="min-h-svh">
+      <CardContent class="flex flex-col gap-section-inline">
         {@render toolbar()}
         <ListingSkeleton label={t('jobs.loading')} art rows={5} />
       </CardContent>
     </Card>
   {:else if nothingPrintedYet}
     <!-- No toolbar: there is nothing to filter, sort or reshape yet. -->
-    <Card density="panel">
-      <CardContent
-        class="pt-section-block pb-panel-padding-mobile @lg/card:pb-panel-padding"
-      >
+    <Card density="listing" radius="md">
+      <CardContent>
         <EmptyState
           icon={InboxIcon}
           heading={t('jobs.empty.heading')}
@@ -234,10 +230,8 @@
       </CardContent>
     </Card>
   {:else}
-    <Card density="panel">
-      <CardContent
-        class="flex flex-col gap-section-inline pt-section-block pb-panel-padding-mobile @lg/card:pb-panel-padding"
-      >
+    <Card density="listing" radius="md">
+      <CardContent class="flex flex-col gap-section-inline">
         {@render toolbar()}
 
         {#if listing.total === 0}

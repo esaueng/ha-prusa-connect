@@ -11,6 +11,7 @@
   import SelectTrigger from '../select/select-trigger.svelte';
   import SelectValue from '../select/select-value.svelte';
   import Switch from '../switch/switch.svelte';
+  import Toggle from '../toggle/toggle.svelte';
   import { viewModes } from '../view-mode';
   import ListingToolbar from './listing-toolbar.svelte';
 
@@ -269,6 +270,39 @@
       {fieldState}
       view={viewState}
     />
+  </div>
+</Story>
+
+{#snippet issueCounts()}
+  <Toggle size="sm" aria-label="2 errors" pressed>2</Toggle>
+  <Toggle size="sm" aria-label="1 warning">1</Toggle>
+{/snippet}
+
+<!-- The counts stand beside the facets, and on a phone behind Filters. -->
+<Story name="With Counts" asChild>
+  <div class="grid gap-6">
+    <div class="w-4xl">
+      <ListingToolbar
+        search={searchBox}
+        facets={two}
+        counts={issueCounts}
+        countsActive={1}
+        filtersActive
+        beforeControls={sortBox}
+        view={viewState}
+      />
+    </div>
+    <div class="w-90">
+      <ListingToolbar
+        search={searchBox}
+        facets={two}
+        counts={issueCounts}
+        countsActive={1}
+        filtersActive
+        beforeControls={sortBox}
+        view={viewState}
+      />
+    </div>
   </div>
 </Story>
 

@@ -12,7 +12,7 @@
   data-slot="page-header"
   class={['flex flex-wrap items-center justify-between gap-3', className]}
 >
-  <h1 class="text-lg font-semibold">{title}</h1>
+  <h1 class="text-xl font-semibold">{title}</h1>
 
   {#if actions ?? action}
     <div

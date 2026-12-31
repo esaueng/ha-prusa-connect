@@ -53,7 +53,7 @@
       aria-describedby={labelId}
       aria-keyshortcuts="ArrowLeft ArrowRight Enter"
       title={t('table.resizeColumn')}
-      class="absolute inset-e-0 inset-bs-1 inset-be-1 z-10 w-3 cursor-col-resize touch-none rounded-sm outline-none select-none before:absolute before:inset-y-0 before:inset-e-0 before:w-px before:bg-border hover:before:bg-control-on focus-visible:ring-2 focus-visible:ring-ring active:before:bg-control-on [.sr-only>&]:hidden [:has([role=checkbox])>&]:hidden"
+      class="absolute inset-e-0 inset-bs-1 inset-be-1 z-10 w-3 cursor-col-resize touch-none rounded-sm outline-none select-none before:absolute before:inset-y-0 before:inset-e-0 before:w-px before:bg-transparent before:transition-colors hover:before:bg-control-on focus-visible:ring-2 focus-visible:ring-ring active:before:bg-control-on [.sr-only>&]:hidden [:has([role=checkbox])>&]:hidden [thead:hover_&]:before:bg-border"
     ></button>
   {:else}
     {@render children?.()}

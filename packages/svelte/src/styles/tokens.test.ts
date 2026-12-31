@@ -74,7 +74,7 @@ const CONTRACT: [string, string, string][] = [
   ['--muted', 'oklch(93.402524% 0 0)', '#1b1b1b'],
   ['--muted-foreground', 'oklch(52.080655% 0 0)', '#b8b8b8'],
   ['--accent', 'oklch(93.402524% 0 0)', 'oklch(28.50174% 0 0)'],
-  ['--border', 'oklch(78.260371% 0 0)', 'oklch(28.50174% 0 0)'],
+  ['--border', 'oklch(88.8% 0.0093 277.7)', 'oklch(28.50174% 0 0)'],
   ['--selected', 'oklch(89.758125% 0.050058 257.676519)', '#364976'],
   ['--selected-foreground', 'oklch(22.212874% 0 0)', '#fff'],
   ['--selected-hovered', 'oklch(85.403746% 0.057175 257.45333)', '#425890'],
@@ -134,7 +134,7 @@ const CONTRACT: [string, string, string][] = [
     'var(--color-yellow-light-12)',
     'var(--color-yellow-dark-11)',
   ],
-  ['--surface', 'oklch(96.415349% 0 0)', 'oklch(20.019309% 0 0)'],
+  ['--surface', 'oklch(97% 0.003 277.7)', 'oklch(20.019309% 0 0)'],
   ['--info', 'var(--color-blue-light-9)', 'var(--color-blue-dark-9)'],
   ['--info-surface', 'var(--color-blue-light-3)', 'var(--color-blue-dark-3)'],
   ['--info-foreground', '#000', '#000'],
@@ -159,9 +159,9 @@ const CONTRACT: [string, string, string][] = [
   ['--state-error-edge', '#dd7b7d', '#dd7b7d'],
   ['--state-moving', '#cfe6f3', '#34475a'],
   ['--state-moving-edge', '#5fb4dd', '#5fb4dd'],
-  ['--secondary', 'oklch(96.415349% 0 0)', '#2a2a2a'],
+  ['--secondary', 'oklch(95% 0.0035 277.7)', '#2a2a2a'],
   ['--secondary-foreground', 'oklch(22.212874% 0 0)', '#fff'],
-  ['--secondary-hovered', 'oklch(90.365199% 0 0)', '#323232'],
+  ['--secondary-hovered', 'oklch(91% 0.0077 277.7)', '#323232'],
   ['--input', 'var(--color-gray-light-10)', 'var(--color-gray-dark-10)'],
 ];
 
@@ -169,7 +169,7 @@ const CONTRACT: [string, string, string][] = [
 const REGISTERED = CONTRACT.map(([token]) => token);
 
 /** The largest corner radius the theme may use. */
-const RADIUS_CAP = 5;
+const RADIUS_CAP = 6;
 
 const declaredTokens = (block: string): string[] =>
   [...block.matchAll(/^\s*(--[a-z0-9-]+):/gm)].map((match) => match[1]!);
@@ -304,8 +304,8 @@ describe('visual language', () => {
 
     it.each([
       ['--corner-xs', '2px'],
-      ['--corner-sm', '3px'],
-      ['--corner-md', '5px'],
+      ['--corner-sm', '6px'],
+      ['--corner-md', '6px'],
       ['--density', '0.73'],
       ['--text-size-factor', '1'],
     ])('%s is %s', (token, value) => {

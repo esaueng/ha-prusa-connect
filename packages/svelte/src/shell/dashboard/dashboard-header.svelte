@@ -70,13 +70,19 @@
     operators: 'dashboard.visibility.operators',
     admins: 'dashboard.visibility.admins',
   };
+
+  // On a phone the acts stand on the name's line as glyphs, so their words
+  // stay only for a reader who hears them.
+  const NAME = '@max-xl/app-shell:sr-only';
 </script>
 
 <header
   data-part="dashboard-header"
   class="flex flex-wrap items-center justify-between gap-3"
 >
-  <div class="flex min-w-0 flex-1 basis-80 items-center gap-2">
+  <div
+    class="flex min-w-0 flex-1 basis-80 items-center gap-2 @max-xl/app-shell:basis-0"
+  >
     <DashboardSwitcher {id} {name} {onNew} />
     {#if visibility !== 'everyone'}
       <Badge variant="secondary" class="shrink-0">
@@ -85,17 +91,17 @@
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center gap-2">
+  <div class="flex flex-wrap items-center gap-2 @max-xl/app-shell:gap-1">
     {#if rights.write}
       <Button variant="secondary" data-part="dashboard-edit" onclick={onEdit}>
         <PencilIcon aria-hidden="true" />
-        {t('dashboard.action.edit')}
+        <span class={NAME}>{t('dashboard.action.edit')}</span>
       </Button>
     {/if}
     {#if id !== undefined}
       <Button variant="ghost" data-part="dashboard-share" onclick={onShare}>
         <Share2Icon aria-hidden="true" />
-        {t('dashboard.action.share')}
+        <span class={NAME}>{t('dashboard.action.share')}</span>
       </Button>
     {/if}
     <Button
@@ -106,7 +112,7 @@
       }}
     >
       <MonitorIcon aria-hidden="true" />
-      {t('dashboard.action.kiosk')}
+      <span class={NAME}>{t('dashboard.action.kiosk')}</span>
     </Button>
     {#if rights.write && id !== undefined}
       <DropdownMenu>

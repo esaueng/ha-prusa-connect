@@ -15,8 +15,14 @@
   Settings are top-level destinations, the rail already marks which one is
   current, and a one-crumb trail above a heading that says the same word is
   furniture.
+
+  The heading under the trail names the page, so the trail is small and quiet.
+  On a phone it is the way back alone: the page's own crumb stays for a screen
+  reader, and an arrow stands before the parent.
 -->
 <script lang="ts">
+  import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+
   import BreadcrumbItem from '../breadcrumb/breadcrumb-item.svelte';
   import BreadcrumbLink from '../breadcrumb/breadcrumb-link.svelte';
   import BreadcrumbList from '../breadcrumb/breadcrumb-list.svelte';
@@ -28,10 +34,11 @@
   let { trail, page, sansPage = false }: PageTrailProps = $props();
 </script>
 
-<Breadcrumb>
+<Breadcrumb data-page-trail>
   <BreadcrumbList>
     {#each trail as crumb (crumb.href ?? crumb.label)}
       <BreadcrumbItem>
+        <ChevronLeftIcon aria-hidden="true" class="trail-back" />
         {#if crumb.onSelect}
           <BreadcrumbLink>
             {#snippet child({ props })}
@@ -55,3 +62,61 @@
     </BreadcrumbItem>
   </BreadcrumbList>
 </Breadcrumb>
+
+<style>
+  :global([data-page-trail]) :global([data-slot='breadcrumb-list']) {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+  }
+
+  :global([data-page-trail]) :global([data-slot='breadcrumb-page']) {
+    font-weight: var(--font-weight-normal);
+    color: var(--color-muted-foreground);
+  }
+
+  :global([data-page-trail]) :global(.trail-back) {
+    display: none;
+  }
+
+  @container app-shell (width < 36rem) {
+    :global([data-page-trail]) :global([data-slot='breadcrumb-list']) {
+      flex-wrap: nowrap;
+      align-items: center;
+    }
+
+    :global([data-page-trail]) :global([data-slot='breadcrumb-link']) {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--spacing-touch-target);
+      margin-block: calc(var(--spacing) * -3);
+    }
+
+    /* Only the arrow of the nearest parent is drawn. */
+    :global([data-page-trail])
+      :global([data-slot='breadcrumb-item']:nth-last-child(3) .trail-back) {
+      display: block;
+      flex-shrink: 0;
+      inline-size: calc(var(--spacing) * 5);
+      block-size: calc(var(--spacing) * 5);
+      margin-inline: calc(var(--spacing) * -1) calc(var(--spacing) * -1.5);
+    }
+
+    :global([data-page-trail]) :global([data-slot='breadcrumb-separator']) {
+      display: none;
+    }
+
+    :global([data-page-trail]) :global([data-slot='breadcrumb-page']) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    :global([data-page-trail])
+      :global([data-slot='breadcrumb-item']:nth-last-child(n + 4)) {
+      display: none;
+    }
+  }
+</style>
