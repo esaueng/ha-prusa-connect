@@ -234,6 +234,27 @@ describe('CameraSettings', () => {
     });
   });
 
+  it.each([
+    ['sets the age a draft names', '24h', { snapshot_keep: '24h' }],
+    ['leaves the age to the server for an empty one', '', {}],
+    ['keeps an age no draft names', undefined, { snapshot_keep: '720h' }],
+  ])('%s', async (_name, snapshotKeep, expected) => {
+    const fake = fakeClient([
+      declaration('bed', { printer: 'p1', snapshot_keep: '720h' }),
+    ]);
+    const store = new CameraSettings(fake.client);
+    await store.load();
+
+    await store.save({
+      name: 'bed',
+      type: 'push',
+      printer: 'p1',
+      snapshotKeep,
+    });
+
+    expect(fake.puts[0]?.body.config).toEqual({ printer: 'p1', ...expected });
+  });
+
   it("leaves the addresses of a module's camera alone", async () => {
     const fake = fakeClient([
       declaration(

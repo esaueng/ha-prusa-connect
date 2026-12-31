@@ -432,6 +432,8 @@ describe('PrinterCamerasPanel', () => {
         snapshotUrl: 'http://192.168.1.42/snap.jpg',
         streamUrl: '',
         snapshotEvery: '',
+        // Not changed here, so the camera keeps what it has.
+        snapshotKeep: undefined,
       },
     ]);
   });
@@ -466,6 +468,89 @@ describe('PrinterCamerasPanel', () => {
         .toHaveTextContent('Never');
     },
   );
+
+  it('sets how often a picture is kept and when it is deleted', async () => {
+    const settings = fakeSettings([declaration('bed-cam', 'push', {})]);
+    await draw(settings);
+
+    const keep = page.getByRole('combobox', { name: 'Delete the pictures' });
+    await page.getByRole('combobox', { name: 'Keep a picture' }).click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    // What the server does for a camera that does not say.
+    await expect.element(keep).toHaveTextContent('After 7 days');
+    await keep.click();
+    await page.getByRole('option', { name: 'After 1 day' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(
+      settings.saved.map(({ snapshotEvery, snapshotKeep }) => [
+        snapshotEvery,
+        snapshotKeep,
+      ]),
+    ).toEqual([['30s', '24h']]);
+  });
+
+  // The server deletes the pictures from before, so their age stays a choice.
+  it('sets when the pictures go, for a camera that stores no new ones', async () => {
+    const settings = fakeSettings([declaration('bed-cam', 'push', {})]);
+    await draw(settings);
+
+    await page.getByRole('combobox', { name: 'Delete the pictures' }).click();
+    await page.getByRole('option', { name: 'Never', exact: true }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(
+      settings.saved.map(({ snapshotEvery, snapshotKeep }) => [
+        snapshotEvery,
+        snapshotKeep,
+      ]),
+    ).toEqual([['', '0']]);
+  });
+
+  // The server deletes nothing for an age it cannot read. Without the setting
+  // it would delete after a week.
+  it('leaves an age it cannot write alone when something else is saved', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_keep: 0 }),
+    ]);
+    await draw(settings);
+
+    await expect
+      .element(page.getByRole('combobox', { name: 'Delete the pictures' }))
+      .toHaveTextContent('Never');
+    await page.getByRole('combobox', { name: 'Keep a picture' }).click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(
+      settings.saved.map(({ snapshotEvery, snapshotKeep }) => [
+        snapshotEvery,
+        snapshotKeep,
+      ]),
+    ).toEqual([['30s', undefined]]);
+  });
+
+  it.each([
+    ['0', 'Never'],
+    ['72h', 'After 3 days'],
+    ['36h', 'After 36h'],
+  ])('shows an age of %s set elsewhere', async (held, shown) => {
+    await draw(
+      fakeSettings([
+        declaration('bed-cam', 'push', {
+          snapshot_every: '30s',
+          snapshot_keep: held,
+        }),
+      ]),
+    );
+
+    await expect
+      .element(page.getByRole('combobox', { name: 'Delete the pictures' }))
+      .toHaveTextContent(shown);
+    await expect
+      .element(page.getByRole('button', { name: 'Save' }))
+      .toBeDisabled();
+  });
 
   // The camera API takes any text here, and the recorder refuses it later.
   it('corrects a text that is no interval, whatever it says', async () => {

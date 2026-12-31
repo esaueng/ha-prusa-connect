@@ -56,6 +56,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/internal/app/config"
@@ -607,20 +608,20 @@ func serveOver(
 		<-recording
 	}()
 
-	// The sweep of the temporary copies, stopped for the reason the capture
-	// above is: it deletes inside storages the plane below tears down.
+	// The sweeps of the temporary copies and of the old camera pictures, stopped
+	// for the reason the capture above is: they delete inside storages the plane
+	// below tears down.
 	sweepCtx, stopSweeping := context.WithCancel(ctx)
-	sweeping := make(chan struct{})
+	pictures := newCameraPictures(supervision.host, stores{host: supervision.host}, logger)
 
-	go func() {
-		defer close(sweeping)
+	var sweeping sync.WaitGroup
 
-		incoming.Run(sweepCtx)
-	}()
+	sweeping.Go(func() { incoming.Run(sweepCtx) })
+	sweeping.Go(func() { pictures.Run(sweepCtx) })
 
 	defer func() {
 		stopSweeping()
-		<-sweeping
+		sweeping.Wait()
 	}()
 
 	// The pages of cards the home page draws, kept in the host database beside

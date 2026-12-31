@@ -233,9 +233,16 @@ picture** in the camera's settings on that tab sets how often it stores one, and
 the API takes the same setting as `snapshot_every`, for example `30s`. The
 pictures are stored as `camera/<name>/<time>.jpg` in the storage named `local`,
 or in the one `snapshot_storage` names. Extensions that work with a camera's
-pictures, such as failure detection or timelapse, get them from there. Nothing
-deletes the pictures, so watch the free space on that disk when the interval is
-short.
+pictures, such as failure detection or timelapse, get them from there.
+
+The server deletes a stored picture for good once it is 7 days old. **Delete the
+pictures** in the same settings changes that for one camera, and the API takes it
+as `snapshot_keep`, for example `24h`. A duration has no unit for days, so 30
+days are `720h`. `0` keeps every picture, and then a short interval fills the
+disk over time. The server looks for old pictures once an hour, in the storage
+the camera's settings name now. It goes by the name, so a file you put into that
+folder under a name of this form counts as a picture. Every other file stays, and
+so do the pictures of a camera that was removed.
 
 ```yaml
 resources:

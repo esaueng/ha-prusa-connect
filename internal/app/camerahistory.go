@@ -43,9 +43,9 @@ const (
 // The frames come from the driver, the storage provider writes them and the
 // record is one event on the bus. This type holds a ticker, a path and the
 // reconcile that starts and stops the tickers as cameras come and go. Nothing
-// is buffered, retried or retained. A snapshot that could not be taken is a
-// log line and the next tick tries again, because an old picture is not worth
-// a queue.
+// is buffered or retried, and cameraPictures deletes the old images. A snapshot
+// that could not be taken is a log line and the next tick tries again, because
+// an old picture is not worth a queue.
 //
 // It is off unless an operator switches it on, per camera. A deployment with
 // many cameras and a short cadence writes a very large number of files a day,
@@ -256,7 +256,7 @@ func (c *cameraHistory) store(ctx context.Context, instance ref.Ref, settings bu
 		taken = time.Now()
 	}
 
-	path := fmt.Sprintf("camera/%s/%s.jpg", instance.ID(), taken.UTC().Format(cameraHistoryStamp))
+	path := cameraPicturesOf(instance.ID()) + "/" + cameraPictureName(taken)
 
 	written, err := c.saver.Save(ctx, settings.Storage, path, bytes.NewReader(shot.Bytes))
 	if err != nil {
