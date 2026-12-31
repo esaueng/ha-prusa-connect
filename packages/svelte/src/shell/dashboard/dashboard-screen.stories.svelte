@@ -2,8 +2,14 @@
   import { defineMeta } from '@storybook/addon-svelte-csf';
 
   import type { Device } from '../../domain';
+  import { CameraFrames } from './cameras.svelte';
   import DashboardScreen from './dashboard-screen.svelte';
-  import { dashboardContextOver, fakeCore, storedDashboard } from './fixtures';
+  import {
+    dashboardContextOver,
+    fakeCore,
+    heldCameras,
+    storedDashboard,
+  } from './fixtures';
   import { fakeDevice } from '../../test/fakes';
 
   const { Story } = defineMeta({
@@ -79,6 +85,11 @@
 
     return dashboardContextOver({ ...client, listDashboards }, devices).context;
   };
+
+  const watched = {
+    ...contextOf([]),
+    cameras: new CameraFrames(heldCameras(FLEET)),
+  };
 </script>
 
 <!--
@@ -99,6 +110,11 @@
 
 <Story name="Written From The Fleet" asChild>
   <DashboardScreen context={contextOf([])} />
+</Story>
+
+<!-- The cameras of the printers stand under the rest. -->
+<Story name="Written From A Fleet With Cameras" asChild>
+  <DashboardScreen context={watched} />
 </Story>
 
 <Story name="No Printer Yet" asChild>

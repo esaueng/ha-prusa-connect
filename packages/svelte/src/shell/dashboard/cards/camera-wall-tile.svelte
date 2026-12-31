@@ -28,6 +28,7 @@
   import { selected, type PrinterView } from '../printers';
   import { cameraWallSettings } from './config';
   import FleetState from './fleet-state.svelte';
+  import { picturesAcross } from './pictures-across';
 
   let { config, title }: CardProps = $props();
 
@@ -60,6 +61,22 @@
 
     return rows.sort((a, b) => a.name.localeCompare(b.name));
   });
+
+  // On a wall screen nobody scrolls, so there the pictures get narrower until
+  // all of them are in sight. CSS cannot count them against the height.
+  let wall = $state<HTMLElement>();
+  let width = $state(0);
+  let height = $state(0);
+  const across = $derived(
+    wall === undefined
+      ? 1
+      : picturesAcross(
+          shown.length,
+          width,
+          height,
+          parseFloat(getComputedStyle(wall).columnGap),
+        ),
+  );
 
   // The players read at each multiple of the interval on the clock, so the
   // countdown needs no state of its own.
@@ -128,8 +145,12 @@
       />
     {:else}
       <ul
+        bind:this={wall}
+        bind:clientWidth={width}
+        bind:clientHeight={height}
         data-part="camera-wall"
-        class="camera-wall scroller me-0 min-h-0 flex-1 overflow-y-auto pe-0"
+        style:--across={across}
+        class="camera-wall me-0 min-h-0 flex-1 overflow-y-auto pe-0"
       >
         {#each shown as row (row.camera.name)}
           {@const name = row.name}
@@ -156,16 +177,24 @@
 </TilePanel>
 
 <style>
-  /* The wall view leaves no one to scroll. */
-  :global([data-part='kiosk']) .scroller {
-    overflow-y: hidden;
-  }
-
   /* As many pictures across as fit at a width a picture reads well at. */
   .camera-wall {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
     align-content: start;
     gap: calc(var(--spacing) * 3);
+  }
+
+  /* The wall view leaves no one to scroll. */
+  :global([data-part='kiosk']) .camera-wall {
+    overflow-y: hidden;
+  }
+
+  /* Narrower than this the cards stack and grow with what they hold
+     (board-grid.svelte), so every picture is in sight without help. */
+  @container board (width >= 40rem) {
+    :global([data-part='kiosk']) .camera-wall {
+      grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    }
   }
 </style>

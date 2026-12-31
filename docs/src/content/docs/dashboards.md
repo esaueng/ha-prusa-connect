@@ -28,7 +28,9 @@ The home page shows the first of these that exists:
 2. the first dashboard you may see, by name
 3. a dashboard named **Overview** that the server writes from your printers:
    one printer large with its camera, or the whole fleet when you have more
-   than one printer
+   than one printer. The cameras of the fleet stand under the other cards. A
+   camera in view shows a new picture every 15 seconds, or at the interval in
+   the settings of the card
 
 The written dashboard is not stored. It is stored the first time somebody
 presses **Edit** on it.
@@ -96,7 +98,8 @@ The wall view keeps the screen on, and hides the pointer and its two buttons
 after a few seconds. A change saved on another device shows on the wall as
 soon as it is saved. Press Escape to leave the wall view. A card of many
 printers that has more printers than fit shows how many more there are under
-the list, because nobody scrolls a wall.
+the list, because nobody scrolls a wall. The pictures of a
+Camera wall get smaller there until all of them fit.
 
 ## Cards from modules
 

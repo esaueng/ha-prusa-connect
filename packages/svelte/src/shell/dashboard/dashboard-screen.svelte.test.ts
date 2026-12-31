@@ -9,16 +9,19 @@ import {
   onTestFinished,
 } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { SvelteMap } from 'svelte/reactivity';
 import { render } from 'vitest-browser-svelte';
 
 import type { LeaveCheck } from '../../router';
 import { expectNoViolations } from '../../test/axe';
 import { fakeDevice } from '../../test/fakes';
+import { CameraFrames, type CameraStore } from './cameras.svelte';
 import DashboardScreen from './dashboard-screen.svelte';
 import {
   dashboardContextOver,
   fakeCore,
   type Grant,
+  heldCameras,
   storedDashboard,
 } from './fixtures';
 
@@ -60,6 +63,7 @@ const open = async ({
   kiosk = false,
   edit = false,
   printers = PRINTERS,
+  cameras,
 }: {
   dashboards?: Parameters<typeof fakeCore>[0];
   grants?: readonly Grant[];
@@ -68,12 +72,17 @@ const open = async ({
   kiosk?: boolean;
   edit?: boolean;
   printers?: Parameters<typeof dashboardContextOver>[1];
+  cameras?: CameraStore;
 } = {}) => {
   const { core, client } = fakeCore(dashboards, {
     defaultId,
     ...(grants === undefined ? {} : { grants }),
   });
-  const { context, moves } = dashboardContextOver(client, printers);
+  const { context: made, moves } = dashboardContextOver(client, printers);
+  const context =
+    cameras === undefined
+      ? made
+      : { ...made, cameras: new CameraFrames(cameras) };
   const screen = await render(DashboardScreen, {
     props: { context, id, kiosk, edit },
   });
@@ -159,6 +168,132 @@ describe('the dashboard screen', () => {
     expect(core.held.get(1)?.cards.map((card) => card.type)).toEqual(
       expect.arrayContaining(['core/summary', 'core/clock']),
     );
+  });
+
+  // No card of that dashboard reads the cameras until one is on it, so the
+  // screen reads them.
+  it('puts the cameras under the dashboard of the fleet once they are read', async () => {
+    const store = heldCameras(PRINTERS);
+    const read = new SvelteMap<'read', true>();
+    await open({
+      dashboards: [],
+      cameras: {
+        ...store,
+        get items() {
+          return read.has('read') ? store.items : [];
+        },
+        get loaded() {
+          return read.has('read');
+        },
+        load: () => {
+          read.set('read', true);
+
+          return Promise.resolve();
+        },
+      },
+    });
+
+    await expect
+      .poll(
+        () => document.querySelectorAll('[data-part="camera-wall"] li').length,
+      )
+      .toBe(PRINTERS.length);
+    const wall = document.querySelector('[data-part="camera-wall"]')!;
+    const printers = document.querySelector('[data-part="printer-cards"]')!;
+    expect(wall.getBoundingClientRect().top).toBeGreaterThan(
+      printers.getBoundingClientRect().bottom,
+    );
+  });
+
+  // Nobody scrolls a wall screen, so a picture under its edge is lost.
+  it.each([5, 8, 12])(
+    'shows all %i cameras of the fleet on a small wall screen',
+    async (count) => {
+      const before = [window.innerWidth, window.innerHeight] as const;
+      onTestFinished(() => page.viewport(...before));
+      await page.viewport(1280, 720);
+      const printers = Array.from({ length: count }, (_, index) =>
+        fakeDevice(`p${String(index)}`, `Printer ${String(index)}`),
+      );
+      await open({
+        dashboards: [],
+        printers,
+        cameras: heldCameras(printers),
+        kiosk: true,
+      });
+
+      const pictures = () => [
+        ...document.querySelectorAll('[data-part="camera-wall"] li'),
+      ];
+      await expect.poll(() => pictures().length).toBe(count);
+      await expect
+        .poll(() => {
+          const edge = document
+            .querySelector('[data-part="camera-wall"]')!
+            .getBoundingClientRect().bottom;
+
+          return pictures().filter(
+            (picture) => picture.getBoundingClientRect().bottom > edge + 1,
+          ).length;
+        })
+        .toBe(0);
+
+      const bottomOf = (selector: string): number =>
+        Math.max(
+          ...[...document.querySelectorAll(selector)].map(
+            (part) => part.getBoundingClientRect().bottom,
+          ),
+        );
+      const counts = document.querySelector('[data-part="fleet-counts"]')!;
+      const tile = counts.closest('[data-part="tile"]')!;
+      expect(bottomOf('[data-part="fleet-counts"] dd')).toBeLessThanOrEqual(
+        tile.getBoundingClientRect().bottom,
+      );
+      expect(bottomOf('[data-part="tile"]')).toBeLessThanOrEqual(720);
+    },
+  );
+
+  // On a narrow wall screen the card grows with its pictures, so the pictures
+  // must not follow its height as well.
+  it('reports no resize loop on a narrow wall screen that changes its width', async () => {
+    const before = [window.innerWidth, window.innerHeight] as const;
+    onTestFinished(() => page.viewport(...before));
+    await page.viewport(390, 844);
+    const errors: string[] = [];
+    const note = (event: Event): void => {
+      // A picture that does not load is an event of the same name.
+      if (!(event instanceof ErrorEvent)) return;
+      errors.push(event.message);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('error', note, { capture: true });
+    onTestFinished(() => {
+      window.removeEventListener('error', note, { capture: true });
+    });
+    const printers = Array.from({ length: 5 }, (_, index) =>
+      fakeDevice(`p${String(index)}`, `Printer ${String(index)}`),
+    );
+    await open({
+      dashboards: [],
+      printers,
+      cameras: heldCameras(printers),
+      kiosk: true,
+    });
+    await expect
+      .poll(
+        () => document.querySelectorAll('[data-part="camera-wall"] li').length,
+      )
+      .toBe(5);
+
+    for (const width of [320, 460, 550]) {
+      await page.viewport(width, 844);
+      for (let frame = 0; frame < 4; frame += 1) {
+        await new Promise((drawn) => requestAnimationFrame(drawn));
+      }
+    }
+
+    expect(errors).toEqual([]);
   });
 
   it('draws each card, a placeholder for a type no module declares, and the note', async () => {

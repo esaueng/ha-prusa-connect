@@ -4,7 +4,7 @@
 // The rules are the core's (ADR-20261008-sww rules 1 to 6). The page checks them
 // before anything is sent, so a person learns about a name that is too long
 // in the dialog and not as a refusal at Save. The core checks them again.
-import { clampTile, freeCell } from './dashboard-layout';
+import { clampTile, freeCell, rowsOf } from './dashboard-layout';
 
 /** Who sees a dashboard (ADR-20261008-sww rule 8). */
 export const DASHBOARD_VISIBILITIES = [
@@ -266,20 +266,70 @@ export const draftFromTemplate = (
   }),
 });
 
+/** How many pictures a camera wall as wide as the page draws side by side. */
+const WALL_ACROSS = 4;
+
+/** The height of a camera wall in cells: one row of pictures, or two. */
+const wallHeight = (cameras: number): number => (cameras > WALL_ACROSS ? 8 : 5);
+
+/**
+ * Where the cards of a farm with cameras stand on a wall screen. The rows share
+ * the height of the screen there, so they are few enough to stay readable.
+ */
+const FARM_ON_WALL: Readonly<Record<string, { y: number; h: number }>> = {
+  'core/summary': { y: 0, h: 2 },
+  'core/printers': { y: 2, h: 5 },
+  'core/finishing': { y: 2, h: 2 },
+  'core/issues': { y: 4, h: 3 },
+  'core/cameras': { y: 7, h: 5 },
+};
+
 /**
  * The dashboard the home page draws when the person sees none: a page of the
- * one printer, or a farm of many (ADR-20261008-sww rule 12). It is drawn and never
+ * one printer, or a farm of many (ADR-20261008-sww rule 12). The cameras of a
+ * farm stand under it, when a printer has one. It is drawn and never
  * stored until a person saves it.
  */
 export const dashboardForFleet = (
   printers: readonly string[],
   cameraOf: (printer: string) => string | undefined,
   name: string,
+  {
+    cameras = printers.filter((printer) => cameraOf(printer) !== undefined)
+      .length,
+    wall = false,
+  }: {
+    /** How many pictures the cameras of the fleet make. */
+    cameras?: number;
+    /** Whether the page is drawn over the whole of a wall screen. */
+    wall?: boolean;
+  } = {},
 ): DashboardDraft => {
   const [only] = printers;
   if (printers.length === 1 && only !== undefined) {
     return draftFromTemplate('printer', name, only, cameraOf(only));
   }
 
-  return draftFromTemplate('farm', name, undefined, undefined);
+  const farm = draftFromTemplate('farm', name, undefined, undefined);
+  if (cameras === 0) return farm;
+
+  const pictures: DashboardCard = {
+    id: `t${String(farm.cards.length + 1)}`,
+    type: 'core/cameras',
+    x: 0,
+    y: rowsOf(farm.cards),
+    w: farm.columns,
+    h: wallHeight(cameras),
+    title: '',
+    config: {},
+  };
+
+  const cards = [...farm.cards, pictures];
+
+  return {
+    ...farm,
+    cards: wall
+      ? cards.map((card) => ({ ...card, ...FARM_ON_WALL[card.type] }))
+      : cards,
+  };
 };
