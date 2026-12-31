@@ -431,8 +431,140 @@ describe('PrinterCamerasPanel', () => {
         printer: PRINTER,
         snapshotUrl: 'http://192.168.1.42/snap.jpg',
         streamUrl: '',
+        snapshotEvery: '',
       },
     ]);
+  });
+
+  it.each([
+    ['generic', 'core/generic'],
+    ["a module's", 'com.github.aux.acme.cams/buddy3d'],
+  ])('sets how often a picture of %s camera is kept', async (_name, type) => {
+    const settings = fakeSettings([declaration('bed-cam', type, {})]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Never');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['30s']);
+  });
+
+  it.each(['0', '0ns'])(
+    'reads an interval of %s as no pictures',
+    async (every) => {
+      await draw(
+        fakeSettings([
+          declaration('bed-cam', 'push', { snapshot_every: every }),
+        ]),
+      );
+
+      await expect
+        .element(page.getByRole('combobox', { name: 'Keep a picture' }))
+        .toHaveTextContent('Never');
+    },
+  );
+
+  // The camera API takes any text here, and the recorder refuses it later.
+  it('corrects a text that is no interval, whatever it says', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_every: 'never' }),
+    ]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Every never');
+    await every.click();
+    await page.getByRole('option', { name: 'Never', exact: true }).click();
+    await expect.element(every).toHaveTextContent('Never');
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['']);
+  });
+
+  // A refused save reads the cameras again, which hands over a new object
+  // that says the same.
+  it('keeps everything typed after a refused save, for another try', async () => {
+    const held = () =>
+      declaration('bed-cam', 'core/generic', {
+        snapshot_url: 'http://cam/old.jpg',
+      });
+    const { rerender } = await draw(fakeSettings([held()]));
+    const address = page.getByLabelText('Snapshot address');
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await userEvent.fill(address, 'http://cam/new.jpg');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    const again = fakeSettings([held()], {
+      failed: 'save',
+      error: NOT_WRITABLE,
+    });
+    await rerender({ settings: again });
+
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    await expect.element(address).toHaveValue('http://cam/new.jpg');
+    await expect.element(every).toHaveTextContent('Every 30 sec');
+    await page.getByRole('button', { name: 'Save' }).click();
+    expect(
+      again.saved.map(({ snapshotUrl, snapshotEvery }) => [
+        snapshotUrl,
+        snapshotEvery,
+      ]),
+    ).toEqual([['http://cam/new.jpg', '30s']]);
+  });
+
+  // Another person's change came first. Half of the draft over it would save
+  // something nobody chose.
+  it.each([
+    [
+      'another person changed the interval',
+      declaration('bed-cam', 'core/generic', { snapshot_every: '1m' }),
+      'Every 1 min',
+    ],
+    [
+      'the name now holds a camera of another type',
+      declaration('bed-cam', 'core/mjpeg', { snapshot_every: '10s' }),
+      'Every 10 sec',
+    ],
+  ])('starts the whole draft over when %s', async (_name, next, shown) => {
+    const { rerender } = await draw(
+      fakeSettings([
+        declaration('bed-cam', 'core/generic', { snapshot_every: '10s' }),
+      ]),
+    );
+    const address = page.getByLabelText('Snapshot address');
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await userEvent.fill(address, 'http://cam/new.jpg');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await expect.element(every).toHaveTextContent('Every 30 sec');
+
+    await rerender({ settings: fakeSettings([next]) });
+
+    await expect.element(every).toHaveTextContent(shown);
+    await expect.element(address).toHaveValue('');
+    await expect
+      .element(page.getByRole('button', { name: 'Save' }))
+      .toBeDisabled();
+  });
+
+  it('shows an interval set elsewhere, and turns it off', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_every: '1m30s' }),
+    ]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Every 1m30s');
+    await every.click();
+    await page.getByRole('option', { name: 'Never' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['']);
   });
 
   it('holds every control while a change is on its way', async () => {

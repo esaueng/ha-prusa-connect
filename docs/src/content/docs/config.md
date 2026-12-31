@@ -228,6 +228,15 @@ beside the printers: add one on a printer's Cameras tab, or with
 `resources.camera` block. The first start of this version moves that block into
 the database, and does not read it after that.
 
+The server keeps no picture of a camera until somebody asks for it. **Keep a
+picture** in the camera's settings on that tab sets how often it stores one, and
+the API takes the same setting as `snapshot_every`, for example `30s`. The
+pictures are stored as `camera/<name>/<time>.jpg` in the storage named `local`,
+or in the one `snapshot_storage` names. Extensions that work with a camera's
+pictures, such as failure detection or timelapse, get them from there. Nothing
+deletes the pictures, so watch the free space on that disk when the interval is
+short.
+
 ```yaml
 resources:
   storage:

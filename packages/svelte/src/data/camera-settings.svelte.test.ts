@@ -205,6 +205,62 @@ describe('CameraSettings', () => {
     expect(store.of('p2').map((row) => row.name)).toEqual(['bed']);
   });
 
+  it.each([
+    ['sets the interval a draft names', '30s', { snapshot_every: '30s' }],
+    ['keeps no pictures for an empty interval', '', {}],
+    ['keeps an interval no draft names', undefined, { snapshot_every: '1m' }],
+  ])('%s', async (_name, snapshotEvery, expected) => {
+    const fake = fakeClient([
+      declaration('bed', {
+        printer: 'p1',
+        snapshot_every: '1m',
+        snapshot_storage: 'nas',
+      }),
+    ]);
+    const store = new CameraSettings(fake.client);
+    await store.load();
+
+    await store.save({
+      name: 'bed',
+      type: 'push',
+      printer: 'p1',
+      snapshotEvery,
+    });
+
+    expect(fake.puts[0]?.body.config).toEqual({
+      printer: 'p1',
+      snapshot_storage: 'nas',
+      ...expected,
+    });
+  });
+
+  it("leaves the addresses of a module's camera alone", async () => {
+    const fake = fakeClient([
+      declaration(
+        'bed',
+        { printer: 'p1', stream_url: 'rtsp://cam/live' },
+        { type: 'com.github.aux.acme.cams/buddy3d' },
+      ),
+    ]);
+    const store = new CameraSettings(fake.client);
+    await store.load();
+
+    await store.save({
+      name: 'bed',
+      type: 'com.github.aux.acme.cams/buddy3d',
+      printer: 'p1',
+      snapshotUrl: '',
+      streamUrl: '',
+      snapshotEvery: '30s',
+    });
+
+    expect(fake.puts[0]?.body.config).toEqual({
+      printer: 'p1',
+      stream_url: 'rtsp://cam/live',
+      snapshot_every: '30s',
+    });
+  });
+
   it('quotes the version the last write left, never the one it used up', async () => {
     const fake = fakeClient([declaration('bed', { printer: 'p1' })]);
     const store = new CameraSettings(fake.client);
