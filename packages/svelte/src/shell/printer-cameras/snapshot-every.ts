@@ -17,14 +17,23 @@ const SECONDS: Readonly<Record<string, number>> = {
   h: 3600,
   m: 60,
   s: 1,
-  ms: 0.001,
+  ms: 1e-3,
+  us: 1e-6,
+  // Go reads both signs for micro: the micro sign and the Greek letter.
+  '\u00b5s': 1e-6,
+  '\u03bcs': 1e-6,
+  ns: 1e-9,
 };
 
-const WHOLE = /^(?:\d+(?:\.\d+)?(?:h|ms|m|s))+$/;
-const PART = /(\d+(?:\.\d+)?)(h|ms|m|s)/g;
+// One figure and its unit. Go takes a figure without the digits on one side of
+// its point.
+const PART = /(\d+\.?\d*|\.\d+)(h|ms|m|s|us|\u00b5s|\u03bcs|ns)/g;
+const WHOLE = new RegExp(`^\\+?(?:${PART.source})+$`);
 
 /** The seconds an interval lasts, or undefined for text that is none. */
 export const secondsOf = (every: string): number | undefined => {
+  // Zero is the one duration Go takes without a unit.
+  if (/^\+?0$/.test(every)) return 0;
   if (!WHOLE.test(every)) return undefined;
 
   let seconds = 0;

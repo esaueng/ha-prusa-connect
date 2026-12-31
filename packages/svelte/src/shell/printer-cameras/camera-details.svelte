@@ -66,24 +66,28 @@
   const textOf = (value: unknown): string =>
     typeof value === 'string' ? value : '';
 
-  // What is typed, until the camera is read again after a save.
-  let snapshotUrl = $derived(textOf(declared?.config.snapshot_url));
-  let streamUrl = $derived(textOf(declared?.config.stream_url));
-
-  // A select reads an empty value as nothing chosen, so no pictures has a
-  // value of its own.
-  const NEVER = 'never';
-
+  const heldSnapshotUrl = $derived(textOf(declared?.config.snapshot_url));
+  const heldStreamUrl = $derived(textOf(declared?.config.stream_url));
   // An interval of no length keeps no pictures, as an absent one does.
   const heldEvery = $derived.by(() => {
     const held = textOf(declared?.config.snapshot_every);
 
     return secondsOf(held) === 0 ? '' : held;
   });
+
+  // What is typed, until the server holds another value. Each reads the held
+  // text and not the declaration: a refused save reads the camera again, and
+  // what was typed must outlast that, all of it together.
+  let snapshotUrl = $derived(heldSnapshotUrl);
+  let streamUrl = $derived(heldStreamUrl);
   let every = $derived(heldEvery);
+
+  // A select reads an empty value as nothing chosen, and the server may hold
+  // any text, so an option's value is the interval behind a prefix.
+  const PREFIX = 'every:';
   const everyOptions = $derived(
     everyChoices(heldEvery).map(({ value, seconds }) => ({
-      value: value || NEVER,
+      value: `${PREFIX}${value}`,
       label:
         value === ''
           ? t('printerCameras.form.everyNone')
@@ -102,8 +106,8 @@
   const changed = $derived(
     declared !== undefined &&
       (every !== heldEvery ||
-        snapshotUrl.trim() !== textOf(declared.config.snapshot_url) ||
-        streamUrl.trim() !== textOf(declared.config.stream_url)),
+        snapshotUrl.trim() !== heldSnapshotUrl ||
+        streamUrl.trim() !== heldStreamUrl),
   );
   const missingUrl = $derived(
     needsUrl && snapshotUrl.trim() === '' && streamUrl.trim() === '',
@@ -250,11 +254,11 @@
         <div class="flex flex-col gap-2">
           <Label for={everyId}>{t('printerCameras.form.every')}</Label>
           <Select
-            value={every || NEVER}
+            value={`${PREFIX}${every}`}
             items={everyOptions}
             disabled={busy}
             onValueChange={(next: string) => {
-              every = next === NEVER ? '' : next;
+              every = next.slice(PREFIX.length);
             }}
           >
             <SelectTrigger id={everyId} aria-describedby={`${everyId}-note`}>

@@ -452,6 +452,71 @@ describe('PrinterCamerasPanel', () => {
     expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['30s']);
   });
 
+  it.each(['0', '0ns'])(
+    'reads an interval of %s as no pictures',
+    async (every) => {
+      await draw(
+        fakeSettings([
+          declaration('bed-cam', 'push', { snapshot_every: every }),
+        ]),
+      );
+
+      await expect
+        .element(page.getByRole('combobox', { name: 'Keep a picture' }))
+        .toHaveTextContent('Never');
+    },
+  );
+
+  // The camera API takes any text here, and the recorder refuses it later.
+  it('corrects a text that is no interval, whatever it says', async () => {
+    const settings = fakeSettings([
+      declaration('bed-cam', 'push', { snapshot_every: 'never' }),
+    ]);
+    await draw(settings);
+
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await expect.element(every).toHaveTextContent('Every never');
+    await every.click();
+    await page.getByRole('option', { name: 'Never', exact: true }).click();
+    await expect.element(every).toHaveTextContent('Never');
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    expect(settings.saved.map((draft) => draft.snapshotEvery)).toEqual(['']);
+  });
+
+  // A refused save reads the cameras again, which hands over a new object
+  // that says the same.
+  it('keeps everything typed after a refused save, for another try', async () => {
+    const held = () =>
+      declaration('bed-cam', 'core/generic', {
+        snapshot_url: 'http://cam/old.jpg',
+      });
+    const { rerender } = await draw(fakeSettings([held()]));
+    const address = page.getByLabelText('Snapshot address');
+    const every = page.getByRole('combobox', { name: 'Keep a picture' });
+    await userEvent.fill(address, 'http://cam/new.jpg');
+    await every.click();
+    await page.getByRole('option', { name: 'Every 30 sec' }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    const again = fakeSettings([held()], {
+      failed: 'save',
+      error: NOT_WRITABLE,
+    });
+    await rerender({ settings: again });
+
+    await expect.element(page.getByRole('alert')).toBeVisible();
+    await expect.element(address).toHaveValue('http://cam/new.jpg');
+    await expect.element(every).toHaveTextContent('Every 30 sec');
+    await page.getByRole('button', { name: 'Save' }).click();
+    expect(
+      again.saved.map(({ snapshotUrl, snapshotEvery }) => [
+        snapshotUrl,
+        snapshotEvery,
+      ]),
+    ).toEqual([['http://cam/new.jpg', '30s']]);
+  });
+
   it('shows an interval set elsewhere, and turns it off', async () => {
     const settings = fakeSettings([
       declaration('bed-cam', 'push', { snapshot_every: '1m30s' }),

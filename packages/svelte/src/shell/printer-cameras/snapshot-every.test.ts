@@ -10,11 +10,17 @@ describe('secondsOf', () => {
     ['1m30s', 90],
     ['500ms', 0.5],
     ['1h', 3600],
+    ['.5s', 0.5],
+    ['+30s', 30],
+    ['0', 0],
+    ['0s', 0],
+    ['0ns', 0],
+    ['0\u00b5s', 0],
   ])('reads %s as %d seconds', (every, seconds) => {
     expect(secondsOf(every)).toBe(seconds);
   });
 
-  it.each(['', '30', 'soon', '30s later', '-30s'])(
+  it.each(['', '30', '00', '.s', 'soon', '30s later', '-30s'])(
     'reads no interval in "%s"',
     (every) => {
       expect(secondsOf(every)).toBeUndefined();
