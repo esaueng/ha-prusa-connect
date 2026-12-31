@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { dashboardForFleet } from './dashboard';
-import { rowsOf } from './dashboard-layout';
+import { rowsOf, tilesOverlap } from './dashboard-layout';
 
 const printers = (count: number): string[] =>
   Array.from({ length: count }, (_, index) => `p${String(index + 1)}`);
@@ -49,6 +49,35 @@ describe('dashboardForFleet', () => {
     expect(
       dashboardForFleet(printers(6), one, 'Overview').cards.at(-1)?.h,
     ).toBe(dashboardForFleet(printers(2), watched, 'Overview').cards.at(-1)?.h);
+  });
+
+  it('makes room for the second camera of a printer', () => {
+    expect(
+      dashboardForFleet(printers(3), watched, 'Overview', {
+        cameras: 6,
+      }).cards.at(-1)?.h,
+    ).toBe(dashboardForFleet(printers(6), watched, 'Overview').cards.at(-1)?.h);
+  });
+
+  it('puts the same cards in fewer rows on a wall screen, none over another', () => {
+    const page = dashboardForFleet(printers(6), watched, 'Overview');
+    const wall = dashboardForFleet(printers(6), watched, 'Overview', {
+      wall: true,
+    });
+
+    expect(typesOf(wall)).toEqual(typesOf(page));
+    expect(rowsOf(wall.cards)).toBeLessThan(rowsOf(page.cards));
+    for (const [index, card] of wall.cards.entries()) {
+      for (const other of wall.cards.slice(index + 1)) {
+        expect(tilesOverlap(card, other)).toBe(false);
+      }
+    }
+  });
+
+  it('leaves the wall screen of a farm without a camera as the page', () => {
+    expect(
+      dashboardForFleet(printers(6), unwatched, 'Overview', { wall: true }),
+    ).toEqual(dashboardForFleet(printers(6), unwatched, 'Overview'));
   });
 
   it('gives one printer its own camera and no wall', () => {

@@ -147,6 +147,12 @@
           printers.views.map((view) => view.id),
           (printer) => cameras.of(printer)?.name,
           t('dashboard.fleet.name'),
+          {
+            cameras: cameras.items.filter(
+              (camera) => printers.view(camera.device_id) !== undefined,
+            ).length,
+            wall: kiosk,
+          },
         )
       : undefined,
   );

@@ -273,15 +273,37 @@ const WALL_ACROSS = 4;
 const wallHeight = (cameras: number): number => (cameras > WALL_ACROSS ? 8 : 5);
 
 /**
+ * Where the cards of a farm with cameras stand on a wall screen. The rows share
+ * the height of the screen there, so they are few enough to stay readable.
+ */
+const FARM_ON_WALL: Readonly<Record<string, { y: number; h: number }>> = {
+  'core/summary': { y: 0, h: 2 },
+  'core/printers': { y: 2, h: 5 },
+  'core/finishing': { y: 2, h: 2 },
+  'core/issues': { y: 4, h: 3 },
+  'core/cameras': { y: 7, h: 5 },
+};
+
+/**
  * The dashboard the home page draws when the person sees none: a page of the
  * one printer, or a farm of many (ADR-20261008-sww rule 12). The cameras of a
- * farm stand under it, when a printer has one. It is drawn and never stored
- * until a person saves it.
+ * farm stand under it, when a printer has one. It is drawn and never
+ * stored until a person saves it.
  */
 export const dashboardForFleet = (
   printers: readonly string[],
   cameraOf: (printer: string) => string | undefined,
   name: string,
+  {
+    cameras = printers.filter((printer) => cameraOf(printer) !== undefined)
+      .length,
+    wall = false,
+  }: {
+    /** How many pictures the cameras of the fleet make. */
+    cameras?: number;
+    /** Whether the page is drawn over the whole of a wall screen. */
+    wall?: boolean;
+  } = {},
 ): DashboardDraft => {
   const [only] = printers;
   if (printers.length === 1 && only !== undefined) {
@@ -289,21 +311,25 @@ export const dashboardForFleet = (
   }
 
   const farm = draftFromTemplate('farm', name, undefined, undefined);
-  const watched = printers.filter(
-    (printer) => cameraOf(printer) !== undefined,
-  ).length;
-  if (watched === 0) return farm;
+  if (cameras === 0) return farm;
 
-  const wall: DashboardCard = {
+  const pictures: DashboardCard = {
     id: `t${String(farm.cards.length + 1)}`,
     type: 'core/cameras',
     x: 0,
     y: rowsOf(farm.cards),
     w: farm.columns,
-    h: wallHeight(watched),
+    h: wallHeight(cameras),
     title: '',
     config: {},
   };
 
-  return { ...farm, cards: [...farm.cards, wall] };
+  const cards = [...farm.cards, pictures];
+
+  return {
+    ...farm,
+    cards: wall
+      ? cards.map((card) => ({ ...card, ...FARM_ON_WALL[card.type] }))
+      : cards,
+  };
 };

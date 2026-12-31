@@ -205,6 +205,54 @@ describe('the dashboard screen', () => {
     );
   });
 
+  // Nobody scrolls a wall screen, so a picture under its edge is lost.
+  it.each([5, 8, 12])(
+    'shows all %i cameras of the fleet on a small wall screen',
+    async (count) => {
+      const before = [window.innerWidth, window.innerHeight] as const;
+      onTestFinished(() => page.viewport(...before));
+      await page.viewport(1280, 720);
+      const printers = Array.from({ length: count }, (_, index) =>
+        fakeDevice(`p${String(index)}`, `Printer ${String(index)}`),
+      );
+      await open({
+        dashboards: [],
+        printers,
+        cameras: heldCameras(printers),
+        kiosk: true,
+      });
+
+      const pictures = () => [
+        ...document.querySelectorAll('[data-part="camera-wall"] li'),
+      ];
+      await expect.poll(() => pictures().length).toBe(count);
+      await expect
+        .poll(() => {
+          const edge = document
+            .querySelector('[data-part="camera-wall"]')!
+            .getBoundingClientRect().bottom;
+
+          return pictures().filter(
+            (picture) => picture.getBoundingClientRect().bottom > edge + 1,
+          ).length;
+        })
+        .toBe(0);
+
+      const bottomOf = (selector: string): number =>
+        Math.max(
+          ...[...document.querySelectorAll(selector)].map(
+            (part) => part.getBoundingClientRect().bottom,
+          ),
+        );
+      const counts = document.querySelector('[data-part="fleet-counts"]')!;
+      const tile = counts.closest('[data-part="tile"]')!;
+      expect(bottomOf('[data-part="fleet-counts"] dd')).toBeLessThanOrEqual(
+        tile.getBoundingClientRect().bottom,
+      );
+      expect(bottomOf('[data-part="tile"]')).toBeLessThanOrEqual(720);
+    },
+  );
+
   it('draws each card, a placeholder for a type no module declares, and the note', async () => {
     await open({ id: 4 });
 
